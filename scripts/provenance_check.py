@@ -148,6 +148,10 @@ def check_soak_trails(repo: Path) -> tuple[list[str], int, int]:
     import importlib.util as _ilu
     spec = _ilu.spec_from_file_location("soak_harness", harness_p)
     _sh = _ilu.module_from_spec(spec)
+    # dataclasses resolves the harness's string annotations (it uses
+    # `from __future__ import annotations`) via sys.modules[cls.__module__],
+    # so the module must be registered before exec.
+    sys.modules[spec.name] = _sh
     spec.loader.exec_module(_sh)
     for d in soak_dirs:
         problems = _sh.verify_receipt_trail(d)

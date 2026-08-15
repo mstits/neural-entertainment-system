@@ -140,3 +140,35 @@ def test_soak_tampered_chain_fails(tmp_path):
     errors, verified, scoreable = provenance_check.check_soak_trails(repo)
     assert any("chain broken" in e for e in errors)
     assert verified == 0 and scoreable == 0
+
+
+FAKE_HARNESS_DATACLASS = '''
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    root_state: Optional[str] = None
+
+
+def verify_receipt_trail(soak_dir):
+    return []
+'''
+
+
+def test_soak_harness_with_future_annotations_dataclass_loads(tmp_path):
+    """The real harness defines frozen dataclasses under `from __future__
+    import annotations`; dataclasses resolves those string annotations via
+    sys.modules[cls.__module__], so the gate's loader must register the
+    module before exec or it crashes on any checkout that has trails.
+    """
+    repo = _soak_repo(tmp_path, harness=False, dirs=[
+        ("soak_real", {"backend_scoreable": True, "selfcheck": False})])
+    (repo / "scripts" / "soak_harness.py").write_text(FAKE_HARNESS_DATACLASS)
+    errors, verified, scoreable = provenance_check.check_soak_trails(repo)
+    assert errors == []
+    assert verified == 1 and scoreable == 1
