@@ -364,3 +364,100 @@ def test_selfcheck_receipts_marked_non_scoreable(tmp_path):
         receipt = json.loads((d / "receipt.json").read_text())
         assert receipt["backend"] == "SelfCheckStubBackend"
         assert receipt["backend_scoreable"] is False
+
+
+def test_zero_segment_run_cannot_claim_pass_bit(tmp_path):
+    roster = make_roster(tmp_path)
+    out = tmp_path / "soak_zero"
+    harness = SoakHarness(roster, out, SelfCheckStubBackend(),
+                          duration_s=60.0, max_segments=0, selfcheck=True)
+    summary = harness.run()
+    assert summary["segments"] == 0
+    assert summary["interventions"] == 0
+    assert summary["passed_zero_interventions"] is False
+
+
+# ---------------------------------------------------------------------------
+# adversary M2: backend allowlist + chained final receipt
+# ---------------------------------------------------------------------------
+
+def test_scoreable_backend_not_on_allowlist_is_refused(monkeypatch):
+    import scripts.soak_harness as sh
+
+    class RogueBackend(SegmentBackend):
+        scoreable = True
+
+        def preflight(self):
+            return None
+
+        def run_segment(self, entry, seg_dir):
+            return SegmentResult(OUTCOME_CLEAR, {"note": "no emulator ran"})
+
+    monkeypatch.setattr(sh, "RogueBackend", RogueBackend, raising=False)
+    with pytest.raises(TypeError, match="allowlist"):
+        sh.resolve_backend("scripts.soak_harness:RogueBackend")
+
+
+def test_nonscoreable_backend_not_on_allowlist_is_allowed(monkeypatch):
+    import scripts.soak_harness as sh
+    b = sh.resolve_backend("scripts.soak_harness:SelfCheckStubBackend")
+    assert b.scoreable is False
+
+
+def test_final_receipt_is_chained_and_verifies(tmp_path):
+    roster = make_roster(tmp_path)
+    out = tmp_path / "soak_fr"
+    harness = SoakHarness(roster, out,
+                          ScriptedBackend([SegmentResult(OUTCOME_BUDGET),
+                                           SegmentResult(OUTCOME_STALL)]),
+                          duration_s=60.0, max_segments=2)
+    harness.run()
+    assert verify_receipt_trail(out) == []
+    final = json.loads((out / "final_receipt.json").read_text())
+    assert final["kind"] == "soak_final_receipt"
+    assert final["outcomes"][OUTCOME_BUDGET] == 1
+    assert final["outcomes"][OUTCOME_STALL] == 1
+
+
+def test_tampered_final_receipt_outcomes_detected(tmp_path):
+    roster = make_roster(tmp_path)
+    out = tmp_path / "soak_tamper"
+    harness = SoakHarness(roster, out,
+                          ScriptedBackend([SegmentResult(OUTCOME_BUDGET)]),
+                          duration_s=60.0, max_segments=1)
+    harness.run()
+    final_p = out / "final_receipt.json"
+    final = json.loads(final_p.read_text())
+    # flip a CRASH to hide it — but recompute the hash so only the
+    # cross-check (not the body hash) can catch it
+    final["outcomes"][OUTCOME_CRASH] = 5
+    from scripts.soak_harness import _canonical_json, _sha256_bytes
+    body = {k: v for k, v in final.items() if k != "receipt_sha256"}
+    final["receipt_sha256"] = _sha256_bytes(_canonical_json(body))
+    final_p.write_text(json.dumps(final, sort_keys=True, indent=1))
+    problems = verify_receipt_trail(out)
+    assert any("disagree with the chained segment receipts" in p
+               for p in problems)
+
+
+def test_scrubbed_intervention_log_detected(tmp_path):
+    roster = make_roster(tmp_path)
+    out = tmp_path / "soak_scrub"
+
+    class Crasher(SegmentBackend):
+        scoreable = False
+
+        def preflight(self):
+            return None
+
+        def run_segment(self, entry, seg_dir):
+            raise RuntimeError("boom")
+
+    harness = SoakHarness(roster, out, Crasher(),
+                          duration_s=60.0, max_segments=1)
+    harness.run()
+    # one intervention was logged; scrub the log and re-verify
+    assert verify_receipt_trail(out) == []
+    (out / "interventions.jsonl").write_text("")
+    problems = verify_receipt_trail(out)
+    assert any("scrubbed intervention log" in p for p in problems)

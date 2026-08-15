@@ -87,9 +87,18 @@ class RosterEntry:
     name: str
     config: str  # profile path, relative to repo root or absolute
     budget_s: float
+    # Optional explicit root state for backends that launch a solver;
+    # when unset, backends fall back to the profile's start_state_path.
+    root_state: Optional[str] = None
 
     def resolved_config(self) -> Path:
         p = Path(self.config)
+        return p if p.is_absolute() else REPO / p
+
+    def resolved_root_state(self) -> Optional[Path]:
+        if self.root_state is None:
+            return None
+        p = Path(self.root_state)
         return p if p.is_absolute() else REPO / p
 
 
@@ -133,6 +142,8 @@ def load_roster(path: Path, default_budget_s: float = 480.0) -> Roster:
             name=name,
             config=str(g["config"]),
             budget_s=float(g.get("budget_s", default_budget_s)),
+            root_state=(str(g["root_state"])
+                        if g.get("root_state") is not None else None),
         )
         if not entry.resolved_config().exists():
             raise FileNotFoundError(
@@ -172,6 +183,14 @@ class SegmentBackend:
     def preflight(self) -> None:
         """Raise if this backend cannot honestly run segments."""
         raise NotImplementedError
+
+    def validate_roster(self, roster: "Roster") -> list:
+        """Return a list of problems that make roster entries unrunnable.
+
+        Called by the harness after preflight() and before any output is
+        created; a non-empty return refuses the whole soak up front
+        rather than burning segments on per-entry crashes."""
+        return []
 
     def run_segment(self, entry: RosterEntry, seg_dir: Path) -> SegmentResult:
         """Run one segment within entry.budget_s; never block past budget."""
@@ -224,6 +243,16 @@ class SelfCheckStubBackend(SegmentBackend):
         )
 
 
+# A backend that claims scoreable=True can mint CLEAR receipts an
+# adjudicator will count. Restrict that power to reviewed backends: a
+# rogue --backend evil:Backend with scoreable=True and no emulator is
+# refused here (adversary M2). Non-scoreable backends are unrestricted —
+# they cannot produce a scoreable receipt anyway.
+SCOREABLE_BACKEND_ALLOWLIST = frozenset({
+    "soak_backend:SolverBackend",
+})
+
+
 def resolve_backend(spec: str) -> SegmentBackend:
     """Import 'module:Class' and instantiate it as a SegmentBackend."""
     mod_name, _, cls_name = spec.partition(":")
@@ -235,7 +264,14 @@ def resolve_backend(spec: str) -> SegmentBackend:
     cls = getattr(mod, cls_name)
     if not (isinstance(cls, type) and issubclass(cls, SegmentBackend)):
         raise TypeError(f"{spec} is not a SegmentBackend subclass")
-    return cls()
+    inst = cls()
+    if getattr(inst, "scoreable", False) and spec not in SCOREABLE_BACKEND_ALLOWLIST:
+        raise TypeError(
+            f"backend {spec} claims scoreable=True but is not on the "
+            "scoreable-backend allowlist (soak_harness.SCOREABLE_BACKEND_"
+            "ALLOWLIST); refusing to let an unreviewed backend mint "
+            "scoreable receipts")
+    return inst
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +310,7 @@ def verify_receipt_trail(soak_dir: Path) -> list:
     """
     soak_dir = Path(soak_dir)
     problems = []
+    recomputed_outcomes = {k: 0 for k in OUTCOMES}
     manifest_p = soak_dir / "soak_manifest.json"
     if not manifest_p.exists():
         return [f"missing soak_manifest.json in {soak_dir}"]
@@ -301,12 +338,67 @@ def verify_receipt_trail(soak_dir: Path) -> list:
             problems.append(
                 f"receipt body hash mismatch at {seg_dir.name}: "
                 f"claimed {claimed!r} actual {actual!r}")
-        if receipt.get("outcome") not in OUTCOMES:
+        oc = receipt.get("outcome")
+        if oc not in OUTCOMES:
             problems.append(
-                f"receipt {seg_dir.name}: unknown outcome "
-                f"{receipt.get('outcome')!r}")
+                f"receipt {seg_dir.name}: unknown outcome {oc!r}")
+        else:
+            recomputed_outcomes[oc] += 1
         prev_hash = _sha256_file(rp)
+
+    # Final receipt: the oracle's pass bit lives in the hash chain, not
+    # in the loose summary.json (adversary M2). Present on any run that
+    # reached its end (completed or terminated); absent only on a run
+    # killed before flush. When present it is chained AND its outcome
+    # counts must equal what the segment receipts actually say, and its
+    # intervention count must match the intervention log and bundle dirs
+    # — so neither the receipt nor the loose logs can lie unilaterally.
+    final_p = soak_dir / "final_receipt.json"
+    if final_p.exists():
+        try:
+            final = json.loads(final_p.read_text())
+        except json.JSONDecodeError as e:
+            return problems + [f"unparseable final_receipt.json: {e}"]
+        if final.get("prev_sha256") != prev_hash:
+            problems.append(
+                f"final receipt chain broken: prev_sha256="
+                f"{final.get('prev_sha256')!r} != {prev_hash!r}")
+        body = dict(final)
+        claimed = body.pop("receipt_sha256", None)
+        if claimed != _sha256_bytes(_canonical_json(body)):
+            problems.append("final receipt body hash mismatch")
+        if final.get("outcomes") != recomputed_outcomes:
+            problems.append(
+                f"final receipt outcome counts {final.get('outcomes')!r} "
+                f"disagree with the chained segment receipts "
+                f"{recomputed_outcomes!r} (tampering)")
+        claimed_interv = final.get("interventions")
+        interv_log = _count_lines(soak_dir / "interventions.jsonl")
+        bundles = _count_bundles(soak_dir / "diagnosis")
+        if claimed_interv != interv_log:
+            problems.append(
+                f"final receipt interventions={claimed_interv} disagrees "
+                f"with interventions.jsonl line count {interv_log} "
+                "(a scrubbed intervention log)")
+        if claimed_interv != bundles:
+            problems.append(
+                f"final receipt interventions={claimed_interv} disagrees "
+                f"with diagnosis bundle count {bundles} "
+                "(a scrubbed diagnosis directory)")
     return problems
+
+
+def _count_lines(p: Path) -> int:
+    if not p.exists():
+        return 0
+    return sum(1 for ln in p.read_text().splitlines() if ln.strip())
+
+
+def _count_bundles(diag_dir: Path) -> int:
+    if not diag_dir.exists():
+        return 0
+    return sum(1 for d in diag_dir.iterdir()
+               if d.is_dir() and d.name.startswith("bundle_"))
 
 
 # ---------------------------------------------------------------------------
@@ -445,7 +537,10 @@ class SoakHarness:
             "scoreable_backend": bool(self.backend.scoreable),
             "selfcheck": self.selfcheck,
             "passed_zero_interventions": (
-                status == "completed" and self._intervention_count == 0),
+                status == "completed" and self._intervention_count == 0
+                # a run that never ran a segment proves nothing and can
+                # never claim the pass bit (e.g. --max-segments 0)
+                and self._seg_count > 0),
             "t": time.time(),
         }
         self.summary_path.write_text(json.dumps(summary, indent=1))
@@ -457,6 +552,11 @@ class SoakHarness:
     # -- main loop -------------------------------------------------------------
     def run(self) -> dict:
         self.backend.preflight()
+        roster_problems = self.backend.validate_roster(self.roster)
+        if roster_problems:
+            raise SystemExit(
+                "backend refuses roster:\n  "
+                + "\n  ".join(str(p) for p in roster_problems))
         if self.roster.audio_sink != NULL_AUDIO:
             raise SystemExit(
                 f"roster audio_sink={self.roster.audio_sink!r}: harness-level "
@@ -475,7 +575,8 @@ class SoakHarness:
             "roster_path": str(self.roster.path),
             "roster_sha256": self.roster.sha256,
             "roster": [
-                {"name": e.name, "config": e.config, "budget_s": e.budget_s}
+                {"name": e.name, "config": e.config, "budget_s": e.budget_s,
+                 "root_state": e.root_state}
                 for e in self.roster.entries
             ],
             "audio_sink": self.roster.audio_sink,
@@ -509,8 +610,37 @@ class SoakHarness:
         self._emit("soak_end", status=status, segments=self._seg_count,
                    interventions=self._intervention_count,
                    unscorable=self._unscorable_count)
+        self._write_final_receipt(status)
         self._write_summary(status)
         return json.loads(self.summary_path.read_text())
+
+    def _write_final_receipt(self, status: str) -> None:
+        """The pass bit, inside the hash chain. summary.json is a loose
+        convenience copy; final_receipt.json is the authority /adjudicate
+        must read (it is chained and its counts are cross-checked against
+        the segment receipts + intervention log by verify_receipt_trail).
+        """
+        if self._prev_receipt_hash is None:
+            # no segments ran: genesis is the manifest
+            self._prev_receipt_hash = _sha256_file(self.manifest_path)
+        body = {
+            "kind": "soak_final_receipt",
+            "status": status,
+            "segments": self._seg_count,
+            "outcomes": dict(self._outcome_counts),
+            "interventions": self._intervention_count,
+            "unscorable": self._unscorable_count,
+            "backend": type(self.backend).__name__,
+            "backend_scoreable": bool(self.backend.scoreable),
+            "selfcheck": self.selfcheck,
+            "passed_zero_interventions": (
+                status == "completed" and self._intervention_count == 0
+                and self._seg_count > 0),
+            "prev_sha256": self._prev_receipt_hash,
+        }
+        body["receipt_sha256"] = _sha256_bytes(_canonical_json(body))
+        (self.out_dir / "final_receipt.json").write_text(
+            json.dumps(body, sort_keys=True, indent=1))
 
     def _run_one_segment(self, entry: RosterEntry) -> None:
         self._seg_count += 1
@@ -636,7 +766,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             path=roster.path, sha256=roster.sha256,
             audio_sink=roster.audio_sink,
             entries=tuple(
-                RosterEntry(e.name, e.config, float(args.segment_budget))
+                RosterEntry(e.name, e.config, float(args.segment_budget),
+                            root_state=e.root_state)
                 for e in roster.entries),
         )
     if roster.audio_sink != NULL_AUDIO:
@@ -661,4 +792,14 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Delegate to the canonical module so classes resolved by
+    # --backend (which imports 'soak_harness') are identical to the
+    # ones this process runs with — running the file as __main__ would
+    # otherwise create a second SegmentBackend class and fail the
+    # resolve_backend issubclass check for every real backend.
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    import soak_harness as _canonical
+
+    sys.exit(_canonical.main())
