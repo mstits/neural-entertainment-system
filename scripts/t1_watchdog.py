@@ -49,6 +49,7 @@ controller holds and records (``degraded`` event) instead of acting.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -153,7 +154,29 @@ _LAST_FIELDS = (
 
 
 def _num(v: Any) -> Optional[float]:
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """A usable numeric reading, or None. NaN/Inf are invalid telemetry,
+    NOT numbers: a NaN that flowed into a comparison would poison every
+    subsequent reading (`x <= nan` is always False), silently swallowing
+    a real stall. Invalid readings are treated as missing, so the stall
+    signal is evaluated from the remaining valid signals."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _json_safe(v: Any) -> Any:
+    """Recursively strip non-portable values for the event stream and
+    bundles: non-finite floats become None (missing), unknown types
+    become their repr. Guarantees RFC-8259 output (no bare NaN/Inf)."""
+    if v is None or isinstance(v, (bool, str, int)):
+        return v
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, Mapping):
+        return {str(k): _json_safe(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_json_safe(x) for x in v]
+    return repr(v)
 
 
 def summarize_telemetry(records: Iterable[dict]) -> dict:
@@ -168,7 +191,7 @@ def summarize_telemetry(records: Iterable[dict]) -> dict:
         out[name] = (b - a) if a is not None and b is not None else None
     for src in _LAST_FIELDS:
         if src in last:
-            out[src] = last[src]
+            out[src] = _json_safe(last[src])
     out["fields_present"] = sorted(set().union(*(r.keys() for r in recs)))
     return out
 
@@ -278,7 +301,8 @@ def write_bundle(bundle_dir: str, *, run_id: str, game: str, ts: float,
     if path.parent != root:
         raise ValueError(
             f"bundle path {str(path)!r} escapes bundle_dir {str(root)!r}")
-    path.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n",
+    path.write_text(json.dumps(_json_safe(bundle), indent=1, sort_keys=True,
+                               allow_nan=False) + "\n",
                     encoding="utf-8")
     return str(path)
 
@@ -435,6 +459,7 @@ class Watchdog:
                "run_id": self.cfg.run_id, "game": self.cfg.game,
                "event": event, "rung": rung}
         rec.update(extra)
+        rec = _json_safe(rec)
         if self.cfg.events_path:
             t1_events.append_event(self.cfg.events_path, rec)
         else:
@@ -459,7 +484,9 @@ class Watchdog:
     def _flat_windows(self) -> int:
         last = self.window[-1] if self.window else {}
         fw = last.get("stall_flat_windows")
-        return fw if isinstance(fw, int) else self._flat["flat_windows"]
+        if isinstance(fw, int) and not isinstance(fw, bool):
+            return fw
+        return self._flat["flat_windows"]
 
     def _tripped(self) -> Optional[dict]:
         if not self.window:
@@ -742,13 +769,14 @@ class Watchdog:
         run. Recovery via telemetry remains the exit."""
         if self.incident is not None:
             self.state = "hold"
-        rec = {"v": t1_events.SCHEMA_VERSION, "ts": now,
-               "run_id": self.cfg.run_id, "game": self.cfg.game,
-               "event": "degraded", "rung": self.rung,
-               "evidence": {"why": why,
-                            "posture": ("hold" if self.incident is not None
-                                        else self.state),
-                            **extra}}
+        rec = _json_safe(
+            {"v": t1_events.SCHEMA_VERSION, "ts": now,
+             "run_id": self.cfg.run_id, "game": self.cfg.game,
+             "event": "degraded", "rung": self.rung,
+             "evidence": {"why": why,
+                          "posture": ("hold" if self.incident is not None
+                                      else self.state),
+                          **extra}})
         try:
             if self.cfg.events_path:
                 t1_events.append_event(self.cfg.events_path, rec)

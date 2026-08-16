@@ -97,6 +97,16 @@ def test_append_rejects_invalid_and_writes_nothing(tmp_path):
     assert not path.exists()
 
 
+def test_append_refuses_nan_payloads_and_writes_nothing(tmp_path):
+    # Strict RFC 8259: a bare NaN/Infinity token would break every
+    # non-Python consumer of the versioned stream.
+    path = tmp_path / "events.jsonl"
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            append_event(str(path), _event(evidence={"gx_delta": bad}))
+    assert not path.exists()
+
+
 def test_iter_skip_mode_survives_torn_and_invalid_lines(tmp_path):
     path = tmp_path / "events.jsonl"
     good = _event()

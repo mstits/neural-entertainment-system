@@ -89,9 +89,14 @@ def validate_event(rec: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def append_event(path: str, rec: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate and append one event as a single JSONL line (fsync'd)."""
+    """Validate and append one event as a single JSONL line (fsync'd).
+
+    Serialization is strict RFC 8259 (allow_nan=False): a NaN/Inf value
+    anywhere in the record raises rather than writing a bare token that
+    non-Python consumers cannot parse."""
     validate_event(rec)
-    line = json.dumps(rec, separators=(",", ":"), sort_keys=True)
+    line = json.dumps(rec, separators=(",", ":"), sort_keys=True,
+                      allow_nan=False)
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(line + "\n")
         fh.flush()

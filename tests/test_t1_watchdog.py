@@ -721,6 +721,59 @@ def test_contention_hold_recovers_without_ever_probing(tmp_path):
 # 6. Crash tolerance: fail loud or skip cleanly, never silently
 # ---------------------------------------------------------------------
 
+def test_nan_telemetry_does_not_swallow_a_stall(tmp_path):
+    # Audit attack: a NaN cells value poisoned last_cells and every
+    # later `c <= nan` comparison reset the flat counter, silently
+    # swallowing a genuine stall. NaN is invalid telemetry, treated as
+    # missing; the flat signal is evaluated from the valid records.
+    nan = float("nan")
+    records = [
+        {"cells": 50, "steps": 100},
+        {"cells": nan, "steps": 150},
+        {"cells": 50, "steps": 200},
+        {"cells": nan, "steps": 250},
+        {"cells": 50, "steps": 300},
+        {"cells": 50, "steps": 400},
+    ]
+    wd, _, _ = make_wd(records, [True], base_cfg(tmp_path))
+    for t in range(len(records)):
+        wd.tick(t)
+    assert "stall_detected" in kinds(wd)
+
+
+def test_no_bare_nan_token_ever_reaches_stream_or_bundle(tmp_path):
+    # Audit attack: NaN telemetry flowed into emitted evidence and both
+    # emitters wrote bare NaN tokens (allow_nan=True), breaking every
+    # strict RFC-8259 consumer. Non-finite readings now serialize as
+    # null and the emitters refuse NaN outright.
+    nan = float("nan")
+    records = [
+        {"cells": 50, "steps": 100, "max_gx_in_max_area": nan,
+         "pinned_secs": nan},
+        {"cells": 50, "steps": 200, "max_gx_in_max_area": nan,
+         "pinned_secs": nan, "sps": float("inf"),
+         "stall_flat_windows": 3},
+    ]
+    probes = [{"agency": False, "confidence": nan},
+              {"agency": False, "confidence": nan}]
+    wd, _, _ = make_wd(records, probes, base_cfg(tmp_path))
+    for t in (0, 1, 11):
+        wd.tick(t)
+    classified = [e for e in wd.events if e["event"] == "classified"]
+    assert classified, "scenario must reach the classified event"
+
+    def reject_constant(name):
+        raise AssertionError(f"bare {name} token in serialized output")
+
+    raw = (tmp_path / "events.jsonl").read_text()
+    assert "NaN" not in raw and "Infinity" not in raw
+    for line in raw.splitlines():
+        json.loads(line, parse_constant=reject_constant)  # strict parse
+    bundle_raw = Path(classified[0]["evidence"]["bundle_path"]).read_text()
+    assert "NaN" not in bundle_raw and "Infinity" not in bundle_raw
+    json.loads(bundle_raw, parse_constant=reject_constant)
+
+
 def test_malformed_telemetry_is_skipped_and_detection_still_works(tmp_path):
     garbage = [None, "garbage", 42, ["not", "a", "record"],
                {"cells": "not-a-number"}, {"steps": 100},
