@@ -276,6 +276,10 @@ def write_bundle(bundle_dir: str, *, run_id: str, game: str, ts: float,
     nothing and authorizes nothing (same discipline as the cv_t1_roots
     staging manifests).
     """
+    # A receipt entry pointing at nothing is worse than no entry: it
+    # gives the bundle a receipt-shaped field it cannot back. Empty
+    # values are dropped and the backing is stated outright.
+    backed = {k: v for k, v in (receipts or {}).items() if v}
     bundle = {
         "schema": BUNDLE_SCHEMA,
         "purpose": "T1 diagnosis bundle. This artifact arms nothing and "
@@ -289,7 +293,8 @@ def write_bundle(bundle_dir: str, *, run_id: str, game: str, ts: float,
         "probes": probes,
         "candidate_wall_class": wall_class,
         "evidence": evidence,
-        "receipts": receipts,
+        "receipts": backed,
+        "receipts_backed": bool(backed),
     }
     base = Path(bundle_dir)
     base.mkdir(parents=True, exist_ok=True)

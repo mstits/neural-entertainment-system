@@ -634,6 +634,31 @@ def test_cooldown_expiry_re_arms_the_tripwire_on_fresh_evidence(tmp_path):
 # 5. Escalation-ladder mechanics
 # ---------------------------------------------------------------------
 
+def test_bundle_never_carries_a_receipt_it_cannot_back(tmp_path):
+    # Audit note N1: under the default config there is no event stream,
+    # and the bundle still shipped receipts={"events_jsonl": None} — a
+    # receipt-shaped field backing nothing. Empty entries are dropped
+    # and the backing is stated.
+    cfg = base_cfg(tmp_path, events_path=None)
+    wd, _, _ = make_wd(coverage_stall_records(), [False, False], cfg)
+    for t in (0, 1, 2, 3, 20):
+        wd.tick(t)
+    bundle = json.loads(
+        Path(wd.incident["bundle_path"]).read_text())
+    assert bundle["receipts"] == {}
+    assert bundle["receipts_backed"] is False
+
+
+def test_bundle_records_its_event_stream_when_there_is_one(tmp_path):
+    cfg = base_cfg(tmp_path)
+    wd, _, _ = make_wd(coverage_stall_records(), [False, False], cfg)
+    for t in (0, 1, 2, 3, 20):
+        wd.tick(t)
+    bundle = json.loads(Path(wd.incident["bundle_path"]).read_text())
+    assert bundle["receipts"]["events_jsonl"] == cfg.events_path
+    assert bundle["receipts_backed"] is True
+
+
 def test_a_killed_run_does_not_strand_its_own_recovery_queue(tmp_path):
     # Audit attack WEDGE: `kill` fires, the process dies, and a dead
     # process emits no telemetry — so watch never re-trips and the

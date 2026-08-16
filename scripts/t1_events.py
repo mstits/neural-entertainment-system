@@ -74,9 +74,12 @@ def validate_event(rec: Dict[str, Any]) -> Dict[str, Any]:
     event = rec["event"]
     if event not in EVENT_TYPES:
         raise EventError(f"unknown event type {event!r}")
-    if not isinstance(rec["ts"], (int, float)):
+    if not isinstance(rec["ts"], (int, float)) or isinstance(rec["ts"], bool):
         raise EventError("ts must be numeric (unix seconds)")
-    if not isinstance(rec["rung"], int) or rec["rung"] < 0:
+    # bool is a subclass of int, so True would otherwise validate as
+    # rung 1 and read downstream as the tripwire rung.
+    if (not isinstance(rec["rung"], int) or isinstance(rec["rung"], bool)
+            or rec["rung"] < 0):
         raise EventError("rung must be a non-negative integer")
     for field in _EVENT_REQUIRED[event]:
         if field not in rec or rec[field] in (None, {}):
