@@ -327,7 +327,13 @@ def freeze_manifest(manifest: dict, out_dir: Path) -> Path:
     manifest["frozen_at"] = time.time()
     payload = json.dumps(manifest, sort_keys=True, indent=1).encode()
     manifest_path.write_bytes(payload)
-    (out_dir / "windows.json.sha256").write_text(manifest_sha256(payload))
+    sidecar_path = out_dir / "windows.json.sha256"
+    sidecar_path.write_text(manifest_sha256(payload))
+    # Frozen means frozen: drop write bits on both files so a casual
+    # coordinated rewrite of manifest + sidecar fails at the filesystem
+    # before any gate runs.
+    manifest_path.chmod(0o444)
+    sidecar_path.chmod(0o444)
     return manifest_path
 
 

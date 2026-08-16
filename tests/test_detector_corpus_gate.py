@@ -116,6 +116,15 @@ def test_freeze_refuses_invalid_manifest(tmp_path):
         freeze_manifest(m, tmp_path / "bad")
 
 
+def test_freeze_drops_write_bits(tmp_path):
+    out = freeze_into(tmp_path, full_manifest())
+    for name in ("windows.json", "windows.json.sha256"):
+        mode = (out / name).stat().st_mode & 0o777
+        assert mode == 0o444, f"{name} mode {oct(mode)} still writable"
+    with pytest.raises(PermissionError):
+        (out / "windows.json").write_text("tampered")
+
+
 # ---------------------------------------------------------------------------
 # the gate
 # ---------------------------------------------------------------------------
@@ -160,6 +169,7 @@ def test_gate_fails_without_mandatory_kirby_case(tmp_path):
 def test_gate_detects_post_freeze_label_edit(tmp_path):
     out = freeze_into(tmp_path, full_manifest())
     mp = out / "windows.json"
+    mp.chmod(0o644)  # attacker restores write bits; the gate must still catch
     frozen = json.loads(mp.read_text())
     frozen["windows"][1]["label"] = TRUE_CLEAR  # flip a false clear
     mp.write_text(json.dumps(frozen, sort_keys=True, indent=1))
