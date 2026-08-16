@@ -789,7 +789,11 @@ def test_malformed_telemetry_is_skipped_and_detection_still_works(tmp_path):
     assert kinds(wd)[0] == "stall_detected"
 
 
-def test_probe_crash_propagates_loudly_before_any_action(tmp_path):
+def test_probe_crash_degrades_to_hold_instead_of_killing_the_loop(tmp_path):
+    # Audit attack: a probe raising (emulator fork failed / OOM) escaped
+    # tick() and killed the watchdog. Probe failure under load is
+    # expected, not exceptional: the supervisor must survive it, record
+    # it, and hold — never act on a reading it could not take.
     def bad_probe():
         raise RuntimeError("probe transport down")
 
@@ -797,33 +801,45 @@ def test_probe_crash_propagates_loudly_before_any_action(tmp_path):
     cfg = base_cfg(tmp_path, allow_destructive=True)
     wd = Watchdog(iter(coverage_stall_records()), bad_probe, cfg,
                   actions=actions, sys_load_fn=lambda: dict(LOAD))
-    for t in (0, 1, 2):
-        wd.tick(t)
-    with pytest.raises(RuntimeError, match="probe transport down"):
-        wd.tick(3)
-    assert kinds(wd)[-1] == "stall_detected"  # detection was recorded
+    for t in range(8):
+        wd.tick(t)  # must not raise, however many times it is driven
+    assert "stall_detected" in kinds(wd)          # detection was recorded
+    degraded = [e for e in wd.events if e["event"] == "degraded"]
+    assert degraded, "the failure must be recorded, not swallowed"
+    assert "probe transport down" in degraded[-1]["evidence"]["error"]
+    assert wd.state == "hold"
     assert actions.destructive.calls == []
 
 
-def test_missing_events_directory_fails_loud(tmp_path):
-    cfg = base_cfg(tmp_path,
-                   events_path=str(tmp_path / "missing" / "events.jsonl"))
-    wd, _, _ = make_wd(coverage_stall_records(), [False], cfg)
-    for t in (0, 1, 2):
-        wd.tick(t)
-    with pytest.raises(OSError):
-        wd.tick(3)
+def test_bundle_write_failure_degrades_and_stops_reprobing(tmp_path):
+    # Audit attack A10: an unwritable bundle_dir raised OSError out of
+    # tick() on 6 of 10 ticks, and every retry re-probed (7 probes) —
+    # burning probe budget while crashing. The boundary must hold after
+    # the first failure so the probe storm cannot happen.
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    cfg = base_cfg(tmp_path, bundle_dir=str(blocker / "bundles"))
+    wd, _, probe = make_wd(coverage_stall_records(), [False, False], cfg)
+    for t in range(10):
+        wd.tick(t * 10.0)  # must not raise
+    degraded = [e for e in wd.events if e["event"] == "degraded"]
+    assert degraded and degraded[-1]["evidence"]["error_type"] in (
+        "NotADirectoryError", "FileExistsError", "OSError")
+    assert wd.state == "hold"
+    assert probe.calls == 2, "held after the failure; no probe storm"
 
 
-def test_unusable_sys_load_fails_loud_and_probes_nothing(tmp_path):
+def test_unusable_sys_load_degrades_and_probes_nothing(tmp_path):
     # The schema makes sys_load mandatory on stall_detected; a sys-load
-    # source that cannot produce it must abort the emit, not fabricate.
+    # source that cannot produce it must abort the emit rather than
+    # fabricate one — and abort into hold-and-record, not into a
+    # traceback that takes supervision down.
     wd, _, probe = make_wd(coverage_stall_records(), [], base_cfg(tmp_path),
                            sys_load=lambda: {})
-    for t in (0, 1, 2):
-        wd.tick(t)
-    with pytest.raises(EventError, match="sys_load"):
-        wd.tick(3)
+    for t in range(6):
+        wd.tick(t)  # must not raise
+    degraded = [e for e in wd.events if e["event"] == "degraded"]
+    assert degraded and "sys_load" in degraded[-1]["evidence"]["error"]
     assert probe.calls == 0
 
 

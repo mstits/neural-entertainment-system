@@ -516,6 +516,25 @@ class Watchdog:
     # -- the ladder ----------------------------------------------------
 
     def tick(self, now: float) -> None:
+        """Advance the ladder one step. Never raises on a run fault.
+
+        This is the unattended safety layer: a probe that raises
+        (emulator fork failed, OOM) or a bundle write that fails must
+        not take supervision of the run down with it, and must not
+        leave a half-executed escalation behind. Any such failure
+        degrades to hold-and-record — dwelling is the acceptable
+        failure, losing the watchdog is not. BaseException still
+        propagates: KeyboardInterrupt and SystemExit belong to the
+        operator, not to the run being supervised.
+        """
+        try:
+            self._advance(now)
+        except Exception as exc:
+            self._hold_and_record(now, "tick failed; supervision degraded",
+                                  error=repr(exc),
+                                  error_type=type(exc).__name__)
+
+    def _advance(self, now: float) -> None:
         rec = self._poll()
         if isinstance(rec, dict):
             self.window.append(rec)
