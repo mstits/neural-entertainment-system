@@ -573,14 +573,61 @@ def test_recovery_resets_the_ladder_for_the_next_incident(tmp_path):
     wd.tick(12)  # pin released -> recovered
     assert kinds(wd)[-1] == "recovered"
     feed.append({"cells": 11, "pinned_secs": 260})
-    wd.tick(13)  # new incident: the old probe pair must not carry over
+    # Past the post-recovery cooldown (60 s from the recovery at t=12),
+    # so this is a genuinely new incident rather than the same evidence
+    # re-judged; the old probe pair must not carry over into it.
+    wd.tick(80)
     assert kinds(wd).count("stall_detected") == 2
     assert actions.destructive.calls == [("kill",)]
-    wd.tick(18)  # inside the new hysteresis window: still nothing
+    wd.tick(85)  # inside the new hysteresis window: still nothing
     assert actions.destructive.calls == [("kill",)]
-    wd.tick(23)  # fresh pair completes -> second kill is legitimate
+    wd.tick(90)  # fresh pair completes -> second kill is legitimate
     assert actions.destructive.calls == [("kill",), ("kill",)]
     assert probe.calls == 4
+
+
+def test_one_stale_record_cannot_re_open_an_incident_every_tick(tmp_path):
+    # Audit attack A3: the tripwire reads window[-1], which outlives the
+    # incident it opened. A single stale record plus dry ticks produced
+    # one full stall -> probe -> recover cycle PER TICK: 50 incidents,
+    # 50 real (seconds-long) probes, from one piece of evidence.
+    cfg = base_cfg(tmp_path)
+    wd, _, probe = make_wd([{"cells": 50, "stall_flat_windows": 3}],
+                           [True], cfg)
+    for t in range(50):
+        wd.tick(t * 5.0)   # only the first tick carries a record
+    assert kinds(wd).count("stall_detected") == 1
+    assert kinds(wd).count("recovered") == 1
+    assert probe.calls == 1, "evidence is judged once, not once per tick"
+
+
+def test_repeated_identical_records_do_not_storm_the_prober(tmp_path):
+    # Audit attack DUP: 20 identical stall records on a fast cadence
+    # re-opened the incident on each one (40 stall_detected, 40 probes).
+    # Each record is new evidence, but a run that just stood down gets
+    # a cooldown window before the tripwire re-arms.
+    cfg = base_cfg(tmp_path)
+    records = [{"cells": 50, "steps": 100, "stall_flat_windows": 3}
+               for _ in range(20)]
+    wd, _, probe = make_wd(records, [True], cfg)
+    for t in range(40):
+        wd.tick(t * 1.0)   # 20 records inside one 60 s cooldown window
+    assert kinds(wd).count("stall_detected") == 1
+    assert probe.calls == 1
+
+
+def test_cooldown_expiry_re_arms_the_tripwire_on_fresh_evidence(tmp_path):
+    # The cooldown must not become a blindfold: once it lapses, new
+    # evidence of a continuing stall re-detects normally.
+    cfg = base_cfg(tmp_path)
+    wd, feed, probe = make_wd([{"cells": 50, "stall_flat_windows": 3}],
+                              [True, True], cfg)
+    wd.tick(0)
+    assert kinds(wd).count("stall_detected") == 1
+    feed.append({"cells": 50, "stall_flat_windows": 3})
+    wd.tick(200)   # well past the 60 s cooldown, with a fresh record
+    assert kinds(wd).count("stall_detected") == 2
+    assert probe.calls == 2
 
 
 # ---------------------------------------------------------------------

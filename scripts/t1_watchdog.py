@@ -328,6 +328,12 @@ class WatchdogConfig:
     #: the ortho arm is on.
     pin_tripwire_s: Optional[float] = None
     hysteresis_wait_s: float = 10.0
+    #: Anti-oscillation hysteresis: after standing down, the tripwire
+    #: stays disarmed this long. A real counterfactual probe costs
+    #: seconds of emulator time, so a stall/probe/recover cycle that
+    #: re-fires on every tick is a probe storm, not supervision.
+    #: Defaults to one progress window (the telemetry cadence).
+    recover_cooldown_s: float = 60.0
     window_records: int = 30
     #: Arm names (ARMS[*]["arm"]) this watchdog may arm. DEFAULT EMPTY:
     #: a default-config watchdog never emits armed/relaunched.
@@ -370,6 +376,8 @@ class WatchdogConfig:
         if self.hysteresis_wait_s <= 0:
             raise ValueError("hysteresis_wait_s must be > 0 — a zero wait "
                              "collapses the probe pair into one reading")
+        if self.recover_cooldown_s < 0:
+            raise ValueError("recover_cooldown_s must be >= 0")
         if self.window_records < 2:
             raise ValueError("window_records must be >= 2")
 
@@ -451,6 +459,13 @@ class Watchdog:
         self.events: list = []
 
         self._flat = {"flat_windows": 0, "last_cells": None}
+        #: Records seen so far, and how far judgement has already been
+        #: carried. The tripwire reads window[-1], which persists after
+        #: an incident resolves, so without this the same record would
+        #: re-open an incident on every tick forever.
+        self._seq = 0
+        self._judged_through = 0
+        self._cooldown_until = 0.0
 
     # -- event plumbing ------------------------------------------------
 
@@ -538,6 +553,7 @@ class Watchdog:
         rec = self._poll()
         if isinstance(rec, dict):
             self.window.append(rec)
+            self._seq += 1
             self._update_flat(rec)
             if self.state == "watch":
                 self.incident["watch_records"] += 1
@@ -550,6 +566,12 @@ class Watchdog:
         getattr(self, "_state_" + self.state)(now)
 
     def _state_passive(self, now: float) -> None:
+        # Judge each piece of evidence once. window[-1] outlives the
+        # incident it opened, so re-reading it would re-open the same
+        # incident every tick; and a run that just stood down gets one
+        # cooldown window before the tripwire re-arms.
+        if self._seq <= self._judged_through or now < self._cooldown_until:
+            return
         trip = self._tripped()
         if trip is None:
             return
@@ -812,3 +834,7 @@ class Watchdog:
         self.incident = None
         self.state = "passive"
         self._flat = {"flat_windows": 0, "last_cells": None}
+        # Everything seen up to here has now been judged and resolved,
+        # and the tripwire holds its fire for one cooldown window.
+        self._judged_through = self._seq
+        self._cooldown_until = now + self.cfg.recover_cooldown_s
