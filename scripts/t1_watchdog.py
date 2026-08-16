@@ -334,6 +334,11 @@ class WatchdogConfig:
     #: re-fires on every tick is a probe storm, not supervision.
     #: Defaults to one progress window (the telemetry cadence).
     recover_cooldown_s: float = 60.0
+    #: How long total telemetry silence after an escalation is allowed
+    #: to look like "still settling" before the queue advances anyway.
+    #: A killed process never reports again, so without this the
+    #: recovery steps behind it are unreachable. Two progress windows.
+    watch_timeout_s: float = 120.0
     window_records: int = 30
     #: Arm names (ARMS[*]["arm"]) this watchdog may arm. DEFAULT EMPTY:
     #: a default-config watchdog never emits armed/relaunched.
@@ -378,6 +383,10 @@ class WatchdogConfig:
                              "collapses the probe pair into one reading")
         if self.recover_cooldown_s < 0:
             raise ValueError("recover_cooldown_s must be >= 0")
+        if self.watch_timeout_s <= 0:
+            raise ValueError("watch_timeout_s must be > 0 — a killed run "
+                             "emits no telemetry, so a zero or negative "
+                             "timeout strands the recovery steps")
         if self.window_records < 2:
             raise ValueError("window_records must be >= 2")
 
@@ -555,6 +564,10 @@ class Watchdog:
             self.window.append(rec)
             self._seq += 1
             self._update_flat(rec)
+            if self.incident is not None:
+                # The run is reporting again, so it is not the provably
+                # dead run the post-destruction allowance covers.
+                self.incident.pop("recovery_after_destruction", None)
             if self.state == "watch":
                 self.incident["watch_records"] += 1
             # Recovery outranks every rung, including hold and the
@@ -665,6 +678,11 @@ class Watchdog:
         inc = self.incident
         if not inc["queue"]:
             self.state = "hold"
+            self._record_degraded(
+                now, "escalation queue exhausted; nothing further this "
+                     "config may do",
+                wall_class=inc.get("wall_class"),
+                destroyed=bool(inc.get("destroyed")))
             return
         kind, val = inc["queue"].pop(0)
         if kind == "arm":
@@ -680,6 +698,7 @@ class Watchdog:
                        flags=list(flags))
             inc["actions_since_probe"] += 1
             inc["watch_records"] = 0
+            inc["watch_since"] = now
             self._flat = {"flat_windows": 0, "last_cells": None}
             self.state = "watch"
             return
@@ -688,7 +707,7 @@ class Watchdog:
         # is still fresh; anything after an executed action needs a new
         # pair.
         rung = 7 if kind == "yield" else 6
-        if self._confirm_pair_ok() and inc["actions_since_probe"] == 0:
+        if self._escalation_gate() is not None:
             self._execute_escalation(now, kind, val)
             return
         inc["pending"] = (kind, val, rung)
@@ -706,10 +725,33 @@ class Watchdog:
         # A relaunch just happened; require at least one fresh telemetry
         # record before judging it, or the stale pre-relaunch window
         # escalates instantly.
-        if self.incident["watch_records"] < 1:
+        inc = self.incident
+        if inc["watch_records"] >= 1:
+            if self._tripped() is not None:
+                self._advance_queue(now)
             return
-        if self._tripped() is not None:
-            self._advance_queue(now)
+        # Total silence since the last escalation. A `kill` produces
+        # exactly this: the process is dead, so it emits no telemetry,
+        # so watch never re-trips and the `restore`/`rotate` steps that
+        # would revive the slot sit unreachable in the queue forever.
+        # Leaving the run dead is strictly worse than dwelling, which is
+        # the failure the asymmetry licenses.
+        if now - inc.get("watch_since", now) < self.cfg.watch_timeout_s:
+            return
+        self._record_degraded(
+            now, "no telemetry since the last escalation; advancing the "
+                 "recovery queue",
+            silent_s=now - inc.get("watch_since", now),
+            after_destructive=bool(inc.get("destroyed")),
+            queue=[list(q) for q in inc["queue"]])
+        # A step we took ourselves already destroyed this run, and no
+        # telemetry has arrived since. There is no live run left for the
+        # probe pair to protect, so the recovery-directed remainder of
+        # the queue may run without a fresh pair. Any telemetry at all
+        # revokes this (see _advance) and normal gating resumes.
+        if inc.get("destroyed"):
+            inc["recovery_after_destruction"] = True
+        self._advance_queue(now)
 
     def _state_escalate_wait(self, now: float) -> None:
         if now < self.incident["reprobe_at"]:
@@ -727,17 +769,20 @@ class Watchdog:
     def _execute_escalation(self, now: float, kind: str, val) -> None:
         inc = self.incident
         # Defense in depth: the state machine already guarantees this,
-        # but a destructive step re-verifies its own precondition. Two
-        # no-agency verdicts, hysteresis apart, no action in between.
-        if not (self._confirm_pair_ok() and inc["actions_since_probe"] == 0):
+        # but a destructive step re-verifies its own precondition.
+        gate = self._escalation_gate()
+        if gate is None:
             self.state = "hold"
             return
         if kind == "destructive":
             self.actions.destructive(val)
             self._emit(now, "escalated", 6,
-                       evidence={"action": val, "destructive": True})
+                       evidence={"action": val, "destructive": True,
+                                 "gate": gate})
             inc["actions_since_probe"] += 1
             inc["watch_records"] = 0
+            inc["watch_since"] = now
+            inc["destroyed"] = True
             self._flat = {"flat_windows": 0, "last_cells": None}
             self.state = "watch"
             return
@@ -793,6 +838,23 @@ class Watchdog:
                    evidence={"agency": verdict, **extras})
         return verdict
 
+    def _escalation_gate(self) -> Optional[str]:
+        """Which rule authorizes the next destructive step, or None.
+
+        Normally a fresh no-agency probe pair, hysteresis apart, with no
+        action executed between its two verdicts. The one exception is a
+        run this controller already destroyed that has been silent ever
+        since: the live run the pair exists to protect is provably gone,
+        so the recovery remainder of the queue may proceed. Any
+        telemetry revokes it (see _advance).
+        """
+        inc = self.incident
+        if self._confirm_pair_ok() and inc["actions_since_probe"] == 0:
+            return "probe_pair"
+        if inc.get("recovery_after_destruction"):
+            return "post_destruction_recovery"
+        return None
+
     def _confirm_pair_ok(self) -> bool:
         probes = self.incident["probes"]
         if len(probes) < 2:
@@ -810,14 +872,15 @@ class Watchdog:
         run. Recovery via telemetry remains the exit."""
         if self.incident is not None:
             self.state = "hold"
+        self._record_degraded(now, why, **extra)
+
+    def _record_degraded(self, now: float, why: str, **extra) -> None:
+        """Note a degraded step in-stream without changing posture."""
         rec = _json_safe(
             {"v": t1_events.SCHEMA_VERSION, "ts": now,
              "run_id": self.cfg.run_id, "game": self.cfg.game,
              "event": "degraded", "rung": self.rung,
-             "evidence": {"why": why,
-                          "posture": ("hold" if self.incident is not None
-                                      else self.state),
-                          **extra}})
+             "evidence": {"why": why, "posture": self.state, **extra}})
         try:
             if self.cfg.events_path:
                 t1_events.append_event(self.cfg.events_path, rec)

@@ -634,6 +634,89 @@ def test_cooldown_expiry_re_arms_the_tripwire_on_fresh_evidence(tmp_path):
 # 5. Escalation-ladder mechanics
 # ---------------------------------------------------------------------
 
+def test_a_killed_run_does_not_strand_its_own_recovery_queue(tmp_path):
+    # Audit attack WEDGE: `kill` fires, the process dies, and a dead
+    # process emits no telemetry — so watch never re-trips and the
+    # `restore`/`rotate` steps that would revive the slot sat in the
+    # queue forever. The kill alone destroyed the run and parked the
+    # controller: strictly worse than dwelling.
+    cfg = base_cfg(tmp_path, allow_destructive=True,
+                   destructive_sequence=("kill", "restore", "rotate"))
+    actions = spy_actions()
+    wd, _, _ = make_wd(coverage_stall_records(), [False, False], cfg,
+                       actions=actions)
+    for t in range(400):
+        wd.tick(t * 30.0)   # telemetry stops entirely after the records
+    assert [c[0] for c in actions.destructive.calls] == [
+        "kill", "restore", "rotate"]
+    assert wd.incident["queue"] == []
+    assert wd.state == "hold"
+    why = [e["evidence"]["why"] for e in wd.events if e["event"] == "degraded"]
+    assert any("no telemetry" in w for w in why)
+    assert any("queue exhausted" in w for w in why)
+
+
+def test_post_destruction_steps_are_recorded_as_a_distinct_gate(tmp_path):
+    # The allowance that lets recovery steps run without a fresh probe
+    # pair must be visible in the stream, not silent: an auditor has to
+    # be able to tell which rule authorized each destructive step.
+    cfg = base_cfg(tmp_path, allow_destructive=True,
+                   destructive_sequence=("kill", "restore"))
+    actions = spy_actions()
+    wd, _, _ = make_wd(coverage_stall_records(), [False, False], cfg,
+                       actions=actions)
+    for t in range(400):
+        wd.tick(t * 30.0)
+    gates = [e["evidence"]["gate"] for e in wd.events
+             if e["event"] == "escalated"]
+    assert gates == ["probe_pair", "post_destruction_recovery"]
+
+
+def test_telemetry_after_a_kill_revokes_the_post_destruction_allowance(
+        tmp_path):
+    # The allowance exists only because a run we killed went silent. If
+    # telemetry returns, the run is alive again and destroying it needs
+    # a full fresh probe pair like any other live run.
+    cfg = base_cfg(tmp_path, allow_destructive=True,
+                   destructive_sequence=("kill", "restore"))
+    actions = spy_actions()
+    wd, feed, probe = make_wd(coverage_stall_records(),
+                              [False, False, False], cfg, actions=actions)
+    for t in range(4):
+        wd.tick(t * 1.0)
+    wd.tick(20.0)   # past the hysteresis: the pair completes and kills
+    assert [c[0] for c in actions.destructive.calls] == ["kill"]
+    assert probe.calls == 2
+    # The run reports again, still stalled, long after the kill — later
+    # than watch_timeout_s, so the allowance would have fired by now.
+    feed.append({"cells": 50, "steps": 900, "stall_flat_windows": 3})
+    wd.tick(1000.0)
+    assert wd.incident.get("recovery_after_destruction") is None
+    # `restore` did NOT execute on the old pair. It opened a fresh one
+    # instead: a third probe, and a wait for its partner.
+    assert [c[0] for c in actions.destructive.calls] == ["kill"]
+    assert probe.calls == 3 and wd.state == "escalate_wait"
+
+
+def test_silence_after_an_arm_never_authorizes_an_ungated_destructive(
+        tmp_path):
+    # A relaunch that produces no telemetry looks the same from here,
+    # but nothing destroyed the run — so the timeout may advance the
+    # queue only through the normal probe path. With no usable probe
+    # left, the ladder must hold rather than act.
+    cfg = base_cfg(tmp_path, pin_tripwire_s=180.0,
+                   enabled_arms=("heuristic_inversion",),
+                   allow_destructive=True, destructive_sequence=("kill",))
+    actions = spy_actions()
+    wd, _, _ = make_wd(MOMENTUM_RECORDS, [False, False, None], cfg,
+                       actions=actions)
+    for t in range(400):
+        wd.tick(t * 30.0)
+    assert actions.arm.calls, "the arm rung must have fired"
+    assert actions.destructive.calls == []
+    assert wd.state == "hold"
+
+
 def test_no_destructive_action_on_a_single_probe(tmp_path):
     cfg = base_cfg(tmp_path, allow_destructive=True,
                    destructive_sequence=("kill",))
