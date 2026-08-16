@@ -15,6 +15,8 @@ Event vocabulary (schema v1):
   escalated        moved up one rung of the escalation ladder
   recovered        progress/agency re-verified; closes the incident
   yielded          slot surrendered to the next rotation entry
+  degraded         the controller could not complete a step (unusable
+                   probe verdict, I/O failure); it held instead of acting
 
 Rungs are ordinal (0 = passive monitoring). Destructive rungs are the
 caller's policy; this module only records what happened.
@@ -37,6 +39,7 @@ EVENT_TYPES = frozenset(
         "escalated",
         "recovered",
         "yielded",
+        "degraded",
     }
 )
 
@@ -51,6 +54,7 @@ _EVENT_REQUIRED = {
     "escalated": (),
     "recovered": (),
     "yielded": (),
+    "degraded": ("evidence",),
 }
 
 

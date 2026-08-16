@@ -60,7 +60,11 @@ class Spy:
 
 
 class ScriptedProbe:
-    """Returns scripted verdicts in order; over-calling fails the test."""
+    """Returns scripted verdicts in order; over-calling fails the test.
+
+    Bare bools are wrapped as {"agency": bool}; anything else (dicts,
+    None, garbage) is returned raw so malformed shapes reach the
+    watchdog unmodified."""
 
     def __init__(self, verdicts=()):
         self.verdicts = list(verdicts)
@@ -70,9 +74,9 @@ class ScriptedProbe:
         assert self.verdicts, "probe called more times than the test scripted"
         self.calls += 1
         v = self.verdicts.pop(0)
-        if isinstance(v, dict) or v is None:
-            return v
-        return {"agency": v}
+        if isinstance(v, bool):
+            return {"agency": v}
+        return v
 
 
 def spy_actions():
@@ -318,17 +322,29 @@ def test_stall_detected_always_carries_sys_load(tmp_path):
     assert stall["sys_load"]["loadavg1"] == LOAD["loadavg1"]
 
 
+def run_degraded_hold(tmp_path):
+    """stall(flat) -> unusable probe verdict -> hold + degraded event."""
+    wd, _, probe = make_wd(coverage_stall_records(), [{"status": "ok"}],
+                           base_cfg(tmp_path))
+    for t in (0, 1, 2, 3):
+        wd.tick(t)
+    return wd, probe
+
+
 def test_full_event_vocabulary_is_exercised_and_valid(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
+    (tmp_path / "c").mkdir()
     wd_a, _, _ = run_momentum_arm_recovery(tmp_path / "a")
     wd_b, actions_b, _ = run_destruction_and_yield(tmp_path / "b")
+    wd_c, _ = run_degraded_hold(tmp_path / "c")
     assert wd_b.state == "yielded"
     assert actions_b.destructive.calls == [("kill",)]
     assert actions_b.yield_slot.calls == [()]
-    seen = set(kinds(wd_a)) | set(kinds(wd_b))
+    assert wd_c.state == "hold"
+    seen = set(kinds(wd_a)) | set(kinds(wd_b)) | set(kinds(wd_c))
     assert seen == set(t1_events.EVENT_TYPES)
-    for sub in ("a", "b"):  # every emitted line passes audit-mode validation
+    for sub in ("a", "b", "c"):  # every line passes audit-mode validation
         list(iter_events(str(tmp_path / sub / "events.jsonl")))
 
 
@@ -718,18 +734,62 @@ def test_unusable_sys_load_fails_loud_and_probes_nothing(tmp_path):
     assert probe.calls == 0
 
 
-@pytest.mark.xfail(reason="BUG: _run_probe (t1_watchdog.py:639-641) coerces "
-                          "a malformed probe result (None or missing "
-                          "'agency' key) into a no-agency verdict, which "
-                          "counts toward the confirmation pair that gates "
-                          "destructive actions — a broken probe should "
-                          "never lower the evidence bar for a reset")
-def test_malformed_probe_result_must_not_confirm_destruction(tmp_path):
+@pytest.mark.parametrize("bad_result", [
+    None,                                   # probe returned nothing
+    {},                                     # missing the agency key
+    {"agency": None},                       # explicit non-verdict
+    {"agency": "yes"},                      # non-bool agency
+    {"agency": 1},                          # int is not a verdict
+    {"error": "probe_timeout", "agency": None},   # errored probe
+    {"error": "oom", "agency": False},      # error invalidates the reading
+    {"status": "ok", "confidence": 0.9},    # healthy report, wrong key
+    "not-a-mapping",                        # wrong type entirely
+])
+def test_malformed_probe_result_must_not_confirm_destruction(
+        tmp_path, bad_result):
+    # The wrongful-reset asymmetry: a probe that cannot affirm "no
+    # agency" must never count toward destruction. Every one of these
+    # shapes previously coerced to a no-agency verdict and fired kill.
     cfg = base_cfg(tmp_path, allow_destructive=True,
                    destructive_sequence=("kill",))
     actions = spy_actions()
-    wd, _, _ = make_wd(coverage_stall_records(), [{}, {}], cfg,
-                       actions=actions)
+    wd, _, probe = make_wd(coverage_stall_records(),
+                           [bad_result, bad_result], cfg, actions=actions)
     for t in (0, 1, 2, 3, 13):
         wd.tick(t)
     assert actions.destructive.calls == []
+    assert wd.state == "hold"          # parked, not killed
+    assert "degraded" in kinds(wd)     # and the hold is recorded in-stream
+    assert "escalated" not in kinds(wd)
+    assert "classified" not in kinds(wd)
+    assert probe.calls == 1  # the first unusable verdict already parks
+
+
+def test_invalid_reprobe_after_a_real_no_agency_verdict_still_holds(tmp_path):
+    # One genuine no-agency reading plus one unusable reading is NOT a
+    # confirmation pair; schema drift on the re-probe must fail safe.
+    cfg = base_cfg(tmp_path, allow_destructive=True,
+                   destructive_sequence=("kill",))
+    actions = spy_actions()
+    wd, _, probe = make_wd(coverage_stall_records(), [False, {}], cfg,
+                           actions=actions)
+    for t in (0, 1, 2, 3, 13):
+        wd.tick(t)
+    assert actions.destructive.calls == []
+    assert wd.state == "hold"
+    assert probe.calls == 2
+    assert "classified" not in kinds(wd)
+    assert kinds(wd)[-1] == "degraded"
+
+
+def test_degraded_hold_still_recovers_on_resumed_progress(tmp_path):
+    # The fail-safe hold is not a dead end: telemetry recovery exits it.
+    wd, feed, _ = make_wd(coverage_stall_records(), [{"status": "ok"}],
+                          base_cfg(tmp_path))
+    for t in (0, 1, 2, 3):
+        wd.tick(t)
+    assert wd.state == "hold"
+    feed.append({"cells": 60, "steps": 900})
+    wd.tick(10)
+    assert kinds(wd)[-1] == "recovered"
+    assert wd.state == "passive"

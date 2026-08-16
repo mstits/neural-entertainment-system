@@ -38,6 +38,13 @@ Two invariants are structural here, not conventions:
   requires two independent no-agency probe confirmations separated by
   the hysteresis wait, with no action executed between them; the
   executor re-checks the pair and refuses otherwise.
+
+Probe verdicts are three-valued and fail AWAY from destruction: only a
+well-formed ``{"agency": False}`` reading (a bool, no ``error`` key) is
+a no-agency verdict. A probe result that is None, malformed, missing
+the agency key, carrying an error, or of the wrong type is "no usable
+verdict": it never counts toward the confirmation pair and the
+controller holds and records (``degraded`` event) instead of acting.
 """
 from __future__ import annotations
 
@@ -45,6 +52,7 @@ import json
 import os
 import sys
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
@@ -358,8 +366,9 @@ class Watchdog:
     ``telemetry`` is a callable returning the next progress record (or
     None when there is nothing new) or any iterable of records.
     ``probe`` is a callable returning a mapping with at least
-    ``{"agency": bool}``. Time only enters through tick(now), so tests
-    own the clock completely.
+    ``{"agency": bool}``; anything else is treated as "no usable
+    verdict" and holds the ladder (see module docstring). Time only
+    enters through tick(now), so tests own the clock completely.
     """
 
     def __init__(self, telemetry, probe: Callable[[], dict],
@@ -499,8 +508,12 @@ class Watchdog:
             self._first_probe(now)
 
     def _first_probe(self, now: float) -> None:
-        if self._run_probe(now, rung=2):
+        verdict = self._run_probe(now, rung=2)
+        if verdict is True:
             self._recover(now, "probe: agency present — stand down")
+            return
+        if verdict is None:
+            self._hold_and_record(now, "probe returned no usable verdict")
             return
         self.state = "confirm_wait"
         self.incident["reprobe_at"] = now + self.cfg.hysteresis_wait_s
@@ -508,8 +521,12 @@ class Watchdog:
     def _state_confirm_wait(self, now: float) -> None:
         if now < self.incident["reprobe_at"]:
             return
-        if self._run_probe(now, rung=3):
+        verdict = self._run_probe(now, rung=3)
+        if verdict is True:
             self._recover(now, "re-probe: agency present — stand down")
+            return
+        if verdict is None:
+            self._hold_and_record(now, "re-probe returned no usable verdict")
             return
         self._confirmed(now)
 
@@ -578,8 +595,12 @@ class Watchdog:
             self._execute_escalation(now, kind, val)
             return
         inc["pending"] = (kind, val, rung)
-        if self._run_probe(now, rung=rung):
+        verdict = self._run_probe(now, rung=rung)
+        if verdict is True:
             self._recover(now, "probe: agency present — stand down")
+            return
+        if verdict is None:
+            self._hold_and_record(now, "probe returned no usable verdict")
             return
         inc["reprobe_at"] = now + self.cfg.hysteresis_wait_s
         self.state = "escalate_wait"
@@ -597,8 +618,12 @@ class Watchdog:
         if now < self.incident["reprobe_at"]:
             return
         kind, val, rung = self.incident["pending"]
-        if self._run_probe(now, rung=rung):
+        verdict = self._run_probe(now, rung=rung)
+        if verdict is True:
             self._recover(now, "re-probe: agency present — stand down")
+            return
+        if verdict is None:
+            self._hold_and_record(now, "re-probe returned no usable verdict")
             return
         self._execute_escalation(now, kind, val)
 
@@ -635,23 +660,76 @@ class Watchdog:
 
     # -- probes + recovery --------------------------------------------
 
-    def _run_probe(self, now: float, rung: int) -> bool:
-        res = dict(self.probe() or {})
-        agency = bool(res.get("agency"))
-        self.incident["probes"].append({"ts": now, "agency": agency})
+    @staticmethod
+    def _probe_verdict(res: Any) -> Optional[bool]:
+        """True = agency, False = a genuine no-agency verdict, None = no
+        usable verdict. Only a mapping carrying a bool ``agency`` and no
+        error is a verdict; everything else (None, wrong type, missing
+        or non-bool agency, ``error`` present) is ambiguity, and per the
+        wrongful-reset asymmetry ambiguity must never read as no-agency.
+        """
+        if not isinstance(res, Mapping):
+            return None
+        if res.get("error"):
+            return None
+        agency = res.get("agency")
+        if not isinstance(agency, bool):
+            return None
+        return agency
+
+    def _run_probe(self, now: float, rung: int) -> Optional[bool]:
+        res = self.probe()
+        verdict = self._probe_verdict(res)
+        entry: dict = {"ts": now, "agency": verdict}
+        if verdict is None:
+            entry["invalid"] = True
+        self.incident["probes"].append(entry)
+        extras = ({k: v for k, v in res.items() if k != "agency"}
+                  if isinstance(res, Mapping) else {})
+        if verdict is None:
+            self._emit(now, "probe_result", rung,
+                       evidence={"agency": None, "verdict": "invalid",
+                                 **extras})
+            return None
         self.incident["actions_since_probe"] = 0
         self._emit(now, "probe_result", rung,
-                   evidence={"agency": agency,
-                             **{k: v for k, v in res.items() if k != "agency"}})
-        return agency
+                   evidence={"agency": verdict, **extras})
+        return verdict
 
     def _confirm_pair_ok(self) -> bool:
         probes = self.incident["probes"]
         if len(probes) < 2:
             return False
         a, b = probes[-2], probes[-1]
-        return (not a["agency"] and not b["agency"]
+        return (a["agency"] is False and b["agency"] is False
                 and b["ts"] - a["ts"] >= self.cfg.hysteresis_wait_s)
+
+    def _hold_and_record(self, now: float, why: str, **extra) -> None:
+        """Fail-safe posture: park the ladder and note it in-stream.
+
+        Used when a step cannot be completed honestly (unusable probe
+        verdict, and — via the tick boundary — I/O or probe failure).
+        Holding burns budget; acting on ambiguity could destroy a live
+        run. Recovery via telemetry remains the exit."""
+        if self.incident is not None:
+            self.state = "hold"
+        rec = {"v": t1_events.SCHEMA_VERSION, "ts": now,
+               "run_id": self.cfg.run_id, "game": self.cfg.game,
+               "event": "degraded", "rung": self.rung,
+               "evidence": {"why": why,
+                            "posture": ("hold" if self.incident is not None
+                                        else self.state),
+                            **extra}}
+        try:
+            if self.cfg.events_path:
+                t1_events.append_event(self.cfg.events_path, rec)
+            else:
+                t1_events.validate_event(rec)
+        except Exception:
+            # The stream itself is the failing resource; the in-memory
+            # copy below is the record of last resort.
+            pass
+        self.events.append(rec)
 
     def _recover(self, now: float, why: str) -> None:
         self._emit(now, "recovered", 0, evidence={"why": why})
