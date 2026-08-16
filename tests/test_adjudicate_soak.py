@@ -177,6 +177,57 @@ def test_missing_final_receipt_flagged(tmp_path):
     assert any("did not complete" in p for p in problems)
 
 
+def test_in_flight_scores_closed_segments_without_a_final_receipt(tmp_path):
+    # A running soak has no final receipt and its newest segment has no
+    # receipt yet. In-flight mode still scores everything that closed,
+    # so a content defect surfaces hours before the verdict run.
+    soak = make_trail(tmp_path, CLEAN)
+    (soak / "final_receipt.json").unlink()
+    last = sorted((soak / "segments").glob("seg_*"))[-1]
+    (last / "receipt.json").unlink()
+
+    report = check_trail(soak, in_flight=True)
+    assert report["problems"] == []
+    assert report["mode"] == "in_flight"
+    assert report["scored_segments"] == 3 and report["segments"] == 4
+    assert any("NOT a verdict" in i for i in report["info"])
+    assert any("in progress" in i for i in report["info"])
+    assert main([str(soak), "--in-flight"]) == 0
+
+
+def test_in_flight_still_flags_content_defects(tmp_path):
+    # The tolerance is only for absence at the tail; everything that
+    # closed is judged exactly as strictly as in a verdict run.
+    soak = make_trail(tmp_path, CLEAN)
+    (soak / "final_receipt.json").unlink()
+    tape = next(soak.glob("segments/seg_0001_*/solve/solutions/*.npy"))
+    tape.write_bytes(b"doctored")
+    problems = check_trail(soak, in_flight=True)["problems"]
+    assert any("tape sha256 mismatch" in p for p in problems)
+    assert main([str(soak), "--in-flight"]) == 1
+
+
+def test_in_flight_does_not_excuse_a_gap_before_the_last_segment(tmp_path):
+    # Only the newest segment may legitimately lack a receipt. An
+    # earlier gap is a real hole in the trail in either mode.
+    soak = make_trail(tmp_path, CLEAN)
+    (soak / "final_receipt.json").unlink()
+    first = sorted((soak / "segments").glob("seg_*"))[0]
+    (first / "receipt.json").unlink()
+    problems = check_trail(soak, in_flight=True)["problems"]
+    assert any("receipt.json missing" in p for p in problems)
+
+
+def test_verdict_mode_still_requires_a_completed_soak(tmp_path):
+    # The in-flight escape hatch must not leak into the verdict path.
+    soak = make_trail(tmp_path, CLEAN)
+    (soak / "final_receipt.json").unlink()
+    report = check_trail(soak)
+    assert report["mode"] == "verdict"
+    assert any("did not complete" in p for p in report["problems"])
+    assert main([str(soak)]) == 1
+
+
 def test_rotation_break_flagged(tmp_path):
     outcomes = [("alpha", "CLEAR", {}), ("alpha", "CLEAR", {})]
     soak = make_trail(tmp_path, outcomes,

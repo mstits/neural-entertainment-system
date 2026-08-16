@@ -61,10 +61,12 @@ def _segment_dirs(soak_dir: Path) -> list:
 
 
 def check_trail(soak_dir: Path, roster_path: Path | None = None,
-                budget_step_floor: int = BUDGET_STEP_FLOOR) -> dict:
+                budget_step_floor: int = BUDGET_STEP_FLOOR,
+                in_flight: bool = False) -> dict:
     problems: list = []
     info: list = []
-    report = {"soak_dir": str(soak_dir), "problems": problems, "info": info}
+    report = {"soak_dir": str(soak_dir), "problems": problems, "info": info,
+              "mode": "in_flight" if in_flight else "verdict"}
 
     manifest_path = soak_dir / "soak_manifest.json"
     if not manifest_path.exists():
@@ -89,27 +91,45 @@ def check_trail(soak_dir: Path, roster_path: Path | None = None,
             problems.append("roster file sha256 does not match manifest")
 
     final_path = soak_dir / "final_receipt.json"
-    if not final_path.exists():
+    final = None
+    if final_path.exists():
+        final = _load(final_path)
+        if final.get("status") != "completed":
+            problems.append(f"final receipt status={final.get('status')!r}")
+        if final.get("selfcheck"):
+            problems.append("final receipt marked selfcheck: not scoreable")
+        if not final.get("backend_scoreable"):
+            problems.append("final receipt backend not scoreable")
+    elif in_flight:
+        # A running soak has no final receipt yet. The per-segment
+        # content checks below are still meaningful on the segments
+        # that HAVE closed, which is what in-flight mode is for: catch
+        # a content defect hours before the verdict run. It is never
+        # itself a verdict — see the mode field and main()'s banner.
+        info.append("final_receipt.json absent: soak still running — "
+                    "content checks only, NOT a verdict")
+    else:
         problems.append("final_receipt.json missing: soak did not complete")
         return report
-    final = _load(final_path)
-    if final.get("status") != "completed":
-        problems.append(f"final receipt status={final.get('status')!r}")
-    if final.get("selfcheck"):
-        problems.append("final receipt marked selfcheck: not scoreable")
-    if not final.get("backend_scoreable"):
-        problems.append("final receipt backend not scoreable")
 
     tally: Counter = Counter()
     per_game: dict = {}
     clears: list = []
     tapes: dict = {}
+    scored = 0
     seg_dirs = _segment_dirs(soak_dir)
     for idx, seg in enumerate(seg_dirs):
         rp = seg / "receipt.json"
         if not rp.exists():
+            # Receipts are written at segment end, so in a running soak
+            # the newest segment legitimately has none yet. Any EARLIER
+            # segment without one is a real gap, in either mode.
+            if in_flight and idx == len(seg_dirs) - 1:
+                info.append(f"{seg.name}: in progress, no receipt yet")
+                continue
             problems.append(f"{seg.name}: receipt.json missing")
             continue
+        scored += 1
         r = _load(rp)
         name, outcome = r.get("name"), r.get("outcome")
         d = r.get("detail") or {}
@@ -131,20 +151,22 @@ def check_trail(soak_dir: Path, roster_path: Path | None = None,
         else:
             info.append(f"{seg.name}: outcome {outcome} — adjudicate by hand")
 
-    for key in ("CLEAR", "BUDGET", "STALL", "CRASH", "UNSCORABLE"):
-        if final.get("outcomes", {}).get(key, 0) != tally.get(key, 0):
+    if final is not None:
+        for key in ("CLEAR", "BUDGET", "STALL", "CRASH", "UNSCORABLE"):
+            if final.get("outcomes", {}).get(key, 0) != tally.get(key, 0):
+                problems.append(
+                    f"final receipt outcome count mismatch for {key}: "
+                    f"receipt {final.get('outcomes', {}).get(key)} vs "
+                    f"segments {tally.get(key, 0)}")
+        if final.get("segments") != len(seg_dirs):
             problems.append(
-                f"final receipt outcome count mismatch for {key}: "
-                f"receipt {final.get('outcomes', {}).get(key)} vs "
-                f"segments {tally.get(key, 0)}")
-    if final.get("segments") != len(seg_dirs):
-        problems.append(
-            f"final receipt segments={final.get('segments')} but "
-            f"{len(seg_dirs)} segment dirs on disk")
-    if final.get("interventions", 0) != 0:
-        info.append(f"interventions logged: {final.get('interventions')}")
+                f"final receipt segments={final.get('segments')} but "
+                f"{len(seg_dirs)} segment dirs on disk")
+        if final.get("interventions", 0) != 0:
+            info.append(f"interventions logged: {final.get('interventions')}")
 
     report["segments"] = len(seg_dirs)
+    report["scored_segments"] = scored
     report["outcomes"] = dict(tally)
     report["per_game"] = {g: dict(c) for g, c in per_game.items()}
     report["clears"] = [c for c in clears if c]
@@ -230,17 +252,28 @@ def main(argv=None) -> int:
                     help="prior soak dir; report same-seed segment overlap")
     ap.add_argument("--budget-step-floor", type=int,
                     default=BUDGET_STEP_FLOOR)
+    ap.add_argument("--in-flight", action="store_true",
+                    help="soak is still running: run the per-segment "
+                         "content checks over the segments that have "
+                         "closed, tolerating an absent final receipt and "
+                         "an in-progress last segment. Never a verdict.")
     args = ap.parse_args(argv)
 
     report = check_trail(args.soak_dir, roster_path=args.roster,
-                         budget_step_floor=args.budget_step_floor)
+                         budget_step_floor=args.budget_step_floor,
+                         in_flight=args.in_flight)
     if args.baseline is not None:
         compare_baseline(args.soak_dir, args.baseline, report["info"])
     json.dump(report, sys.stdout, indent=1)
     print()
     n = len(report["problems"])
-    print(f"adjudicate_soak: {report.get('segments', 0)} segments, "
-          f"{n} problem(s)", file=sys.stderr)
+    if args.in_flight:
+        print("adjudicate_soak: IN-FLIGHT SPOT-CHECK — NOT A VERDICT; "
+              "re-run without --in-flight once the soak completes",
+              file=sys.stderr)
+    print(f"adjudicate_soak: {report.get('scored_segments', 0)} scored / "
+          f"{report.get('segments', 0)} segments, {n} problem(s)",
+          file=sys.stderr)
     return 1 if n else 0
 
 
