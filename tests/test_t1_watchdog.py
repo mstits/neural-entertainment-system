@@ -40,6 +40,7 @@ from t1_watchdog import (  # noqa: E402
     classify_wall,
     default_sys_load,
     summarize_telemetry,
+    write_bundle,
 )
 
 LOAD = {"loadavg1": 3.5, "loadavg5": 3.2, "loadavg15": 3.0}
@@ -381,6 +382,45 @@ def test_watchdog_writes_only_its_events_and_bundles(tmp_path, monkeypatch):
 
 def test_default_sys_load_reports_loadavg1():
     assert "loadavg1" in default_sys_load()
+
+
+def _bundle(bundle_dir, run_id):
+    return write_bundle(str(bundle_dir), run_id=run_id, game="g", ts=1.0,
+                        sys_load={"loadavg1": 1.0}, config_snapshot={},
+                        telemetry_summary={}, probes=[],
+                        wall_class=UNKNOWN, evidence={"why": "test"},
+                        receipts={"events_jsonl": None})
+
+
+def test_write_bundle_contains_traversal_run_id(tmp_path):
+    # Audit attack: a ".." in a non-leading segment escaped bundle_dir
+    # and auto-created a sibling directory tree.
+    bundles = tmp_path / "bundles"
+    path = Path(_bundle(bundles, "a/../../banked/injected"))
+    assert path.resolve().parent == bundles.resolve()
+    assert not (tmp_path / "banked").exists()
+    assert set(tmp_path.iterdir()) == {bundles}
+
+
+def test_write_bundle_deep_escape_cannot_plant_a_solutions_tree(tmp_path):
+    # Fresh attack from re-verification: a deep relative escape used to
+    # auto-create a runs/soak/solutions/-shaped sibling tree.
+    bundles = tmp_path / "bundles"
+    path = Path(_bundle(bundles, "x/../../runs/soak/solutions/PLANTED"))
+    assert path.resolve().parent == bundles.resolve()
+    assert not (tmp_path / "runs").exists()
+    assert set(tmp_path.iterdir()) == {bundles}
+    assert len(list(bundles.iterdir())) == 1
+
+
+@pytest.mark.parametrize("hostile", [
+    "a/../../x", "a/b", "..", "x\\y", "", "a\x00b", "a\nb",
+])
+def test_config_rejects_path_hostile_identifiers(hostile):
+    with pytest.raises(ValueError, match="run_id"):
+        WatchdogConfig(run_id=hostile, game="smb")
+    with pytest.raises(ValueError, match="game"):
+        WatchdogConfig(run_id="r1", game=hostile)
 
 
 # ---------------------------------------------------------------------

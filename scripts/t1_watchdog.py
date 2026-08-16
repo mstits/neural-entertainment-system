@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from collections import deque
 from collections.abc import Mapping
@@ -230,6 +231,18 @@ def classify_wall(summary: dict,
 # Diagnosis bundle
 # ---------------------------------------------------------------------
 
+_UNSAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _fs_component(name: Any) -> str:
+    """Collapse an identifier to a single safe path component.
+
+    Path separators and any other non-portable characters become "_",
+    so a hostile run_id can never introduce extra path segments."""
+    s = _UNSAFE_COMPONENT.sub("_", str(name))
+    return s or "unnamed"
+
+
 def write_bundle(bundle_dir: str, *, run_id: str, game: str, ts: float,
                  sys_load: dict, config_snapshot: dict,
                  telemetry_summary: dict, probes: list,
@@ -255,8 +268,16 @@ def write_bundle(bundle_dir: str, *, run_id: str, game: str, ts: float,
         "evidence": evidence,
         "receipts": receipts,
     }
-    path = Path(bundle_dir) / f"t1_bundle_{run_id}_{int(ts)}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    base = Path(bundle_dir)
+    base.mkdir(parents=True, exist_ok=True)
+    root = base.resolve()
+    path = (root / f"t1_bundle_{_fs_component(run_id)}_{int(ts)}.json"
+            ).resolve()
+    # Containment is asserted on the resolved (realpath) parent, not a
+    # string prefix: the bundle must live directly inside bundle_dir.
+    if path.parent != root:
+        raise ValueError(
+            f"bundle path {str(path)!r} escapes bundle_dir {str(root)!r}")
     path.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n",
                     encoding="utf-8")
     return str(path)
@@ -299,6 +320,14 @@ class WatchdogConfig:
     thresholds: Dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for name in ("run_id", "game"):
+            v = getattr(self, name)
+            if (not isinstance(v, str) or not v or ".." in v
+                    or any(sep in v for sep in ("/", "\\"))
+                    or any(ord(ch) < 32 for ch in v)):
+                raise ValueError(
+                    f"{name} must be a non-empty string without path "
+                    f"separators, '..', or control characters; got {v!r}")
         known = {entry["arm"] for entry in ARMS.values()}
         bad = set(self.enabled_arms) - known
         if bad:
