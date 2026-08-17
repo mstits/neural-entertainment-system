@@ -162,8 +162,31 @@ def check_trail(soak_dir: Path, roster_path: Path | None = None,
             problems.append(
                 f"final receipt segments={final.get('segments')} but "
                 f"{len(seg_dirs)} segment dirs on disk")
-        if final.get("interventions", 0) != 0:
-            info.append(f"interventions logged: {final.get('interventions')}")
+        # ZERO HUMAN INTERVENTIONS is the mission's central pass criterion,
+        # so it is a problem, not a note. This was an info line until
+        # adversary audit #3 built a fully self-consistent trail carrying 7
+        # interventions and 7 diagnosis bundles that passed both --verify
+        # and this checker with "0 problem(s)", exit 0.
+        n_int = final.get("interventions", 0)
+        if n_int != 0:
+            problems.append(
+                f"{n_int} human intervention(s) logged: the soak did NOT run "
+                "unattended — see interventions.jsonl and its diagnosis "
+                "bundles")
+        if final.get("passed_zero_interventions") is not True:
+            problems.append(
+                "final receipt passed_zero_interventions is not true: the "
+                "harness itself did not certify an unattended run")
+        # A soak whose segments crashed or stalled has not failed by
+        # definition — the oracle allows an honest stall that is diagnosed
+        # and advanced past — but it must never be reported as an
+        # uneventful "0 problem(s)" run. Surface it for hand adjudication.
+        notable = {k: tally.get(k, 0)
+                   for k in ("STALL", "CRASH", "UNSCORABLE") if tally.get(k)}
+        if notable:
+            info.append(
+                "outcomes requiring hand adjudication: "
+                + ", ".join(f"{k}={v}" for k, v in notable.items()))
 
     report["segments"] = len(seg_dirs)
     report["scored_segments"] = scored
@@ -271,8 +294,13 @@ def main(argv=None) -> int:
         print("adjudicate_soak: IN-FLIGHT SPOT-CHECK — NOT A VERDICT; "
               "re-run without --in-flight once the soak completes",
               file=sys.stderr)
+    # Print the outcome mix alongside the problem count: "0 problem(s)" on
+    # its own reads as "an uneventful run", which is exactly how an
+    # all-CRASH trail slipped past in adversary audit #3.
+    mix = report.get("outcomes") or {}
+    mix_s = " ".join(f"{k}={mix[k]}" for k in sorted(mix)) or "no outcomes"
     print(f"adjudicate_soak: {report.get('scored_segments', 0)} scored / "
-          f"{report.get('segments', 0)} segments, {n} problem(s)",
+          f"{report.get('segments', 0)} segments, {n} problem(s) [{mix_s}]",
           file=sys.stderr)
     return 1 if n else 0
 

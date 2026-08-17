@@ -71,8 +71,12 @@ def make_trail(root: Path, outcomes, *, selfcheck=False, scoreable=True,
         "status": "completed", "segments": len(outcomes),
         "outcomes": {k: tally.get(k, 0) for k in
                      ("CLEAR", "BUDGET", "STALL", "CRASH", "UNSCORABLE")},
-        "interventions": 0, "backend_scoreable": scoreable,
-        "selfcheck": selfcheck,
+        # The harness writes passed_zero_interventions unconditionally and
+        # it is inside the hash chain, so a fixture without it was not
+        # modelling a real trail. Added when the checker started enforcing
+        # it (adversary audit #3).
+        "interventions": 0, "passed_zero_interventions": True,
+        "backend_scoreable": scoreable, "selfcheck": selfcheck,
     }
     final.update(final_overrides or {})
     _write_json(soak / "final_receipt.json", final)
@@ -254,3 +258,58 @@ def test_baseline_same_seed_overlap_reported(tmp_path):
     info: list = []
     compare_baseline(b, a, info)
     assert any("4 same-index segment(s)" in i for i in info)
+
+
+# --- adversary audit #3: the pass criterion the checker used to drop ------
+# A fully self-consistent trail can carry human interventions. Until this
+# was fixed, such a trail passed BOTH --verify and this checker with
+# "0 problem(s)", exit 0 — the count surfaced only as an info line and
+# passed_zero_interventions was never read at all.
+
+
+def test_interventions_are_a_problem_not_a_note(tmp_path):
+    soak = make_trail(tmp_path, CLEAN, final_overrides={
+        "interventions": 7, "passed_zero_interventions": False})
+    report = check_trail(soak)
+    assert any("intervention" in p for p in report["problems"]), report
+    assert main([str(soak)]) == 1
+
+
+def test_interventions_caught_even_if_the_pass_bit_says_otherwise(tmp_path):
+    """A trail claiming it passed while logging interventions is worse than
+    one that admits it: both must fail."""
+    soak = make_trail(tmp_path, CLEAN, final_overrides={
+        "interventions": 3, "passed_zero_interventions": True})
+    report = check_trail(soak)
+    assert any("3 human intervention" in p for p in report["problems"])
+    assert main([str(soak)]) == 1
+
+
+def test_missing_pass_bit_is_a_problem(tmp_path):
+    soak = make_trail(tmp_path, CLEAN)
+    final = json.loads((soak / "final_receipt.json").read_text())
+    del final["passed_zero_interventions"]
+    _write_json(soak / "final_receipt.json", final)
+    report = check_trail(soak)
+    assert any("passed_zero_interventions" in p for p in report["problems"])
+    assert main([str(soak)]) == 1
+
+
+def test_all_crash_trail_is_not_reported_as_uneventful(tmp_path, capsys):
+    """Every segment CRASHed. That is not automatically a failed soak, but
+    it must never print as a clean, unremarkable run."""
+    crashes = [(g, "CRASH", {}) for g in ("alpha", "beta") * 2]
+    soak = make_trail(tmp_path, crashes)
+    report = check_trail(soak)
+    assert report["outcomes"] == {"CRASH": 4}
+    assert any("hand adjudication" in i and "CRASH=4" in i
+               for i in report["info"]), report["info"]
+    main([str(soak)])
+    assert "CRASH=4" in capsys.readouterr().err
+
+
+def test_clean_trail_still_passes_after_the_new_checks(tmp_path):
+    """The new checks must not fire on an honest unattended trail."""
+    soak = make_trail(tmp_path, CLEAN)
+    assert check_trail(soak)["problems"] == []
+    assert main([str(soak)]) == 0
