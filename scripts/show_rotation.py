@@ -44,7 +44,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
@@ -100,26 +100,42 @@ class ShowEntry:
 
 
 def entries_from_dicts(dicts: Sequence[dict],
-                       default_budget_s: float = 480.0) -> List[ShowEntry]:
+                       default_budget_s: float = 480.0,
+                       labels: Optional[Mapping[str, str]] = None,
+                       ) -> List[ShowEntry]:
+    """Build entries. A tier comes from the entry's own `ledger:` key, or
+    failing that from `labels[name]`. An entry with neither is an error:
+    the tier is never defaulted.
+
+    The mapping exists so a roster that must stay byte-stable (the frozen
+    soak roster, whose sha256 is recorded in every soak manifest) can be
+    played by the show without editing it.
+    """
     entries: List[ShowEntry] = []
     seen = set()
     for i, g in enumerate(dicts):
         if not isinstance(g, dict) or "name" not in g or "config" not in g:
             raise ValueError(f"games[{i}] must have 'name' and 'config'")
-        if "ledger" not in g:
-            raise ValueError(
-                f"games[{i}] ({g.get('name')!r}) has no 'ledger' — every "
-                "segment must be labeled EXHIBITION or LEARNED; there is "
-                "no default")
         name = str(g["name"])
         if name in seen:
             raise ValueError(f"duplicate game name {name!r}")
         seen.add(name)
+        # An inline key always wins and is always validated — even when it
+        # is explicitly null, which is a typo, not a request for a lookup.
+        if "ledger" in g:
+            tier = g["ledger"]
+        elif labels is not None and name in labels:
+            tier = labels[name]
+        else:
+            raise ValueError(
+                f"games[{i}] ({name!r}) has no 'ledger' and no label was "
+                "supplied for it — every segment must be labeled EXHIBITION "
+                "or LEARNED; there is no default")
         entries.append(ShowEntry(
             name=name,
             config=str(g["config"]),
             budget_s=float(g.get("budget_s", default_budget_s)),
-            ledger=validate_ledger(g["ledger"]),
+            ledger=validate_ledger(tier),
             root_state=(str(g["root_state"])
                         if g.get("root_state") is not None else None),
         ))
@@ -128,15 +144,38 @@ def entries_from_dicts(dicts: Sequence[dict],
     return entries
 
 
+def load_ledger_labels(path: Path) -> Dict[str, str]:
+    """Load a game-name -> ledger-tier mapping. Every value is validated
+    up front so a typo fails at load, not mid-rotation."""
+    path = Path(path)
+    data = yaml.safe_load(path.read_bytes())
+    if isinstance(data, dict) and isinstance(data.get("labels"), dict):
+        data = data["labels"]
+    if not isinstance(data, dict) or not data:
+        raise ValueError(
+            f"labels {path}: expected a non-empty mapping of game name -> "
+            "EXHIBITION|LEARNED (optionally under a 'labels:' key)")
+    out: Dict[str, str] = {}
+    for k, v in data.items():
+        try:
+            out[str(k)] = validate_ledger(v)
+        except Exception as e:
+            raise ValueError(f"labels {path}: {k!r}: {e}") from e
+    return out
+
+
 def load_show_roster(path: Path,
-                     default_budget_s: float = 480.0) -> List[ShowEntry]:
-    """Load a roster YAML (games list + required per-entry ledger)."""
+                     default_budget_s: float = 480.0,
+                     labels: Optional[Mapping[str, str]] = None,
+                     ) -> List[ShowEntry]:
+    """Load a roster YAML (games list + a ledger tier for every entry,
+    inline or from `labels`)."""
     path = Path(path)
     data = yaml.safe_load(path.read_bytes())
     if not isinstance(data, dict) or not isinstance(data.get("games"), list):
         raise ValueError(f"roster {path}: expected mapping with a 'games' list")
     try:
-        return entries_from_dicts(data["games"], default_budget_s)
+        return entries_from_dicts(data["games"], default_budget_s, labels)
     except ValueError as e:
         raise ValueError(f"roster {path}: {e}") from e
 
@@ -571,6 +610,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--roster", type=Path, default=None,
                     help="roster yaml (games list + per-entry ledger). "
                          "Required unless --selfcheck.")
+    ap.add_argument("--ledger-labels", type=Path, default=None,
+                    help="yaml mapping game name -> EXHIBITION|LEARNED, for "
+                         "rosters that carry no inline 'ledger:' key. An "
+                         "inline key always wins; an entry with neither is "
+                         "an error.")
     ap.add_argument("--out", type=Path, default=None,
                     help="rotation output dir (journal + segments)")
     ap.add_argument("--max-segments", type=int, default=None)
@@ -596,7 +640,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.roster is None or args.out is None:
         ap.error("--roster and --out are required (or use --selfcheck)")
-    entries = load_show_roster(args.roster)
+    labels = (load_ledger_labels(args.ledger_labels)
+              if args.ledger_labels is not None else None)
+    entries = load_show_roster(args.roster, labels=labels)
     rot = ShowRotation(
         entries, args.out, _unwired_components,
         max_segments=args.max_segments,

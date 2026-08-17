@@ -37,6 +37,7 @@ from scripts.show_rotation import (
     ShowRotation,
     _unwired_components,
     entries_from_dicts,
+    load_ledger_labels,
     load_show_roster,
     main,
 )
@@ -602,3 +603,93 @@ def test_cli_selfcheck_runs_stub_rotation(tmp_path, capsys):
     rc = main(["--selfcheck", "--out", str(tmp_path / "sc")])
     assert rc == 0
     assert "selfcheck: OK" in capsys.readouterr().out
+
+
+# --- ledger labels supplied alongside a byte-stable roster ----------------
+# The frozen soak roster's sha256 is recorded in every soak manifest and
+# checked at adjudication, so the show must be able to play it WITHOUT
+# editing it. Tier resolution: inline key first, then the mapping, then
+# an error. Never a default.
+
+
+def _soak_shaped_games():
+    """Roster entries shaped like the frozen soak roster: no ledger keys."""
+    return [{"name": "smb", "config": "configs/a.yaml", "budget_s": 1},
+            {"name": "castlevania", "config": "configs/b.yaml", "budget_s": 1},
+            {"name": "metroid", "config": "configs/c.yaml", "budget_s": 1}]
+
+
+def test_labels_mapping_labels_a_roster_that_has_no_ledger_keys():
+    entries = entries_from_dicts(
+        _soak_shaped_games(),
+        labels={"smb": "EXHIBITION", "castlevania": "EXHIBITION",
+                "metroid": "EXHIBITION"})
+    assert [e.name for e in entries] == ["smb", "castlevania", "metroid"]
+    assert all(e.ledger == "EXHIBITION" for e in entries)
+
+
+def test_labels_mapping_missing_one_game_raises_and_names_it():
+    with pytest.raises(ValueError, match="metroid"):
+        entries_from_dicts(
+            _soak_shaped_games(),
+            labels={"smb": "EXHIBITION", "castlevania": "EXHIBITION"})
+
+
+def test_inline_ledger_beats_the_labels_mapping():
+    games = _soak_shaped_games()
+    games[0]["ledger"] = "LEARNED"
+    entries = entries_from_dicts(
+        games, labels={"smb": "EXHIBITION", "castlevania": "EXHIBITION",
+                       "metroid": "EXHIBITION"})
+    assert entries[0].ledger == "LEARNED"
+    assert entries[1].ledger == "EXHIBITION"
+
+
+def test_inline_null_ledger_is_a_typo_not_a_lookup_request():
+    games = _soak_shaped_games()
+    games[0]["ledger"] = None
+    with pytest.raises(LedgerError):
+        entries_from_dicts(games, labels={"smb": "EXHIBITION",
+                                          "castlevania": "EXHIBITION",
+                                          "metroid": "EXHIBITION"})
+
+
+def test_no_input_path_can_produce_an_unlabeled_segment():
+    for labels in (None, {}, {"smb": "EXHIBITION"}):
+        with pytest.raises((ValueError, LedgerError)):
+            entries_from_dicts(_soak_shaped_games(), labels=labels)
+
+
+def test_labels_file_round_trips_and_validates_every_value(tmp_path):
+    p = tmp_path / "labels.yaml"
+    p.write_text("smb: EXHIBITION\ncastlevania: EXHIBITION\nmetroid: EXHIBITION\n")
+    assert load_ledger_labels(p) == {"smb": "EXHIBITION",
+                                    "castlevania": "EXHIBITION",
+                                    "metroid": "EXHIBITION"}
+    nested = tmp_path / "nested.yaml"
+    nested.write_text("labels:\n  smb: LEARNED\n")
+    assert load_ledger_labels(nested) == {"smb": "LEARNED"}
+
+
+def test_labels_file_rejects_forge_and_junk(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("smb: FORGE\n")
+    with pytest.raises(ValueError, match="smb"):
+        load_ledger_labels(bad)
+    empty = tmp_path / "empty.yaml"
+    empty.write_text("{}\n")
+    with pytest.raises(ValueError, match="non-empty"):
+        load_ledger_labels(empty)
+
+
+def test_load_show_roster_accepts_labels(tmp_path):
+    r = tmp_path / "roster.yaml"
+    r.write_text(
+        "games:\n"
+        "  - {name: smb, config: configs/a.yaml, budget_s: 1}\n"
+        "  - {name: castlevania, config: configs/b.yaml, budget_s: 1}\n")
+    entries = load_show_roster(
+        r, labels={"smb": "EXHIBITION", "castlevania": "EXHIBITION"})
+    assert [e.ledger for e in entries] == ["EXHIBITION", "EXHIBITION"]
+    with pytest.raises(ValueError, match="castlevania"):
+        load_show_roster(r, labels={"smb": "EXHIBITION"})
