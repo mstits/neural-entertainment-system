@@ -1149,7 +1149,7 @@ def test_the_count_arm_up_weights_the_pool_with_a_matching_wmax():
 
     arm = Path(ges.__file__).read_text().split(
         'if self.sel_mode == "count":', 1)[1].split("# Legacy:", 1)[0]
-    assert "wmax = count_wmax(dw, ow, gw)" in arm
+    assert "wmax = count_wmax(dw, ow, gw, lw)" in arm
     assert "1.1 * max(dw, 1.0)" not in arm     # the literal it replaced
     assert "ow = self.ortho_weight if armed else 1.0" in arm
     assert "w *= ow" in arm
@@ -1309,10 +1309,17 @@ class _StubArchive:
         self.cells = {c.key: c for c in cells}
         self.learn_every = learn_every
         self.records = 0
+        self._merit: dict = {}
 
-    def record(self, ram, state, score, steps, key=None) -> bool:
+    def record(self, ram, state, score, steps, key=None, merit=None) -> bool:
         self.records += 1
-        return self.learn_every > 0 and self.records % self.learn_every == 0
+        dominated = self.learn_every > 0 and self.records % self.learn_every == 0
+        if dominated and merit is not None:
+            self._merit[key] = merit
+        return dominated
+
+    def merit_of(self, key, default: float = 0.0) -> float:
+        return self._merit.get(key, default)
 
 
 # observe() calls exactly these. A profile-backed GenericGame would drag
