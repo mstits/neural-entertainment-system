@@ -1,0 +1,151 @@
+{
+  "root": {
+    "png": "root_entrance.png",
+    "room_identity": "2a04842fe82f81b7",
+    "ordinal": 0,
+    "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+    "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83"
+  },
+  "ordinals": {
+    "1": {
+      "png": "room_01_59298207ec1dd44c.png",
+      "room_identity": "59298207ec1dd44c",
+      "from_edge": {
+        "src": 1,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34"
+    },
+    "2": {
+      "png": "room_02_7a864545dcff85b7.png",
+      "room_identity": "7a864545dcff85b7",
+      "from_edge": {
+        "src": 2,
+        "dst": 3,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "bd3963a05d7cb9a7c5a99899e29b4047a6ce4905bdc0673071e9cff369ca0ad5",
+      "png_sha256": "c585c7c0d3550391bb7cb96f24b73a85654aea3e8f4fd549db0bc4ee99c90b0c"
+    },
+    "0": {
+      "png": "room_00_2a04842fe82f81b7.png",
+      "room_identity": "2a04842fe82f81b7",
+      "from_edge": {
+        "src": 0,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "4": {
+      "png": "room_04_6f2a39611c6421bd.png",
+      "room_identity": "6f2a39611c6421bd",
+      "from_edge": {
+        "src": 4,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "5": {
+      "png": "room_05_2c29908f15b718b8.png",
+      "room_identity": "2c29908f15b718b8",
+      "from_edge": {
+        "src": 5,
+        "dst": 6,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8"
+    },
+    "6": {
+      "png": "room_06_f0aa41eda0251f7e.png",
+      "room_identity": "f0aa41eda0251f7e",
+      "from_edge": {
+        "src": 6,
+        "dst": 7,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "27230043fa510f7ec215a8f5b605f73bcc5974951b1da81541a038be94b64a25",
+      "png_sha256": "3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2"
+    },
+    "8": {
+      "png": "room_08_064635c869a60391.png",
+      "room_identity": "064635c869a60391",
+      "from_edge": {
+        "src": 8,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "8cd67a68f6d98eb0fe0fcdb51556f157cafa575567fb5e56b2d1b8bbe7d561e6",
+      "png_sha256": "060faaac1630b7fa683c164385573894b7b50e65b241338839a4c7f190bba4e4"
+    },
+    "10": {
+      "png": "room_10_e0e3f59f3c76f5a9.png",
+      "room_identity": "e0e3f59f3c76f5a9",
+      "from_edge": {
+        "src": 10,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "92251b8fa7d0ea5d80baf30bf2cd7848de5c4519245329c33844184fba747230",
+      "png_sha256": "3e6498a6842492a5653d79cc94f061e796b2bdf8be97ce1fd2d82c5039a7f02e"
+    },
+    "9": {
+      "png": "room_09_1b9a3618549a8c50.png",
+      "room_identity": "1b9a3618549a8c50",
+      "from_edge": {
+        "src": 9,
+        "dst": 10,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "0632490766d31b9c2adc240ce5145d66577a09c63779817beaa53413ecb7bd80",
+      "png_sha256": "90cb09c07fd0ee985f2f34af75067f42cce2941862c690f378c605d5fcf2f537"
+    },
+    "11": {
+      "png": "room_11_a6d1adc76269a6b1.png",
+      "room_identity": "a6d1adc76269a6b1",
+      "from_edge": {
+        "src": 11,
+        "dst": 7,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "png_sha256": "7d5fe5e14e4815debf90453d18c5eae4405195d96b3fe8039b7aa94e0e9309c9"
+    },
+    "14": {
+      "png": "room_14_4447fe5c61f48696.png",
+      "room_identity": "4447fe5c61f48696",
+      "from_edge": {
+        "src": 14,
+        "dst": 13,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "b40089716815cc353484791dc9d41a5a575bc5c7792a0ead85e42acc263a7063",
+      "png_sha256": "0cc31286fb301708b360df66837c4cf604e14f1768e4c5c847e0451e7b2265b3"
+    },
+    "12": {
+      "png": "room_12_7be44e932cd4d5d8.png",
+      "room_identity": "7be44e932cd4d5d8",
+      "from_edge": {
+        "src": 12,
+        "dst": 8,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "0f9879907845abb26021b2abe69f1bced887254810bc9f551c3688181877f682",
+      "png_sha256": "4d9c93619354e5fd2665d2d7e69bf5ebf5e05e8a1938a3b4f32285b9a3d83375"
+    }
+  },
+  "distinct_rendered_frames": 11,
+  "ordinals_with_a_frame": 12,
+  "ordinal_groups_rendering_an_identical_frame": [
+    [
+      0,
+      4
+    ]
+  ]
+}

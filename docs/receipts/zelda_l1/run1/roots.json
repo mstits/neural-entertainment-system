@@ -1,0 +1,16 @@
+{
+  "entrance": {
+    "path": "docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin",
+    "start_wd": [],
+    "lives": 0,
+    "hw_provenance": {
+      "hw_flags": [],
+      "frame_skip": 4,
+      "nes_core": {
+        "dist_version": "0.1.0",
+        "module": "nes_core.abi3.so",
+        "sha256_16": "0860113700e3a8f4"
+      }
+    }
+  }
+}

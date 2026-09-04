@@ -1,0 +1,220 @@
+{
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-03/run1",
+  "progress_rows": 40,
+  "first_row": {
+    "schema_version": 1,
+    "t": "2026-09-04T01:57:50",
+    "elapsed_s": 60,
+    "cells": 2021,
+    "max_area": 255,
+    "max_gx_in_max_area": 240,
+    "max_sect": 14,
+    "solutions": 0,
+    "best_sol_actions": null,
+    "steps": 92680,
+    "sps": 1545,
+    "stall_flat_windows": 0,
+    "c_local": 294,
+    "c_local_band": 294,
+    "c_local_delta": null,
+    "c_local_band_delta": null,
+    "c_local_elasticity": null,
+    "stasis_armed": false,
+    "door_macros_injected": 369,
+    "max_room": 255,
+    "rooms": 8,
+    "edges_pan": 0,
+    "edges_fade": 9,
+    "warps_vetoed": 187,
+    "aliased": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 71,
+    "artic": 0,
+    "router_picks": 0,
+    "route_macros_injected": 0,
+    "room_edges_committed": 306,
+    "room_edges_dropped": 0,
+    "room_restore_transits": 0
+  },
+  "last_row": {
+    "schema_version": 1,
+    "t": "2026-09-04T02:36:51",
+    "elapsed_s": 2401,
+    "cells": 24256,
+    "max_area": 255,
+    "max_gx_in_max_area": 240,
+    "max_sect": 16,
+    "solutions": 0,
+    "best_sol_actions": null,
+    "steps": 3568752,
+    "sps": 1487,
+    "stall_flat_windows": 0,
+    "c_local": 655,
+    "c_local_band": 655,
+    "c_local_delta": 6,
+    "c_local_band_delta": 6,
+    "c_local_elasticity": 0.65,
+    "stasis_armed": false,
+    "door_macros_injected": 3914,
+    "max_room": 255,
+    "rooms": 17,
+    "edges_pan": 4,
+    "edges_fade": 14,
+    "warps_vetoed": 7651,
+    "aliased": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 7252,
+    "artic": 0,
+    "router_picks": 0,
+    "route_macros_injected": 0,
+    "room_edges_committed": 16074,
+    "room_edges_dropped": 0,
+    "room_restore_transits": 0
+  },
+  "archive_stats": {
+    "cells": 24256,
+    "frontier": 24222,
+    "best_score": 160240,
+    "records": 3568753,
+    "new_cells": 24256,
+    "improvements": 55158,
+    "key_schema": {},
+    "hw_provenance": {
+      "hw_flags": [],
+      "frame_skip": 4,
+      "nes_core": {
+        "dist_version": "0.1.0",
+        "module": "nes_core.abi3.so",
+        "sha256_16": "0860113700e3a8f4"
+      }
+    },
+    "key_config": {
+      "tb": 0,
+      "kk": 1,
+      "sig_arity": 4,
+      "sig_sha": "262c5006",
+      "gx_bucket": 16,
+      "y_band": 32,
+      "cell_fn": "GenericGame",
+      "smooth": "off",
+      "room_fp": "f2783324"
+    }
+  },
+  "room_index_sha256": "86f240867ebeaf852e9226e3bc80705b6c6daad7f2cad64092709880f637900a",
+  "progress_sha256": "9edc5382f2f3aa491cd1defd3f376204194a199a67f763086ebf560dfdbb8467",
+  "roots_sha256": "efbb9943eeaed6a13905e3bf18c60a94287124882d035b58cea79d58cb656eaa",
+  "archive_pkl_sha256": "8423a36995fbc147492aeadd126b8abaf625a37992a9133ac6b27e572ffa58f8",
+  "section2": {
+    "rooms_reported_in_progress": 17,
+    "rooms_rederived_from_room_index": 17,
+    "room_index_config_sha": "f2783324",
+    "root_ordinal": 0,
+    "root_ordinal_hash": "2a04842fe82f81b7",
+    "depth_directed_from_root": 5,
+    "deepest_ordinal_directed": 7,
+    "deepest_ordinal_hash": "905dc4567735011d",
+    "ordinals_reached_directed": 11,
+    "ordinals_reached_undirected": 13,
+    "depth_undirected_from_root": 7,
+    "unreachable_ordinals_from_root_directed": [
+      5,
+      6,
+      13,
+      14,
+      15,
+      16
+    ],
+    "edges_pan_rederived": 4,
+    "edges_fade_rederived": 14,
+    "edges_pan_reported": 4,
+    "edges_fade_reported": 14,
+    "warps_vetoed": 7651,
+    "warp_count_rederived": 7651,
+    "room_edges_committed": 16074,
+    "room_edges_dropped": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 7252,
+    "cells": 24256,
+    "distance_histogram_directed": {
+      "0": 1,
+      "1": 2,
+      "2": 4,
+      "3": 2,
+      "4": 1,
+      "5": 1
+    }
+  },
+  "falsifiers": {
+    "F1": {
+      "longest_flat_rooms_run_of_60s_samples": 11,
+      "threshold_N": 15,
+      "fired": false,
+      "ended_at_elapsed_s": 1800,
+      "rooms_at_end": 17,
+      "final_rooms_first_reached_at_elapsed_s": 2280
+    },
+    "F2": {
+      "rooms": 17,
+      "room_cap_hits": 0,
+      "fired": false
+    },
+    "F3": {
+      "rooms_at_10min": 11,
+      "edges_at_10min": 11,
+      "fired": false
+    },
+    "F4": {
+      "max_out_degree": 2,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        3,
+        8,
+        10
+      ],
+      "checked_at_min": 30,
+      "fired": false
+    },
+    "F5": {
+      "solutions": 0,
+      "fired": false
+    }
+  },
+  "stall": {
+    "archive_verdict": {
+      "verdict": "ADVANCING",
+      "kind": "archive",
+      "wall_id": null,
+      "measure": "flat_windows<2",
+      "evidence": {
+        "flat_windows": 0,
+        "steps": 3568752
+      },
+      "threshold": {
+        "FROZEN_WINDOWS_MAX": 12,
+        "EFFORT_MIN_STEPS": 250000
+      },
+      "t": "2026-09-04T02:37:32"
+    },
+    "constants": {
+      "FROZEN_WINDOWS_MAX": 12,
+      "EFFORT_MIN_STEPS": 250000,
+      "MIN_TERMINAL": 3,
+      "MIN_MEMBER_ELAPSED_S": 3600
+    },
+    "campaign_member_reading": {
+      "parsed": true,
+      "best_seen": 160240,
+      "solutions": 0,
+      "steps": 3568752,
+      "root_id": "efbb9943eeaed6a13905e3bf18c60a94287124882d035b58cea79d58cb656eaa",
+      "elapsed_s": 2401,
+      "advance": true,
+      "unmeasured": true,
+      "below_elapsed_floor": true,
+      "gap": "run1: elapsed_s 2401 under the 3600s floor, so its no-advance reading cannot separate a wall from an exhausted clock (FORGE_SPEC addendum 2026-09-03, Clause A)"
+    },
+    "last_row_elapsed_s": 2401,
+    "below_elapsed_floor": true
+  }
+}

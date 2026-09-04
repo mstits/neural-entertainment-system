@@ -1,0 +1,5 @@
+start_utc=2026-09-04T08:56:39Z
+start_local=2026-09-04T01:56:39-0700
+uptime= 1:56  up 17 days,  8:22, 2 users, load averages: 8.43 6.42 5.96
+vm.loadavg={ 8.43 6.42 5.96 }
+hw.ncpu=16
