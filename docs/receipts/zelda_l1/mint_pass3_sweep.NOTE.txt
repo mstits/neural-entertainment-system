@@ -1,0 +1,7 @@
+VOID as an entrance. mint_pass3_sweep.json records win = ["5007", 25, 0] with
+entrance_state_sha256 / entrance_tape_sha256 fields. That candidate is NOT a
+Level 1 entrance: the frame it banked is the CONTINUE / SAVE / RETRY death
+menu (pass3_false_positive_gameover_frame.png). The state and tape it names
+were renamed to pass3_false_positive_gameover.* in scratch and are not in the
+tree. The JSON is kept unedited because it is the record of what the run
+returned; this note is the correction beside it, not on top of it.

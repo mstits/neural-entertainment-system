@@ -1,0 +1,87 @@
+{
+  "base_full_nt": "db2f05e1",
+  "base_hud_sig": "e7f5",
+  "columns_tried": 54,
+  "columns_that_changed_the_screen": 8,
+  "distinct_new_screens": [
+    "371765b1",
+    "7f58b144",
+    "9dd58578",
+    "d4d44159"
+  ],
+  "any_hud_change": false,
+  "hits": [
+    {
+      "target_x": 60,
+      "final_x": 112,
+      "final_y": 141,
+      "eb": "0x77",
+      "full_nt": "371765b1",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 64,
+      "final_x": 112,
+      "final_y": 141,
+      "eb": "0x77",
+      "full_nt": "371765b1",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 108,
+      "final_x": 112,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "7f58b144",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 112,
+      "final_x": 112,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "7f58b144",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 116,
+      "final_x": 120,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "d4d44159",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 120,
+      "final_x": 120,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "d4d44159",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 124,
+      "final_x": 128,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "9dd58578",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    },
+    {
+      "target_x": 128,
+      "final_x": 128,
+      "final_y": 85,
+      "eb": "0x67",
+      "full_nt": "9dd58578",
+      "hud_sig": "e7f5",
+      "hud_changed": false
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "ow_sig": "e7f5",
+  "elapsed_s": 175.6,
+  "nodes": 23,
+  "root_state": "zelda_start.state.bin",
+  "root_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "distinct_overworld_screens": [
+    23,
+    24,
+    25,
+    26,
+    39,
+    40,
+    55,
+    56,
+    70,
+    71,
+    72,
+    85,
+    86,
+    87,
+    88,
+    101,
+    102,
+    103,
+    104,
+    117,
+    118,
+    119,
+    120
+  ],
+  "win": null,
+  "screens_at_goal": [
+    "0x37"
+  ],
+  "closest_screen": "0x37",
+  "closest_prio": 0
+}

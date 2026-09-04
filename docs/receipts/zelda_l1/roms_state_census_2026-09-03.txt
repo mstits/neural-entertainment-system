@@ -1,0 +1,11 @@
+Legend of Zelda, The (USA) (Rev A)_start.state.bin   hud_sig=e7f5 $EB=0x76 $10=0x00 hearts=0x20
+zelda.ines1_start.state.bin                          LOAD FAIL: load_state deserialize failed: invalid u8 while decoding bool, expected 0 or 1, found 8
+zelda_journey_attempt.state.bin                      LOAD FAIL: load_state deserialize failed: invalid u8 while decoding bool, expected 0 or 1, found 8
+zelda_start.state.bin                                hud_sig=e7f5 $EB=0x77 $10=0x00 hearts=0x22
+zelda_start2.state.bin                               hud_sig=e7f5 $EB=0x77 $10=0x00 hearts=0x22
+zelda_start_419.state.bin                            LOAD FAIL: load_state deserialize failed: io error: 
+zelda_start_ctrl.state.bin                           hud_sig=e7f5 $EB=0x76 $10=0x00 hearts=0x20
+zelda_start_eagle.state.bin                          LOAD FAIL: load_state deserialize failed: invalid value: integer `16842752`, expected variant index 0 <= i < 8
+zelda_start_the eagle.state.bin                      LOAD FAIL: load_state deserialize failed: invalid u8 while decoding bool, expected 0 or 1, found 8
+zelda_sword_start.state.bin                          hud_sig=e7f5 $EB=0x77 $10=0x00 hearts=0x22
+zelda_west_start.state.bin                           LOAD FAIL: load_state deserialize failed: invalid u8 while decoding bool, expected 0 or 1, found 8

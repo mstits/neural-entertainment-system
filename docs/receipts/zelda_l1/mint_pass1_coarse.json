@@ -1,0 +1,33 @@
+{
+  "elapsed_s": 3.3,
+  "nodes": 5,
+  "root_state": "zelda_start.state.bin",
+  "root_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "distinct_overworld_screens": [
+    102,
+    103,
+    119,
+    120
+  ],
+  "win": [
+    8,
+    119,
+    0
+  ],
+  "entrance_state_sha256": "767a47bc88c526c9cbbc4e01681e8213cbf641bca21b9620dbbc4f1788e53d46",
+  "entrance_tape_sha256": "5c916e0fd192f1ef671b98835de6e167e2b8243637fa9934142198fe9f84ae2e",
+  "entrance_tape_frames": 96,
+  "chain": [
+    [
+      0,
+      119,
+      0
+    ],
+    [
+      8,
+      119,
+      0
+    ]
+  ]
+}

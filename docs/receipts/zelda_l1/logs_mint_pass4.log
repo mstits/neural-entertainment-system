@@ -1,0 +1,24 @@
+    1.0s new ('e7f5', 103, 0) {'eb': 103, 'mode': 0, 'hearts': 34, 'x': 120, 'y': 149} tape=144
+    1.4s new ('e7f5', 120, 0) {'eb': 120, 'mode': 0, 'hearts': 34, 'x': 140, 'y': 133} tape=184
+    1.6s new ('e7f5', 102, 0) {'eb': 102, 'mode': 0, 'hearts': 34, 'x': 208, 'y': 149} tape=312
+    3.6s phaseA nodes=4 pq=3
+    4.9s new ('e7f5', 118, 0) {'eb': 118, 'mode': 0, 'hearts': 34, 'x': 208, 'y': 133} tape=416
+    6.1s new ('e7f5', 101, 0) {'eb': 101, 'mode': 0, 'hearts': 34, 'x': 100, 'y': 189} tape=612
+    6.7s new ('e7f5', 117, 0) {'eb': 117, 'mode': 0, 'hearts': 34, 'x': 88, 'y': 181} tape=716
+   11.2s new ('e7f5', 104, 0) {'eb': 104, 'mode': 0, 'hearts': 34, 'x': 80, 'y': 141} tape=412
+   11.2s new ('e7f5', 88, 0) {'eb': 88, 'mode': 0, 'hearts': 34, 'x': 80, 'y': 149} tape=620
+   13.7s phaseA nodes=9 pq=5
+   16.5s new ('e7f5', 87, 0) {'eb': 87, 'mode': 0, 'hearts': 33, 'x': 88, 'y': 85} tape=968
+   20.5s new ('e7f5', 85, 0) {'eb': 85, 'mode': 0, 'hearts': 34, 'x': 208, 'y': 141} tape=836
+   30.0s phaseA nodes=11 pq=2
+   33.0s new ('e7f5', 86, 0) {'eb': 86, 'mode': 0, 'hearts': 34, 'x': 152, 'y': 133} tape=1036
+   37.0s phaseA nodes=12 pq=1
+   38.6s new ('e7f5', 70, 0) {'eb': 70, 'mode': 0, 'hearts': 33, 'x': 112, 'y': 149} tape=1316
+   40.9s phaseA nodes=13 pq=1
+   43.8s new ('e7f5', 71, 0) {'eb': 71, 'mode': 0, 'hearts': 33, 'x': 152, 'y': 157} tape=1572
+   44.9s phaseA nodes=14 pq=1
+   47.6s new ('e7f5', 72, 0) {'eb': 72, 'mode': 0, 'hearts': 33, 'x': 152, 'y': 133} tape=1880
+   48.6s phaseA nodes=15 pq=1
+   52.4s phaseA nodes=15 pq=0
+   52.4s PHASE A DONE nodes=15
+   52.4s phaseB tasks=810

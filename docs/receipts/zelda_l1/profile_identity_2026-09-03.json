@@ -1,0 +1,23 @@
+{
+  "head": "9a11c18a4c198c156e37677ea7172a163c119790",
+  "profile": "configs/zelda_l1_roomgraph.yaml",
+  "profile_sha256": "d9d33b0e6b150766c4f8065f8deb8e3ff7eaa81c68ef4f749ba3241357a287c1",
+  "room_fp_config_sha": "f2783324",
+  "pinned_in_prereg": "f2783324",
+  "matches_prereg": true,
+  "reward_id": "generic",
+  "level_key": [],
+  "lives": null,
+  "hud_band": [
+    [
+      0,
+      256
+    ],
+    [
+      1024,
+      1280
+    ]
+  ],
+  "settle": 14,
+  "note": "Re-derived on the landed tree by calling room_fp_config_sha over the profile's own solve.room_fp block; not quoted from the pre-registration."
+}

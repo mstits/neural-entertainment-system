@@ -1,0 +1,36 @@
+    1.1s new ('e7f5', 103, 0) probe={'lvl': 0, 'eb': 103, 'mode': 0, 'hearts': 34, 'x': 120, 'y': 149} tape=144
+    1.4s new ('e7f5', 120, 0) probe={'lvl': 0, 'eb': 120, 'mode': 0, 'hearts': 34, 'x': 140, 'y': 133} tape=184
+    1.7s new ('e7f5', 102, 0) probe={'lvl': 0, 'eb': 102, 'mode': 0, 'hearts': 34, 'x': 208, 'y': 149} tape=312
+    7.4s nodes=4 screens=4 pq=3
+   16.2s new ('e7f5', 118, 0) probe={'lvl': 0, 'eb': 118, 'mode': 0, 'hearts': 34, 'x': 192, 'y': 133} tape=416
+   16.9s new ('e7f5', 101, 0) probe={'lvl': 0, 'eb': 101, 'mode': 0, 'hearts': 34, 'x': 100, 'y': 189} tape=612
+   17.9s new ('e7f5', 117, 0) probe={'lvl': 0, 'eb': 117, 'mode': 0, 'hearts': 34, 'x': 88, 'y': 181} tape=716
+   23.2s new ('e7f5', 104, 0) probe={'lvl': 0, 'eb': 104, 'mode': 0, 'hearts': 34, 'x': 80, 'y': 141} tape=412
+   23.2s new ('e7f5', 88, 0) probe={'lvl': 0, 'eb': 88, 'mode': 0, 'hearts': 34, 'x': 80, 'y': 149} tape=620
+   29.6s nodes=9 screens=9 pq=5
+   32.5s new ('e7f5', 87, 0) probe={'lvl': 0, 'eb': 87, 'mode': 0, 'hearts': 33, 'x': 88, 'y': 85} tape=968
+   52.8s new ('e7f5', 85, 0) probe={'lvl': 0, 'eb': 85, 'mode': 0, 'hearts': 34, 'x': 208, 'y': 141} tape=836
+   67.4s nodes=11 screens=11 pq=2
+   69.7s new ('e7f5', 86, 0) probe={'lvl': 0, 'eb': 86, 'mode': 0, 'hearts': 33, 'x': 100, 'y': 85} tape=1256
+   82.8s nodes=12 screens=12 pq=1
+   84.4s new ('e7f5', 70, 0) probe={'lvl': 0, 'eb': 70, 'mode': 0, 'hearts': 33, 'x': 112, 'y': 149} tape=1476
+   90.8s nodes=13 screens=13 pq=1
+   93.7s new ('e7f5', 71, 0) probe={'lvl': 0, 'eb': 71, 'mode': 0, 'hearts': 33, 'x': 152, 'y': 133} tape=1724
+   98.5s nodes=14 screens=14 pq=1
+  101.4s new ('e7f5', 72, 0) probe={'lvl': 0, 'eb': 72, 'mode': 0, 'hearts': 33, 'x': 140, 'y': 133} tape=2036
+  106.1s nodes=15 screens=15 pq=1
+  107.8s new ('e7f5', 56, 0) probe={'lvl': 0, 'eb': 56, 'mode': 0, 'hearts': 33, 'x': 120, 'y': 149} tape=2316
+  107.8s new ('e7f5', 40, 0) probe={'lvl': 0, 'eb': 40, 'mode': 0, 'hearts': 33, 'x': 120, 'y': 141} tape=2520
+  113.8s nodes=17 screens=17 pq=2
+  116.6s new ('e7f5', 55, 0) probe={'lvl': 0, 'eb': 55, 'mode': 0, 'hearts': 32, 'x': 100, 'y': 133} tape=2604
+  123.9s new ('e7f5', 39, 0) probe={'lvl': 0, 'eb': 39, 'mode': 0, 'hearts': 33, 'x': 88, 'y': 133} tape=2764
+  129.7s nodes=19 screens=19 pq=2
+  138.0s new ('e7f5', 23, 0) probe={'lvl': 0, 'eb': 23, 'mode': 0, 'hearts': 33, 'x': 144, 'y': 149} tape=2996
+  144.9s nodes=20 screens=20 pq=1
+  147.9s new ('e7f5', 24, 0) probe={'lvl': 0, 'eb': 24, 'mode': 0, 'hearts': 32, 'x': 152, 'y': 133} tape=3252
+  152.6s nodes=21 screens=21 pq=1
+  155.4s new ('e7f5', 25, 0) probe={'lvl': 0, 'eb': 25, 'mode': 0, 'hearts': 32, 'x': 140, 'y': 133} tape=3596
+  160.2s nodes=22 screens=22 pq=1
+  164.2s new ('e7f5', 26, 0) probe={'lvl': 0, 'eb': 26, 'mode': 0, 'hearts': 32, 'x': 156, 'y': 157} tape=3928
+  167.8s nodes=23 screens=23 pq=1
+  175.6s nodes=23 screens=23 pq=0

@@ -1,0 +1,27 @@
+{
+  "note": "Re-derived from src/forge/stall.py on the tree measured, not quoted.",
+  "constants": {
+    "FROZEN_WINDOWS_MAX": 12,
+    "EFFORT_MIN_STEPS": 250000,
+    "MIN_TERMINAL": 3,
+    "MIN_MEMBER_ELAPSED_S": 3600
+  },
+  "elapsed_s_floor_landed": true,
+  "in_run_reading_for_this_session": {
+    "verdict": "UNMEASURED",
+    "kind": "archive",
+    "wall_id": "zelda_l1",
+    "measure": "no member parsed",
+    "evidence": {
+      "flat_windows": null,
+      "steps": null
+    },
+    "threshold": {
+      "FROZEN_WINDOWS_MAX": 12,
+      "EFFORT_MIN_STEPS": 250000
+    },
+    "t": "2026-09-03T22:41:54"
+  },
+  "why": "No Level 1 run was started, so the progress.jsonl tail this rule replays is empty and archive_verdict returns UNMEASURED. Recorded so the reading is a receipt rather than an absence.",
+  "campaign_side": "MIN_MEMBER_ELAPSED_S is 3600. A 40-minute (2400 s) run is under that floor, so even a completed short run contributes no terminal reading to a campaign verdict and cannot make a wall read STALLED."
+}
