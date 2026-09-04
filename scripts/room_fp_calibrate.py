@@ -59,6 +59,7 @@ from scripts.go_explore_solve import (  # noqa: E402
     fp_settle,
     nt_fingerprint,
     room_fp_mask,
+    room_identity_mask,
 )
 
 BUTTON_BITS = {
@@ -272,7 +273,12 @@ def replay_room_stream(nt, odo, scene, lines, cfg, index=None):
     must follow the same convention. Degenerate `settle: 1` would
     fire on the minting call and read the baseline as the endpoint —
     profiles must use settle >= 2 (the parse enforces >= 1 only)."""
-    mask = room_fp_mask(cfg["mask"])
+    # room_identity_mask, not room_fp_mask: a profile that declares a
+    # `hud` status-overlay band masks it out of ROOM IDENTITY, and the
+    # offline replay has to hash what the live loop hashes or the RG-0
+    # falsifier stops falsifying the shipped detector. Identical to
+    # room_fp_mask(cfg["mask"]) on every profile with no band.
+    mask = room_identity_mask(cfg)
     settle = int(cfg.get("settle", 3))
     min_lines = int(cfg.get("min_lines", 200))
     pan_odo = cfg.get("pan_odo", (128, 384))

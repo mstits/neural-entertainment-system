@@ -754,6 +754,39 @@ ROOM_UNKNOWN = 0xFFFF
 #: when `self._fight` is True (see Solver._xram).
 FIGHT_LO, FIGHT_HI = 0x807, 0x808
 
+# ---------------------------------------------------------------------
+# STATUS-OVERLAY SPLIT (`solve.room_fp.hud`, absent by default => every
+# existing profile is byte-identical).
+#
+# A room fingerprint hashes the WHOLE nametable, so on a game that draws
+# its status overlay into the same VRAM the play field lives in, every
+# counter tick - a rupee, a key, a bomb, a heart - mints a fresh "room"
+# ordinal for a room the agent never left. Zelda's shipped
+# `configs/zelda_roomfp.yaml` masks exactly one byte (NT 214, the heart
+# tile its one-heart calibration root happened to move) and its own
+# receipt states the residual outright: "a full 16-heart HUD may span
+# neighbouring bytes (212-215)" (docs/receipts/room_fp/zelda.md).
+#
+# `hud: [[lo, hi), ...]` names the overlay band. Two things follow, and
+# they are deliberately separate:
+#   1. the band is REMOVED from room identity (folded into the mask, so
+#      a profile never lists the same range twice, and the identity
+#      config_sha moves - a different room identity IS a new lineage);
+#   2. the band is hashed ON ITS OWN into one byte at HUD_SIG, where a
+#      profile may key cells on it through the existing `state_sig`
+#      slot without touching room identity or the transit test.
+#
+# Point 2 is a MEANING-FREE, FRAME-DERIVED signature: what it carries is
+# "the status overlay is not the one it was", never "the agent holds
+# three keys". Nothing reads it as a count, an inventory or a win
+# condition, and no RAM address of any kind participates in it.
+# ---------------------------------------------------------------------
+
+#: Pseudo-address of the status-overlay signature (uint8) - the next
+#: free slot after the fight-gate pair. Written only when
+#: `room_fp.hud` is declared; the extension is 10 bytes then.
+HUD_SIG = 0x809
+
 #: Mass-RAM-rewrite churn floor for the "no round byte" fallback
 #: (a fixed-ring game like Punch-Out — §4.2: no round/opponent-index
 #: byte exists, so a bout boundary is detected the same way
@@ -829,6 +862,40 @@ def room_fp_mask(ranges) -> np.ndarray:
     for lo, hi in ranges:
         m[int(lo):int(hi)] = 0
     return m
+
+
+def room_fp_keep_mask(ranges) -> np.ndarray:
+    """The complement of `room_fp_mask`: np.uint8[2048] keeping ONLY the
+    declared byte spans. Used for the status-overlay signature, which
+    hashes exactly the band room identity throws away."""
+    m = np.zeros(2048, dtype=np.uint8)
+    for lo, hi in ranges:
+        m[int(lo):int(hi)] = 1
+    return m
+
+
+def room_identity_mask(cfg: dict) -> np.ndarray:
+    """The KEEP-mask room IDENTITY is hashed under: the profile's own
+    `mask` volatility ranges plus, when declared, the `hud` status-
+    overlay band. Folding `hud` in here rather than making the profile
+    repeat the range is the point - one declaration, and the overlay
+    cannot end up masked out of the signature while still inside the
+    identity hash (or the reverse)."""
+    return room_fp_mask(list(cfg.get("mask") or ())
+                        + list(cfg.get("hud") or ()))
+
+
+def hud_signature(nt, keep_mask) -> int:
+    """One byte of blake2b over the masked status-overlay band.
+
+    MEANING-FREE BY CONSTRUCTION. The byte says the overlay changed; it
+    never says what changed or what it means, and no consumer may read
+    it as a count. Truncated to 8 bits deliberately: the point of the
+    axis is to keep "picked something up" from being confused with
+    "walked into a different room", NOT to enumerate inventories - a
+    wide key would fragment the archive exactly the way the unsplit
+    fingerprint fragments the room graph."""
+    return nt_fingerprint(nt, keep_mask) & 0xFF
 
 
 def nt_fingerprint(nt, mask, palette=None) -> int:
@@ -944,6 +1011,14 @@ def room_fp_config_sha(cfg: dict) -> str:
         "palette_cokey": bool(cfg["palette_cokey"]),
         "max_rooms": int(cfg["max_rooms"]),
     }
+    # `hud` enters the digest ONLY when a profile declares one. It is an
+    # identity knob (the band is masked out of the room hash, so two
+    # profiles with different bands mean different rooms by the same
+    # ordinal) - but adding an always-present `"hud": []` would move the
+    # sha of every already-banked room_fp lineage for a knob none of
+    # them uses, i.e. invalidate history to tidy a dict.
+    if cfg.get("hud"):
+        canon["hud"] = sorted([int(lo), int(hi)] for lo, hi in cfg["hud"])
     return hashlib.sha256(
         json.dumps(canon, sort_keys=True,
                    separators=(",", ":")).encode()).hexdigest()[:8]
@@ -2131,7 +2206,15 @@ class GenericGame:
                 "byte.")
         self._y = int(s["y"])
         self._lk = [int(a) for a in s["level_key"]]
-        self._lives = int(s["lives"])
+        # `lives` is OPTIONAL as of the Zelda L1 exhibition profile, and
+        # omitting it DISARMS death detection rather than defaulting it.
+        # The alternative was worse in both directions: pointing it at a
+        # byte whose damage semantics this project has not re-derived
+        # fabricates deaths, and pointing it at a pseudo-RAM slot that
+        # happens to sit still fabricates a receipt for a measurement
+        # nobody made. A profile that omits it says so out loud, and
+        # `is_dead` below has no lives branch to fire.
+        self._lives = int(s["lives"]) if s.get("lives") is not None else None
         self._area = int(s["area"]) if "area" in s else None
         self.progress_cap = int(s.get("progress_cap", 30000))
         self._pstate = int(s["player_state"]) if "player_state" in s else None
@@ -2261,13 +2344,21 @@ class GenericGame:
                 "max_rooms": int(rf.get("max_rooms", 1024)),
                 "sample_every": int(rf.get("sample_every", 1)),
             }
-            for lo, hi in cfg["mask"]:
+            if rf.get("hud"):
+                cfg["hud"] = [[int(lo), int(hi)] for lo, hi in rf["hud"]]
+            for lo, hi in cfg["mask"] + list(cfg.get("hud") or ()):
                 if not (0 <= lo < hi <= 2048):
                     raise SystemExit(
                         f"[go_explore_solve] room_fp.mask range "
                         f"[{lo}, {hi}) is not inside [0, 2048) — the "
                         f"snapshot is the 2 KB physical nametable VRAM "
                         f"and a mask outside it masks nothing.")
+            if cfg.get("hud") and sum(hi - lo for lo, hi
+                                      in cfg["hud"]) >= 2048:
+                raise SystemExit(
+                    "[go_explore_solve] room_fp.hud covers the whole "
+                    "2 KB nametable - room identity would hash nothing "
+                    "and every room would be the same room.")
             if cfg["settle"] < 1:
                 raise SystemExit(
                     f"[go_explore_solve] room_fp.settle must be >= 1, "
@@ -2657,7 +2748,12 @@ class GenericGame:
         return tuple(int(ram[a]) for a in self._lk)
 
     def lives(self, ram) -> int:
-        return int(ram[self._lives])
+        # 0 on a profile that declares none. Read by is_dead (which
+        # skips its lives branch entirely then) and by the clear
+        # detector's lives-drop veto, where a constant can never drop
+        # and so can never veto - both fail in the direction that
+        # invents nothing.
+        return 0 if self._lives is None else int(ram[self._lives])
 
     def area(self, ram) -> int:
         return int(ram[self._area]) if self._area is not None else 0
@@ -2890,9 +2986,10 @@ class GenericGame:
         # (cur = start+1 gives delta 255, not 1..8). Transition blips
         # through adjacent values are absorbed by observe()'s 3-step
         # death debounce, same as before.
-        d = (int(start_lives) - int(self.lives(ram))) % 256
-        if 1 <= d <= 8:
-            return True
+        if self._lives is not None:
+            d = (int(start_lives) - int(self.lives(ram))) % 256
+            if 1 <= d <= 8:
+                return True
         return (self._pstate is not None
                 and int(ram[self._pstate]) in self._death_states)
 
@@ -4171,6 +4268,12 @@ class Solver:
         self.room_recent_k = int(getattr(args, "room_recent_k", 4))
         self.room_index = None
         self._room_mask = None
+        # Status-overlay split (`solve.room_fp.hud`). None on every
+        # profile that declares no band, which is all of them today -
+        # the extension length, the per-step hash and the pseudo-RAM
+        # byte are all gated on this being non-None.
+        self._hud_mask = None
+        self._hud_sig = np.zeros(int(args.workers), dtype=np.uint8)
         self._room_ord = np.full(int(args.workers), ROOM_UNKNOWN,
                                  dtype=np.uint16)
         self._room_settle_rejects = 0     # telemetry: min_lines/cap holds
@@ -4225,7 +4328,9 @@ class Solver:
                                 and getattr(self.game, "state_sig_arity",
                                            0) > 0)
         if self.room_fp is not None:
-            self._room_mask = room_fp_mask(self.room_fp["mask"])
+            self._room_mask = room_identity_mask(self.room_fp)
+            if self.room_fp.get("hud"):
+                self._hud_mask = room_fp_keep_mask(self.room_fp["hud"])
             self.room_index = RoomIndex(cap=self.room_fp["max_rooms"],
                                         config_sha=self.game.room_fp_sha)
             # Route-follow macros (§3 row 9): structural, from the
@@ -4484,9 +4589,15 @@ class Solver:
         base = (np.frombuffer(ram, dtype=np.uint8)
                 if isinstance(ram, (bytes, bytearray)) else ram)
         rf = self.room_fp is not None
-        ext_len = 9 if fight else (7 if rf else 4)
+        # getattr, not a bare read: the duck-typed Solver stand-ins in
+        # tests/test_room_fp.py carry _xram and nothing else, exactly
+        # like every other arm this method reads.
+        hud = getattr(self, "_hud_mask", None) is not None
+        ext_len = 10 if hud else (9 if fight else (7 if rf else 4))
         ext = np.zeros(len(base) + ext_len, dtype=np.uint8)
         ext[:len(base)] = base
+        if hud:
+            ext[HUD_SIG] = int(self._hud_sig[wid])
         if self._odo:
             x, y = self._odo_now[wid]
             axis = self.game.odometer_axis
@@ -4543,9 +4654,12 @@ class Solver:
         base = (np.frombuffer(ram, dtype=np.uint8)
                 if isinstance(ram, (bytes, bytearray)) else ram)
         rf = self.room_fp is not None
-        ext_len = 9 if fight else (7 if rf else 4)
+        hud = getattr(self, "_hud_mask", None) is not None
+        ext_len = 10 if hud else (9 if fight else (7 if rf else 4))
         ext = np.zeros(len(base) + ext_len, dtype=np.uint8)
         ext[:len(base)] = base
+        if hud:
+            ext[HUD_SIG] = self._replay_hud_sig(pool, hold)
         if self._odo:
             x, y = pool.get_odometer_per_worker()[0]
             axis = self.game.odometer_axis
@@ -4616,6 +4730,24 @@ class Solver:
             hold["_room_ord"] = int(o)
         return int(o)
 
+    def _replay_hud_sig(self, pool, hold=None) -> int:
+        """The status-overlay signature for a REPLAY pool frame, with
+        the same HOLD-LAST contract the live path has: a blank frame is
+        an unread overlay, not a changed one. `hold` is the caller's
+        per-replay dict; without one the hold is 0, the value a fresh
+        worker carries before its first sampled step."""
+        last = 0 if hold is None else int(hold.get("_hud_sig", 0))
+        try:
+            lines = pool.odo_debug(0)[2]
+        except Exception:                          # noqa: BLE001
+            return last
+        if lines < self.room_fp["min_lines"]:
+            return last
+        v = hud_signature(pool.peek_nametables(0), self._hud_mask)
+        if hold is not None:
+            hold["_hud_sig"] = int(v)
+        return int(v)
+
     # ---- room-fingerprint hot loop (T2 wiring, §2 + §3 rows 4-5/9) ---
 
     def _room_seed(self, wid: int, c: dict, psig=()) -> None:
@@ -4639,6 +4771,13 @@ class Solver:
                 if hv is not None:
                     o, h = v, hv
         self._room_ord[wid] = o
+        # DERIVED, NEVER ACCUMULATED (§2 restore lockstep), same rule as
+        # the ordinal: the previous lineage's overlay must not ride a
+        # restore into this one. Zero until this burst's first sampled
+        # step, which runs (_room_step, before _xram) on the very step
+        # the burst begins.
+        if getattr(self, "_hud_mask", None) is not None:
+            self._hud_sig[wid] = 0
         c["fp_pend"] = None
         c["fp_base"] = None           # onset baseline: derived, never
         c["fp_ring"] = deque(maxlen=EXEMPLAR_RING_CEILING)  # restore-carried
@@ -4678,8 +4817,15 @@ class Solver:
             return
         pal = (bytes(self.pool.palette_ram(wid))
                if rf["palette_cokey"] else None)
-        h = nt_fingerprint(self.pool.peek_nametables(wid),
-                           self._room_mask, pal)
+        nt = self.pool.peek_nametables(wid)
+        h = nt_fingerprint(nt, self._room_mask, pal)
+        if getattr(self, "_hud_mask", None) is not None:
+            # Same already-fetched snapshot, hashed over the band room
+            # identity discards. HOLD-LAST is the contract on every
+            # unsampled or blank step above (both `return` before this
+            # line), exactly like the room ordinal: an unread overlay is
+            # not a changed overlay.
+            self._hud_sig[wid] = hud_signature(nt, self._hud_mask)
         was = c.get("fp_pend")
         # ONSET-BASELINE CONVENTION (RG-0-falsified, receipts under
         # docs/receipts/room_fp/): a churn onset is stamped with the

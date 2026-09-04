@@ -1,0 +1,487 @@
+"""Zelda Level 1 EXHIBITION target: the cell-key ruling, the status-
+overlay split, the next-room detector and graph chaining.
+
+THE RULING THIS FILE ENFORCES. Room identity is FRAME-DERIVED (a masked
+hash of the 2 KB physical nametable VRAM, a hardware surface) plus two
+RAM coordinates independently re-derived on this ROM and receipted at
+`docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json`. A
+meaning-free hash over a RAM byte range is NOT admitted as a cell key.
+The two ledger lines that decide it, quoted in the profile header:
+
+  * `docs/research/PURITY_BREACH_2026-08-26.md`, breach path 2's
+    "Closed by": "Only solve-block coordinate bytes are excluded - those
+    ARE the archive's cell key." Solve-block addresses become pre-probe
+    exclusions in `scripts/observatory.py`, so a RAM-range hash in the
+    cell key either blinds the discovery instrument to every byte it
+    covers or makes unnamed bytes load-bearing with nothing to audit.
+  * `configs/zelda.yaml:45-52`, `rediscovery_rule`: a quarantined byte
+    is dead "until re-derived from scratch by this project's own
+    differential protocol on this ROM", and one that passes "enters a
+    NEW ram_mapping entry with its own [VERIFIED: ...] tag". The exit
+    condition is per byte and carries a receipt; a hash has neither.
+
+No ledger line permits the hash reading, so the strict reading stands
+and these tests hold the profile to it.
+
+Everything here runs WITHOUT a ROM: the fixtures under
+tests/fixtures/roomgraph/ are captured hardware-surface streams (2 KB
+nametable VRAM + odometer + scene + rendered lines per solver step)
+from our own scripted rollouts, re-mintable from the commands in
+docs/receipts/room_fp/zelda_l1_2026-09-03.md.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import yaml
+
+from scripts.go_explore_solve import (
+    HUD_SIG,
+    ODO_ALT,
+    ODO_LO,
+    ROOM_HI,
+    ROOM_LO,
+    GenericGame,
+    RoomIndex,
+    Solver,
+    hud_signature,
+    nt_fingerprint,
+    room_fp_config_sha,
+    room_fp_keep_mask,
+    room_fp_mask,
+    room_identity_mask,
+)
+from scripts.room_fp_calibrate import load_capture, replay_room_stream
+
+REPO = Path(__file__).resolve().parents[1]
+FIX = REPO / "tests" / "fixtures" / "roomgraph"
+PROFILE = REPO / "configs" / "zelda_l1_roomgraph.yaml"
+
+#: The twelve addresses `configs/zelda.yaml` holds under quarantine, less
+#: the two this project re-derived by its own differential and receipted.
+#: None of the ten may appear in this target's profile or in the adapter
+#: code it runs on, in any form.
+FORBIDDEN = ("0x0672", "0x0609", "0x0671", "0x0010", "0x066F", "0x00EB",
+             "0x00EC", "0x066D", "0x0658", "0x066E")
+
+#: The two that MAY appear, each only with a `rediscovered_addresses`
+#: entry naming a receipt that exists in the tree.
+RECEIPTED = {0x0070, 0x0084}
+
+RECEIPT = "docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json"
+
+#: The status-overlay band, measured (see the receipt named in the
+#: profile). Pinned here so a silent widening of the band - which would
+#: quietly delete play-field content from room identity - fails.
+HUD_BAND = [[0, 256], [1024, 1280]]
+
+
+@pytest.fixture(scope="module")
+def profile() -> dict:
+    return yaml.safe_load(PROFILE.read_text())
+
+
+@pytest.fixture(scope="module")
+def game(profile) -> GenericGame:
+    return GenericGame(profile)
+
+
+@pytest.fixture(scope="module")
+def cfg(game) -> dict:
+    assert game.room_fp is not None
+    return game.room_fp
+
+
+# ---------------------------------------------------------------------
+# 1. the ruling, as assertions on the shipped profile
+# ---------------------------------------------------------------------
+
+def test_the_profile_declares_generic_and_carries_no_ram_mapping(profile):
+    """BREACH PATH 1, held shut on a new file. A profile with no reward
+    weights that inherits a hand-authored win predicate by display name
+    is the defect this whole family was quarantined for."""
+    assert profile["reward_id"] == "generic"
+    assert "ram_mapping" not in profile
+    assert not profile.get("reward_weights")
+
+
+def test_level_key_is_empty_and_a_no_clear_predicate_is_declared(profile):
+    solve = profile["solve"]
+    assert solve["level_key"] == []
+    ack = solve["no_clear_predicate"]
+    assert isinstance(ack, str) and len(ack) > 40
+    # The acknowledgment has to say where the clear DOES come from, or it
+    # is a silence with a string in front of it.
+    assert "frame witness" in ack
+    assert "solutions" in ack
+
+
+def test_room_identity_rides_the_pseudo_addresses(profile):
+    solve = profile["solve"]
+    assert solve["area"] == ROOM_LO
+    assert solve["room_sig"] == [ROOM_LO, ROOM_HI]
+    assert solve["room_advance"]["addr"] == ROOM_LO
+
+
+def _addresses_under_solve(node) -> list[int]:
+    """Every int in the `solve:` block that is used as an address.
+
+    Deliberately structural rather than a blanket int sweep: `settle`,
+    `steps`, `max_rooms` and the mask bounds are counts, not addresses,
+    and a checker that flagged them would be ignored within a week.
+    """
+    out: list[int] = []
+    solve = node
+    p = solve["progress"]
+    out.append(int(p["lo"]))
+    if "hi" in p:
+        out.append(int(p["hi"]))
+    out.append(int(solve["y"]))
+    out.extend(int(a) for a in solve["level_key"])
+    if solve.get("lives") is not None:
+        out.append(int(solve["lives"]))
+    if "area" in solve:
+        out.append(int(solve["area"]))
+    out.extend(int(a) for a in solve.get("room_sig", ()))
+    out.extend(int(e["addr"]) for e in solve.get("state_sig", ()))
+    if "room_advance" in solve:
+        out.append(int(solve["room_advance"]["addr"]))
+    for key in ("boss", "boss_typed", "clear", "finale"):
+        assert key not in solve, (
+            f"solve.{key} would introduce addresses this target has not "
+            f"re-derived")
+    return out
+
+
+def test_every_solve_address_is_a_pseudo_address_or_a_receipted_coordinate(
+        profile):
+    """The whole ruling in one assertion: >= 0x800 means the solver wrote
+    the byte itself from a hardware surface; below that, only the two
+    coordinates this project re-derived and receipted are admissible."""
+    declared = {int(e["address"], 16): e
+                for e in profile.get("rediscovered_addresses", ())}
+    for a in _addresses_under_solve(profile["solve"]):
+        if a >= 0x800:
+            continue
+        assert a in RECEIPTED, (
+            f"solve address {a:#06x} is neither a pseudo-address (>= "
+            f"0x800) nor one of the two receipted coordinates "
+            f"{sorted(hex(x) for x in RECEIPTED)}")
+        assert a in declared, (
+            f"{a:#06x} is used but not declared under "
+            f"rediscovered_addresses")
+        assert declared[a]["receipt"] == RECEIPT
+        assert (REPO / declared[a]["receipt"]).exists()
+        assert declared[a]["method"].strip()
+
+
+def test_no_quarantined_address_survives_in_the_profile_or_the_adapter():
+    """The ten quarantined addresses this target may not touch, in any
+    form, in either the profile or the solver module it runs on."""
+    targets = [PROFILE,
+               REPO / "scripts" / "go_explore_solve.py",
+               REPO / "scripts" / "room_fp_calibrate.py"]
+    hits = []
+    for path in targets:
+        text = path.read_text()
+        for addr in FORBIDDEN:
+            # Case-insensitive: 0x066f and 0x066F are the same byte, and
+            # a checker that only knew one spelling would be theatre.
+            if re.search(re.escape(addr), text, re.IGNORECASE):
+                hits.append((path.name, addr))
+    assert hits == [], f"quarantined address(es) present: {hits}"
+
+
+def test_lives_is_omitted_so_no_ram_state_can_report_a_death(game):
+    """Death detection is DISARMED, and disarmed means it cannot fire -
+    not that it fires on a byte nobody measured."""
+    assert game._lives is None
+    rng = np.random.default_rng(20260903)
+    for _ in range(64):
+        ram = rng.integers(0, 256, size=0x80A, dtype=np.uint8)
+        for start in (0, 1, 3, 255):
+            assert game.is_dead(ram, start) is False
+
+
+# ---------------------------------------------------------------------
+# 2. the witness: is_clear can never fire off RAM
+# ---------------------------------------------------------------------
+
+def test_is_clear_is_false_for_every_ram_state(game):
+    """The Level 1 clear is the frame witness in the pre-registration and
+    nothing else. `level_key: []` makes the only RAM-side clear hook a
+    comparison of () against (), and no `clear:` block arms a second one,
+    so there is no RAM image at all that this adapter calls a clear."""
+    rng = np.random.default_rng(7)
+    starts = [(), (0,), (255,)]
+    for ram in ([np.zeros(0x80A, dtype=np.uint8),
+                 np.full(0x80A, 255, dtype=np.uint8)]
+                + [rng.integers(0, 256, size=0x80A, dtype=np.uint8)
+                   for _ in range(200)]):
+        for start in starts:
+            assert game.is_clear(start, ram, None) is False
+            assert game.is_clear(start, ram, {}) is False
+
+
+def test_the_profile_header_states_the_solutions_rule(profile):
+    """`solutions: 0` has to be a compile-time constant on the page a
+    reader lands on, not an inference from an empty block."""
+    ack = profile["solve"]["no_clear_predicate"]
+    assert "stays 0" in ack
+    assert "never a search result" in ack
+
+
+# ---------------------------------------------------------------------
+# 3. the status-overlay split, on a real captured stream
+# ---------------------------------------------------------------------
+
+def test_the_declared_band_is_the_measured_one(cfg):
+    assert cfg["hud"] == HUD_BAND
+    assert cfg["mask"] == []      # `hud` is folded in, never repeated
+
+
+def test_the_overlay_band_is_masked_out_of_room_identity(cfg):
+    """One room, 270 idle frames, Link taking octorok hits: the room must
+    be ONE room. The shipped `configs/zelda_roomfp.yaml` mask does not
+    manage it - its own receipt predicted that ("a full 16-heart HUD may
+    span neighbouring bytes"), and byte 215 is the one that does it."""
+    nt, _, _, lines, _ = load_capture(FIX / "zelda_l1_hud_damage_fs4.npz")
+    frames = nt[lines >= cfg["min_lines"]]
+    assert len(frames) == 270
+
+    def n_hashes(mask):
+        return len({nt_fingerprint(f, mask) for f in frames})
+
+    assert n_hashes(room_identity_mask(cfg)) == 1          # this profile
+    assert n_hashes(room_fp_mask([[214, 215]])) == 2       # the shipped one
+    assert n_hashes(room_fp_mask([])) == 4                 # unmasked
+
+
+def test_the_overlay_signature_keeps_what_room_identity_dropped(cfg):
+    """Masking is not deletion. The four overlay states the room hash now
+    ignores are still visible - on their own axis, where a cell key can
+    read them without forking a room."""
+    nt, _, _, lines, _ = load_capture(FIX / "zelda_l1_hud_damage_fs4.npz")
+    frames = nt[lines >= cfg["min_lines"]]
+    keep = room_fp_keep_mask(cfg["hud"])
+    sigs = {hud_signature(f, keep) for f in frames}
+    assert len(sigs) == 4
+    assert all(0 <= s <= 255 for s in sigs)
+
+
+def test_the_two_masks_partition_the_snapshot(cfg):
+    ident = room_identity_mask(cfg)
+    keep = room_fp_keep_mask(cfg["hud"])
+    assert ident.shape == keep.shape == (2048,)
+    assert int((ident & keep).sum()) == 0          # disjoint
+    assert int((ident | keep).sum()) == 2048       # and exhaustive
+
+
+# ---------------------------------------------------------------------
+# 4. the next-room detector and graph chaining, on real captured streams
+# ---------------------------------------------------------------------
+
+def _replay(name, cfg, index=None):
+    nt, odo, scene, lines, meta = load_capture(FIX / name)
+    return replay_room_stream(nt, odo, scene, lines, cfg, index=index)
+
+
+def test_the_next_room_detector_reads_a_real_exit_as_one_new_room(cfg):
+    """A west exit from the parent screen: adoption, then exactly one
+    settled new room reached by a full-width pan, one directed edge,
+    zero warps. This is the detector the L1 search depends on to know it
+    is somewhere new, replayed on the hardware surfaces it will see."""
+    index, events = _replay("zelda_l1_parent_west_fs4.npz", cfg)
+    assert index.n_rooms() == 2
+    assert index.warp_count == 0
+    adopt, exit_ = events
+    assert adopt["src"] is None            # adoption from unknown, no edge
+    assert exit_["kind"] == "pan" and exit_["dir"] == "W"
+    assert exit_["d_odo"] == [-256, 0]     # the full pan, onset-integrated
+    edges = [(s, d, e["kind"], e["dir"])
+             for s, dsts in index.adj.items() for d, e in dsts.items()]
+    assert edges == [(0, 1, "pan", "W")]
+
+
+def test_two_children_of_one_parent_are_kept_as_separate_rooms(cfg):
+    """GRAPH, NOT LINE. Two independent rollouts from the same parent
+    state leave it by opposite edges. Replayed into ONE index the parent
+    must re-intern to its own ordinal (identity is reproducible across
+    runs) and the two children must be two ordinals with two edges - not
+    one child overwriting the other, and not a third parent."""
+    index = RoomIndex(cap=cfg["max_rooms"])
+    index, west = _replay("zelda_l1_parent_west_fs4.npz", cfg, index=index)
+    index, east = _replay("zelda_l1_parent_east_fs4.npz", cfg, index=index)
+    assert [e["dst"] for e in west] == [0, 1]
+    assert [e["dst"] for e in east] == [0, 2]     # parent re-interned as 0
+    assert index.n_rooms() == 3
+    assert index.warp_count == 0
+    edges = sorted((s, d, e["kind"], e["dir"])
+                   for s, dsts in index.adj.items() for d, e in dsts.items())
+    assert edges == [(0, 1, "pan", "W"), (0, 2, "pan", "E")]
+
+
+def test_the_two_children_are_distinct_cells_not_just_distinct_ordinals(
+        game, cfg):
+    """An ordinal that never reaches the archive is telemetry. Compose
+    the pseudo-RAM the solver writes for each of the three rooms and
+    check the adapter's own cell key and room id separate them."""
+    index = RoomIndex(cap=cfg["max_rooms"])
+    index, _ = _replay("zelda_l1_parent_west_fs4.npz", cfg, index=index)
+    index, _ = _replay("zelda_l1_parent_east_fs4.npz", cfg, index=index)
+
+    def ram_for(ordinal):
+        ram = np.zeros(0x80A, dtype=np.uint8)
+        ram[ROOM_LO] = ordinal & 0xFF
+        ram[ROOM_HI] = (ordinal >> 8) & 0xFF
+        return ram
+
+    keys = [game.cell_fn(ram_for(o)) for o in range(3)]
+    rooms = [game.room_id(ram_for(o)) for o in range(3)]
+    assert len(set(keys)) == 3
+    assert len(set(rooms)) == 3
+
+
+def test_the_overlay_axis_moves_the_cell_but_never_the_room(game):
+    """The split, at the place it has to hold: a changed overlay is a
+    different CELL and the same ROOM. If it moved room_id it would fire
+    a sect/psig transit and bank room progress for standing still."""
+    base = np.zeros(0x80A, dtype=np.uint8)
+    base[ROOM_LO], base[ROOM_HI] = 3, 0
+    other = base.copy()
+    other[HUD_SIG] = 0b1011
+    assert game.cell_fn(base) != game.cell_fn(other)
+    assert game.cell_fn(other)[2] == 0b1011      # the sig slot, 4 bits
+    assert game.room_id(base) == game.room_id(other)
+
+
+# ---------------------------------------------------------------------
+# 5. the pseudo-RAM extension carries the byte
+# ---------------------------------------------------------------------
+
+def _xram_self(hud_mask=None, sig=0, room_fp=None):
+    return SimpleNamespace(
+        _odo=True, _odo_now=[(0x123456, 0x0ABCDE)], _odo_scene=[7],
+        game=SimpleNamespace(odometer_axis=None),
+        room_fp=room_fp,
+        _hud_mask=hud_mask,
+        _hud_sig=np.array([sig], dtype=np.uint8),
+        _room_ord=np.array([5], dtype=np.uint16))
+
+
+def test_a_profile_without_a_band_keeps_its_exact_extension(cfg):
+    """The default-off contract: no band, no tenth byte, and the seven
+    bytes a room_fp profile already had are untouched."""
+    ext = Solver._xram(_xram_self(room_fp=dict(cfg, hud=None)),
+                       bytes(0x800), 0)
+    assert len(ext) == 0x800 + 7
+    assert (ext[ROOM_LO], ext[ROOM_HI]) == (5, 0)
+
+
+def test_a_band_extends_the_snapshot_and_writes_the_overlay_byte(cfg):
+    ext = Solver._xram(
+        _xram_self(hud_mask=room_fp_keep_mask(cfg["hud"]), sig=0xA7,
+                   room_fp=cfg),
+        bytes(0x800), 0)
+    assert len(ext) == 0x800 + 10
+    assert ext[HUD_SIG] == 0xA7
+    # everything the odometer/room-fp block already carried is intact
+    assert (ext[ODO_LO], ext[ODO_LO + 1], ext[ODO_LO + 2]) == \
+        (0x56, 0x34, 0x12)
+    assert ext[ODO_LO + 3] == 7
+    assert (ext[ROOM_LO], ext[ROOM_HI]) == (5, 0)
+    assert ext[ODO_ALT] == (0x0ABCDE >> 4) & 0xFF
+
+
+def test_the_prefix_is_byte_identical_with_and_without_the_band(cfg):
+    ram = bytes(range(256)) * 8
+    off = Solver._xram(_xram_self(room_fp=cfg), ram, 0)
+    on = Solver._xram(
+        _xram_self(hud_mask=room_fp_keep_mask(cfg["hud"]), sig=1,
+                   room_fp=cfg), ram, 0)
+    assert bytes(off) == bytes(on[:0x800 + 7])
+
+
+# ---------------------------------------------------------------------
+# 6. lineage identity
+# ---------------------------------------------------------------------
+
+def test_the_band_is_an_identity_knob_and_moves_the_config_sha(cfg):
+    """Two profiles with different bands mean different rooms by the same
+    ordinal, so an archive banked under one must not resume under the
+    other."""
+    without = dict(cfg)
+    without.pop("hud")
+    assert room_fp_config_sha(cfg) != room_fp_config_sha(without)
+
+
+def test_declaring_no_band_leaves_every_banked_sha_where_it_was():
+    """The equal-and-opposite defect: a knob that moves the digest of
+    every lineage that does not use it invalidates history to tidy a
+    dict. `configs/zelda_roomfp.yaml`'s sha is quoted in
+    docs/receipts/room_fp/zelda.md and must not move."""
+    shipped = GenericGame(
+        yaml.safe_load((REPO / "configs" / "zelda_roomfp.yaml").read_text()))
+    assert shipped.room_fp_sha == "2d698930"
+
+
+def test_the_l1_identity_sha_is_pinned(game):
+    """Pre-registered in ZELDA_L1_PREREG_2026-09-03.md. A silent change
+    to the mask, the settle or the band is a different room graph, and a
+    run reported against the registration has to be the run it names."""
+    assert game.room_fp_sha == "f2783324"
+
+
+def test_the_new_fixtures_carry_their_generation_record():
+    for name in ("zelda_l1_parent_west_fs4.npz",
+                 "zelda_l1_parent_east_fs4.npz",
+                 "zelda_l1_hud_damage_fs4.npz"):
+        _, _, _, _, meta = load_capture(FIX / name)
+        for key in ("tool", "rom_sha256", "state_sha256", "frame_skip",
+                    "script", "steps"):
+            assert key in meta, (name, key)
+
+
+def test_no_byte_outside_the_declared_band_moves_while_the_play_area_holds():
+    """The band is a MEASUREMENT, and this is the measurement, run over
+    every checked-in Zelda room-graph fixture at test time.
+
+    Group every rendered frame by a PLAY-AREA-ONLY hash (the band
+    zeroed). Inside a group the room did not change, so any byte that
+    still moves is status overlay by construction. Over 1388 frames from
+    eight fixtures that is exactly three bytes - 214, 215, 216 - and all
+    three are inside the declared band. `configs/zelda_roomfp.yaml`
+    masks byte 214 alone, which is why 215 forks its rooms on an HP
+    change (test_the_overlay_band_is_masked_out_of_room_identity).
+    """
+    play_only = room_fp_mask(HUD_BAND)
+    groups: dict[int, list] = {}
+    frames = 0
+    for path in sorted(FIX.glob("zelda*.npz")):
+        nt, _, _, lines, _ = load_capture(path)
+        for f in nt[lines >= 200]:
+            groups.setdefault(nt_fingerprint(f, play_only), []).append(f)
+            frames += 1
+    assert frames >= 1388
+    moved = np.zeros(2048, dtype=bool)
+    compared = 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        compared += len(members)
+        a = np.stack(members)
+        moved |= (a != a[0]).any(axis=0)
+    assert compared >= 1353, "the survey compared almost nothing"
+    idx = set(np.nonzero(moved)[0].tolist())
+    in_band = {i for i in idx
+               if any(lo <= i < hi for lo, hi in HUD_BAND)}
+    assert idx - in_band == set(), (
+        f"bytes outside the declared status-overlay band move while the "
+        f"play area holds: {sorted(idx - in_band)} - the band is wrong, "
+        f"or play-field content is being masked out of room identity")
+    assert idx == {214, 215, 216}

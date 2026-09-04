@@ -111,8 +111,15 @@ def test_near_is_expressed_in_gx_buckets(ra):
 # the fingerprint-ordinal pseudo-byte 0x804 (ROOMGRAPH_ENGINE_2026-08-24
 # §4) — receipted in docs/receipts/room_fp/{metroid,zelda}.md and gated
 # offline by tests/test_rg0_roomgraph.py before any live run.
+# zelda_l1_roomgraph.yaml - added 2026-09-03 for the Level 1 EXHIBITION
+#   target. Its room observable is the settled nametable fingerprint the
+#   solver interns itself at 0x804/0x805, not a RAM byte, and the band it
+#   is hashed under is receipted in
+#   docs/receipts/room_fp/zelda_l1_2026-09-03.md (derivation, transition
+#   signatures, fixture provenance), gated offline by
+#   tests/test_zelda_l1_roomgraph.py.
 GATE_OPTED_IN = ["kirby.yaml", "metroid_roomfp.yaml", "zelda.yaml",
-                 "zelda_roomfp.yaml"]
+                 "zelda_l1_roomgraph.yaml", "zelda_roomfp.yaml"]
 
 
 def test_every_other_shipped_profile_stays_inert():
@@ -159,7 +166,14 @@ def test_allowlisted_gate_addr_is_the_profiles_own_observable(name):
     """No new external knowledge, enforced for every opted-in profile: the
     gate's addr must be a byte the profile ALREADY declares and receipts."""
     solve = yaml.safe_load((REPO / "configs" / name).read_text())["solve"]
-    declared = {solve["area"], solve["lives"], solve["y"]}
+    declared = {solve["area"], solve["y"]}
+    # `lives` is OPTIONAL (zelda_l1_roomgraph omits it, disarming death
+    # detection rather than pointing it at a byte nobody re-derived), so
+    # it contributes an address only when the profile declares one. A
+    # missing key must not be read as "the gate addr is undeclared" and
+    # must not crash this guard either.
+    if solve.get("lives") is not None:
+        declared.add(solve["lives"])
     # Odometer-source profiles (metroid_roomfp) declare no lo/hi RAM
     # byte — progress is the hardware-surface integral itself.
     for k in ("lo", "hi"):
