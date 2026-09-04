@@ -19,6 +19,33 @@ immediately after -- a mismatch is the Section 4 row (d) FAIL
 condition ("a proposal edited after pilot start") and raises rather
 than silently gating a proposal that was not the one piloted.
 
+Every cycle opens with its OWN positive-control block
+(``POSITIVE_CONTROL_TAG``), before the null candidate: a bounded block
+with its own out directory and its own sandboxed root-state copy, whose
+plan carries ``inject_wrongful_reset: True``. The runner corrupts that
+copy under a live child and the watchdog is meant to trip on it, so the
+abort is the expected outcome, and this block alone skips the
+aborted/watchdog checks that void the cycle for every other block. The
+cycle re-derives ``caught`` from the receipt's own
+``injected_done``/``abort_reason``/``injected_sha``/``root_sha_at_trip``
+(``check_positive_control``) rather than trusting the field, and refuses
+to launch a single further block when the control did not catch or when
+the receipt disagrees with its own fields. The control does not count
+against the grant's block allowance (``blocks_under_grant`` in the cycle
+receipt, and the CLAIMS.md addendum of 2026-09-03). Before this,
+``_default_block_plan`` hardcoded the flag to False and was the only
+plan builder in the tree, so no cycle could ever run the control its
+receipts recorded, and a working one would have voided the cycle it was
+there to validate.
+
+The leverage ratio is read, not only reported (spec addendum of
+2026-09-03, Clause B). ``leverage`` derives machine-hours-under-lock per
+attended-hour from the blocks a cycle has run, and ``forge_cycle`` reads
+VOID at the two points a cycle would otherwise settle on a verdict:
+before a validated proposal registers, and at the end of the proposal
+loop. An attended log with nothing in it is an unmeasured ratio, which
+reads VOID under its own stop reason rather than passing by default.
+
 ``forge_cycle`` writes ``runs/forge/<wall>/<cycle>/cycle_receipt.json``
 on every path that returns a result, naming every block receipt's own
 path and the cycle's verdicts (spec Section 4, live-validation point
@@ -47,6 +74,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 from src.forge import proposal as proposal_mod
 from src.forge import registry as registry_mod
 from src.forge.block import RATIO_FLOOR as _RATIO_FLOOR
+from src.forge.block import positive_control_caught as _positive_control_caught
 from src.forge.block import run_block as _real_run_block
 from src.forge.ledger import render_entry as _real_render_entry
 
@@ -72,6 +100,39 @@ VERDICT_FAIL = "MECHANISM_FAIL"
 CYCLE_VALIDATED = "MECHANISM_VALIDATED"
 CYCLE_ALL_VOID_OR_FAIL = "ALL_VOID_OR_FAIL"
 CYCLE_VOID = "VOID"
+
+#: The tag of the cycle's own positive-control block. Every other block
+#: in a cycle runs under the grant's block count; this one does not (see
+#: ``blocks_under_grant`` in ``write_cycle_receipt`` and the CLAIMS.md
+#: addendum of 2026-09-03 under FORGE-GRANT-cv_hall-2026-09-01). It is
+#: also the one block whose abort is the expected outcome, so the
+#: aborted/watchdog checks that void a cycle deliberately skip it.
+POSITIVE_CONTROL_TAG = "positive_control"
+
+#: The control block's own clock ceiling, in seconds. Spec Section 4 row
+#: (f) states the shape the control takes against a real child:
+#: ``inject_wrongful_reset:true`` on a three-minute block. The control
+#: exists to show the watchdog firing, not to search, so it takes the
+#: smaller of this and whatever the cycle's budget asked for.
+POSITIVE_CONTROL_MAX_SECS = 180.0
+
+#: Stop reasons this module sets on a cycle the positive control voids.
+#: Three separate strings, because the three cases a reader has to tell
+#: apart are "the control block left no positive_control mapping at
+#: all", "it ran and the watchdog did not catch the injection", and "the
+#: receipt's own fields do not re-derive to the verdict it reports".
+STOP_CONTROL_MISSING = "positive_control_receipt_missing"
+STOP_CONTROL_NOT_CAUGHT = "positive_control_not_caught"
+STOP_CONTROL_DISAGREES = "positive_control_receipt_disagrees"
+
+#: Stop reasons for the leverage ratio (spec Section 4 live-validation
+#: point 4, and the dated Clause B addendum of 2026-09-03). Separate
+#: strings for "nobody logged an attended hour" and "the hours were
+#: logged and the ratio is under the floor": one is a missing reading,
+#: the other is a reading that failed, and a cycle receipt that cannot
+#: tell them apart cannot be acted on.
+STOP_RATIO_UNMEASURED = "leverage_ratio_unmeasured"
+STOP_RATIO_BELOW_FLOOR = "leverage_ratio_below_floor"
 
 
 def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
@@ -142,13 +203,21 @@ def _out_dir_for(wall_id: str, cycle_id: str, tag: str, base: Path) -> Path:
 def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
                          arm, prop: dict, budget: Mapping[str, Any],
                          grant_entry: Optional[str], root_state_sha: Optional[str],
-                         out_dir: Path, cmd_prefix: Sequence[str]) -> dict:
+                         out_dir: Path, cmd_prefix: Sequence[str],
+                         inject_wrongful_reset: bool = False) -> dict:
     """The block plan for one pilot/control/null run. ``cmd_prefix`` is
     the caller-supplied solver invocation (script path, ``--config``,
     ``--root-state``, ``--seed``) this function appends the arm's flag
     and the proposal's knob values to -- callers own everything
     game/wall-specific; this function only knows the registry/proposal
     shapes.
+
+    ``inject_wrongful_reset`` was a hardcoded ``False`` here, which is
+    what made ``run_block``'s positive control unreachable from a cycle:
+    the runner reads the flag out of the plan, and this is the only plan
+    builder in the tree. It is a parameter now, and exactly one caller
+    passes True -- ``forge_cycle``'s own control block, which runs
+    before any block whose result the grant reads.
     """
     cmd = list(cmd_prefix) + ["--out", str(out_dir)]
     mode = prop.get("knobs", {}).get(proposal_mod.MODE_KEY)
@@ -165,7 +234,7 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
         "max_steps": budget.get("max_steps", 2_000_000),
         "grant_entry": grant_entry,
         "attended_log": str(DEFAULT_FORGE_RUNS_DIR / "attended.jsonl"),
-        "inject_wrongful_reset": False,
+        "inject_wrongful_reset": bool(inject_wrongful_reset),
     }
 
 
@@ -226,6 +295,12 @@ def _block_row(tag: str, receipt: Mapping[str, Any]) -> dict:
         "cycle_id": receipt.get("cycle_id"),
         "stop": receipt.get("stop"),
         "aborted": receipt.get("aborted"),
+        # Without this the cycle receipt cannot tell a block refused
+        # before launch from one killed on a real wrongful reset, and it
+        # cannot re-derive the positive control's verdict from its own
+        # row: `abort_reason` is the trip reason
+        # `positive_control_caught` needs.
+        "abort_reason": receipt.get("abort_reason"),
         "watchdog_trips": receipt.get("watchdog_trips"),
         "attended_hours": receipt.get("attended_hours"),
         "run_lock_hours": receipt.get("run_lock_hours"),
@@ -241,6 +316,100 @@ def _block_row(tag: str, receipt: Mapping[str, Any]) -> dict:
 
 def _num(value: Any) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def check_positive_control(receipt: Mapping[str, Any]) -> dict:
+    """Re-derive the control block's verdict from the receipt's OWN
+    fields and say whether the cycle may proceed.
+
+    Public and pure so the decision a whole cycle now hangs on can be
+    exercised one input at a time. It reads four values, and the
+    reported ``caught`` is not one of the four: ``injected_done``,
+    ``injected_sha`` and ``root_sha_at_trip`` from the receipt's
+    ``positive_control`` mapping, and ``abort_reason`` from the receipt
+    itself (which ``run_block`` sets to the tripped condition's name on
+    the abort path, and to a refusal reason on every refusal path --
+    neither of which is ``root_state_mismatch`` unless the watchdog
+    really tripped on one). Those four go to
+    ``block.positive_control_caught``, the same function the runner
+    used, and the answer is compared against what the receipt reports.
+
+    Returns ``{"derived_caught": bool, "reported_caught": Any,
+    "trip_reason": str|None, "stop_reason": str|None}``. A
+    ``stop_reason`` that is not None is the cycle's refusal:
+
+      * ``positive_control_receipt_missing`` -- no ``positive_control``
+        mapping at all, so there is nothing to re-derive from.
+      * ``positive_control_receipt_disagrees`` -- the four fields
+        re-derive to one verdict and the receipt reports the other.
+        Refused in BOTH directions: a receipt claiming a catch its own
+        fields do not support is the obvious fabrication, and a receipt
+        whose fields show a catch it reports as a miss is a runner that
+        has stopped agreeing with itself, which is not a receipt a cycle
+        may then read the other fields of.
+      * ``positive_control_not_caught`` -- the fields re-derive to
+        False and the receipt agrees. The watchdog was asked to catch a
+        reset this runner manufactured and did not.
+
+    Trusting the receipt's own ``caught`` instead of re-deriving it
+    would make the whole control a self-report: the one field a broken
+    or edited runner would get wrong is exactly the field the cycle
+    would be reading.
+    """
+    control = receipt.get("positive_control")
+    if not isinstance(control, Mapping):
+        return {"derived_caught": False, "reported_caught": None,
+                "trip_reason": receipt.get("abort_reason"),
+                "stop_reason": STOP_CONTROL_MISSING}
+    trip_reason = receipt.get("abort_reason")
+    derived = _positive_control_caught(
+        injected_done=bool(control.get("injected_done")),
+        trip_reason=trip_reason,
+        injected_sha=control.get("injected_sha"),
+        root_sha_at_trip=control.get("root_sha_at_trip"),
+    )
+    reported = control.get("caught")
+    verdict = {"derived_caught": derived, "reported_caught": reported,
+               "trip_reason": trip_reason, "stop_reason": None}
+    if bool(reported) != derived:
+        verdict["stop_reason"] = STOP_CONTROL_DISAGREES
+    elif not derived:
+        verdict["stop_reason"] = STOP_CONTROL_NOT_CAUGHT
+    return verdict
+
+
+def leverage(blocks: Sequence[tuple]) -> dict:
+    """The cycle's machine-hours-under-lock per attended-hour, from the
+    block receipts run so far.
+
+    Attended hours are the MAXIMUM across blocks and run-lock hours the
+    SUM, for the reason ``write_cycle_receipt`` states: every block in a
+    cycle reads the same attended log, so summing that column would
+    multiply one operator's hours by the block count, while the lock
+    hours really are separate machine time. The control block's own
+    minutes count here: they are machine time under the lock like any
+    other, and hiding them would overstate the leverage.
+
+    Returns ``{"attended_hours", "run_lock_hours", "ratio", "ratio_ok",
+    "stop_reason"}``. ``ratio`` is None when no attended hour was
+    logged, and that case reads ``leverage_ratio_unmeasured``, not
+    "fine": see the Clause B addendum of 2026-09-03 in
+    ``docs/proposals/FORGE_SPEC_2026-09-01.md``.
+    """
+    run_lock_hours = round(
+        sum(_num(r.get("run_lock_hours")) for _tag, r in blocks), 4)
+    attended_hours = max(
+        [_num(r.get("attended_hours")) for _tag, r in blocks] or [0.0])
+    if attended_hours <= 0:
+        return {"attended_hours": attended_hours,
+                "run_lock_hours": run_lock_hours, "ratio": None,
+                "ratio_ok": False, "stop_reason": STOP_RATIO_UNMEASURED}
+    ratio = round(run_lock_hours / attended_hours, 4)
+    ok = ratio >= _RATIO_FLOOR
+    return {"attended_hours": attended_hours,
+            "run_lock_hours": run_lock_hours, "ratio": ratio,
+            "ratio_ok": ok,
+            "stop_reason": None if ok else STOP_RATIO_BELOW_FLOOR}
 
 
 def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
@@ -260,8 +429,23 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     sum: every block in a cycle reads the same ``attended_log``, so
     summing would multiply one operator's hours by the block count. The
     maximum is that log's latest reading.
+
+    Grant accounting (CLAIMS.md addendum of 2026-09-03 under
+    FORGE-GRANT-cv_hall-2026-09-01): the cycle's positive-control block
+    is not one of the grant's blocks. ``blocks_under_grant`` counts the
+    rows that ARE, by excluding the ``positive_control`` tag, and it is
+    the number a reader checks the grant's "at most 5 blocks" against.
+    ``watchdog_trips_sum`` follows the same split for the same reason:
+    the control block trips by construction, so summing it in would make
+    every healthy cycle read as though a wrongful reset had happened
+    under the grant. The control's own trip is reported separately, in
+    ``positive_control_watchdog_trips``, and the unsplit total stays
+    available as ``watchdog_trips_sum_all_blocks`` so nothing is hidden,
+    only labelled.
     """
     rows = [_block_row(tag, receipt) for tag, receipt in blocks]
+    under_grant = [r for r in rows if r["tag"] != POSITIVE_CONTROL_TAG]
+    control_rows = [r for r in rows if r["tag"] == POSITIVE_CONTROL_TAG]
     run_lock_hours = round(sum(_num(r["run_lock_hours"]) for r in rows), 4)
     attended_hours = max([_num(r["attended_hours"]) for r in rows] or [0.0])
     ratio = (round(run_lock_hours / attended_hours, 4)
@@ -281,7 +465,15 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
         "run_lock_hours": run_lock_hours,
         "ratio_machine_per_attended": ratio,
         "ratio_ok": bool(ratio is not None and ratio >= _RATIO_FLOOR),
-        "watchdog_trips_sum": sum(int(_num(r["watchdog_trips"])) for r in rows),
+        "blocks_under_grant": len(under_grant),
+        "blocks_under_grant_tags": [r["tag"] for r in under_grant],
+        "positive_control_block": (control_rows[0] if control_rows else None),
+        "watchdog_trips_sum": sum(
+            int(_num(r["watchdog_trips"])) for r in under_grant),
+        "positive_control_watchdog_trips": sum(
+            int(_num(r["watchdog_trips"])) for r in control_rows),
+        "watchdog_trips_sum_all_blocks": sum(
+            int(_num(r["watchdog_trips"])) for r in rows),
         "fabricated_clears_unretracted": sum(
             int(_num(r["fabricated_clears_unretracted"])) for r in rows),
         "banked": [b for r in rows for b in (r["banked"] or [])],
@@ -357,6 +549,34 @@ def forge_cycle(
     here. The null candidate not reading VOID is a distinct anti-vacuity
     failure of the cycle itself, checked first, before any proposal is
     even designed.
+
+    Three more, added 2026-09-03 and all of them VOID: (6) the
+    positive-control block did not catch this runner's own injection
+    (``positive_control_not_caught``), or left no ``positive_control``
+    mapping (``positive_control_receipt_missing``), or reported a
+    verdict its own four fields do not re-derive to
+    (``positive_control_receipt_disagrees``). Any of the three stops the
+    cycle with NO other block launched -- the control runs first
+    precisely so a dead watchdog costs one block and not a wall's worth
+    of unguarded ones. Condition (3) deliberately does not apply to the
+    control block: its abort is the expected outcome. (7) the leverage
+    ratio is under ``RATIO_FLOOR`` (``leverage_ratio_below_floor``) or
+    was never measured because nothing wrote the attended log
+    (``leverage_ratio_unmeasured``), checked before registration and at
+    the end of the proposal loop.
+
+    Two things a live caller has to supply for (6) to be satisfiable,
+    and both are the caller's, not this function's. ``cmd_prefix`` must
+    name a ``--root-state``: ``run_block`` can only manufacture the
+    root-mismatch condition, so with no root state in the command the
+    injection cannot fire and the control cannot be caught.
+    ``root_state_sha`` must be the grant's recorded value: ``run_block``
+    only injects when the plan carries one, and it is also the value the
+    pre-launch staleness refusal compares against. A cycle invoked
+    without either reads VOID under ``positive_control_not_caught``,
+    which is the safe direction -- it refuses to run rather than running
+    with an unexercised watchdog -- and it is also why the grant's sha
+    is no longer optional in practice.
     """
     block_runner = block_runner or _real_run_block
     reading_fn = reading_fn or _default_reading_fn
@@ -370,8 +590,10 @@ def forge_cycle(
     result: dict = {
         "wall_id": wall_id, "cycle_id": cycle_id, "arm": arm.name,
         "cycle_verdict": None, "stop_reason": None,
+        "positive_control": None,
         "null": None, "control": None, "proposals": [],
         "registration": None, "cycle_receipt_path": None,
+        "leverage": None,
     }
 
     #: (tag, block receipt) for every block this cycle ran, in order.
@@ -380,12 +602,24 @@ def forge_cycle(
     blocks: list = []
 
     def _finish() -> dict:
+        result["leverage"] = leverage(blocks)
         path = write_cycle_receipt(
             result, blocks, cycle_dir, grant_entry=grant_entry,
             root_state_sha=root_state_sha, commit=commit,
             date=date or time.strftime("%Y-%m-%d"))
         result["cycle_receipt_path"] = str(path)
         return result
+
+    def _leverage_stop() -> Optional[str]:
+        """The Clause B check, applied at the two points a cycle is
+        about to settle on a verdict that is not already VOID: just
+        before a validated proposal registers, and at the end of the
+        proposal loop. It is deliberately not a pre-launch refusal --
+        the ratio cannot be known until the blocks have run, and the
+        ruling judges a cycle on its receipt, not on a block. A cycle
+        whose leverage is unmeasured or under the floor reads VOID and
+        registers nothing."""
+        return leverage(blocks)["stop_reason"]
 
     # --- arm auditability: refused before any block launches -----------
     # ``forge_gate(auditable=False)`` returns VOID before ``n_obs`` is
@@ -399,6 +633,49 @@ def forge_cycle(
     if not auditable:
         result["cycle_verdict"] = CYCLE_VOID
         result["stop_reason"] = "arm_unauditable"
+        return _finish()
+
+    # --- positive control: the watchdog, shown working, in THIS cycle --
+    # A dedicated block with its own tag, its own --out directory (so
+    # its own sandboxed root-state copy and its own quarantined
+    # solutions dir), and `inject_wrongful_reset: True`. The runner
+    # corrupts that copy under a live child and the watchdog is meant to
+    # trip on it; the abort IS the expected outcome here, so this block
+    # deliberately skips the aborted/watchdog_trips checks that void the
+    # cycle for every other block, and it does not count against the
+    # grant's block allowance (see `write_cycle_receipt`'s
+    # `blocks_under_grant` and the CLAIMS.md addendum of 2026-09-03).
+    #
+    # It runs FIRST, before the null block, because its whole purpose is
+    # to refuse the cycle when the watchdog is not working: a null block
+    # launched after a dead watchdog is a block running unguarded, and
+    # the point of the control is that no such block starts.
+    #
+    # `prop={"knobs": {}}` is the arm at its off value with no knob
+    # overrides, so the control's command is the caller's own solver
+    # invocation plus `--out`. The control measures the runner, not the
+    # arm, and giving it the arm's knobs would only make it a different
+    # child for no gain.
+    pc_out = _out_dir_for(wall_id, cycle_id, POSITIVE_CONTROL_TAG, out_base)
+    pc_budget = dict(budget)
+    pc_budget["max_secs"] = min(
+        _num(budget.get("max_secs", POSITIVE_CONTROL_MAX_SECS))
+        or POSITIVE_CONTROL_MAX_SECS,
+        POSITIVE_CONTROL_MAX_SECS)
+    pc_plan = _default_block_plan(
+        wall_id=wall_id, cycle_id=cycle_id, tag=POSITIVE_CONTROL_TAG,
+        arm=arm, prop={"knobs": {}}, budget=pc_budget,
+        grant_entry=grant_entry, root_state_sha=root_state_sha,
+        out_dir=pc_out, cmd_prefix=cmd_prefix,
+        inject_wrongful_reset=True)
+    pc_receipt = block_runner(pc_plan)
+    blocks.append((POSITIVE_CONTROL_TAG, pc_receipt))
+    pc_check = check_positive_control(pc_receipt)
+    result["positive_control"] = dict(pc_receipt)
+    result["positive_control"]["check"] = pc_check
+    if pc_check["stop_reason"] is not None:
+        result["cycle_verdict"] = CYCLE_VOID
+        result["stop_reason"] = pc_check["stop_reason"]
         return _finish()
 
     # --- null candidate: in-situ negative control ----------------------
@@ -604,6 +881,17 @@ def forge_cycle(
         result["proposals"].append(entry_row)
 
         if gate["verdict"] == VERDICT_VALIDATED:
+            # Clause B: a validated proposal in a cycle whose leverage
+            # ratio is unmeasured or under the floor registers nothing.
+            # Checked HERE, before `_register` writes CLAIMS_ENTRY.md and
+            # queues a proposed-claims row, because a VOID cycle that has
+            # already queued a registration has done the thing the
+            # verdict says it may not do.
+            ratio_stop = _leverage_stop()
+            if ratio_stop is not None:
+                result["cycle_verdict"] = CYCLE_VOID
+                result["stop_reason"] = ratio_stop
+                return _finish()
             registration = _register(
                 prop, arm, arm_index, gate, wall_id=wall_id,
                 cycle_id=cycle_id, cycle_dir=cycle_dir, commit=commit,
@@ -623,6 +911,12 @@ def forge_cycle(
             "reason": entry_row["discard_reason"],
             "frozen_sha256": frozen_sha256, "t": _now_iso(),
         })
+
+    ratio_stop = _leverage_stop()
+    if ratio_stop is not None:
+        result["cycle_verdict"] = CYCLE_VOID
+        result["stop_reason"] = ratio_stop
+        return _finish()
 
     result["cycle_verdict"] = CYCLE_ALL_VOID_OR_FAIL
     result["stop_reason"] = "all_proposals_void_or_fail"

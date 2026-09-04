@@ -55,6 +55,22 @@ EFFORT_MIN_STEPS = 250_000  # CALIBRATED-OFFLINE-2026-08-10
 #: at 3, not at contra's higher count.
 MIN_TERMINAL = 3
 
+#: Seconds a ``shape:"progress"`` member must have run before its
+#: no-advance reading may count toward a STALLED campaign verdict
+#: (FORGE_SPEC_2026-09-01.md, addendum of 2026-09-03, Clause A).
+#: MIN_TERMINAL above counts members and has no clock in it, so three
+#: runs that each ran out of budget read exactly like three runs that
+#: hit a wall -- the spec's own Section 7 names that as the first
+#: sentence most likely wrong, because all three cv_hall members ended
+#: still finding cells. Re-derived from disk the way MIN_TERMINAL was:
+#: those members' last progress rows read elapsed_s 5401, 5401 and
+#: 3601, so one hour is the largest round value none of the three falls
+#: below, and it is also three times the 1200-second block bound both
+#: FORGE-GRANT entries fix. Applies to progress-shaped members only: a
+#: receipt-shaped member records no elapsed field, so there is nothing
+#: to compare and nothing is compared.
+MIN_MEMBER_ELAPSED_S = 3600
+
 
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -124,11 +140,21 @@ def archive_verdict(tail: list[dict], *, wall_id: Optional[str] = None,
 
 # -------------------------------------------------------------- campaign
 
-def _member_progress(dir_path: Path, prior_best) -> dict:
+def _member_progress(dir_path: Path, prior_best, member_name: str = "",
+                      min_elapsed_s: int = MIN_MEMBER_ELAPSED_S) -> dict:
     """``shape:"progress"`` member: the last line of ``progress.jsonl``,
     ``best_seen`` from ``archive.stats.json["best_score"]`` (falling back
     to the tail's ``max_gx_in_max_area``), root id = sha256 of the raw
-    ``roots.json`` bytes (root STATES, not directories)."""
+    ``roots.json`` bytes (root STATES, not directories).
+
+    Clause A (spec addendum 2026-09-03): the member's own clock gates
+    its NO-ADVANCE reading. A tail whose ``elapsed_s`` is under
+    ``min_elapsed_s``, or which carries no numeric ``elapsed_s`` at all,
+    is UNMEASURED rather than terminal, with the reason in ``gap`` and
+    ``below_elapsed_floor`` set for the caller to list. ``advance`` is
+    deliberately NOT gated: a short run that found a solution or beat
+    ``prior_best`` still disproves a wall, and only the no-advance
+    reading needs a clock behind it."""
     progress_path = dir_path / "progress.jsonl"
     if not progress_path.exists():
         return {"parsed": False}
@@ -160,14 +186,33 @@ def _member_progress(dir_path: Path, prior_best) -> dict:
         root_id = hashlib.sha256(roots_path.read_bytes()).hexdigest()
 
     solutions = int(last.get("solutions", 0))
-    terminal_no_advance = solutions == 0 and best_seen <= prior_best
     advance = solutions > 0 or best_seen > prior_best
-    return {
-        "parsed": True, "unmeasured": False,
+    raw_elapsed = last.get("elapsed_s")
+    # bool is an int subclass, and `"elapsed_s": true` is not a clock.
+    elapsed_s = (raw_elapsed
+                 if isinstance(raw_elapsed, (int, float))
+                 and not isinstance(raw_elapsed, bool) else None)
+    row = {
+        "parsed": True,
         "best_seen": best_seen, "solutions": solutions,
         "steps": last.get("steps"), "root_id": root_id,
-        "terminal_no_advance": terminal_no_advance, "advance": advance,
+        "elapsed_s": elapsed_s, "advance": advance,
     }
+    if elapsed_s is None or elapsed_s < min_elapsed_s:
+        row.update({
+            "unmeasured": True, "below_elapsed_floor": True,
+            "gap": (f"{member_name or dir_path.name}: elapsed_s "
+                    f"{elapsed_s!r} under the {min_elapsed_s}s floor, so "
+                    f"its no-advance reading cannot separate a wall from "
+                    f"an exhausted clock (FORGE_SPEC addendum 2026-09-03, "
+                    f"Clause A)"),
+        })
+        return row
+    row.update({
+        "unmeasured": False, "below_elapsed_floor": False,
+        "terminal_no_advance": solutions == 0 and best_seen <= prior_best,
+    })
+    return row
 
 
 def _member_receipt(dir_path: Path, receipt_name: str,
@@ -231,12 +276,23 @@ def campaign_verdict(manifest: dict, repo: Path = REPO) -> dict:
     ``prior_best_replay_verified`` is false or any member is UNMEASURED.
     An unreadable member's file is recorded in ``missing`` and the member
     is otherwise dropped (never counted as terminal or advancing).
+
+    Clause A (spec addendum 2026-09-03): a progress-shaped member whose
+    tail reads ``elapsed_s`` under ``MIN_MEMBER_ELAPSED_S``, or carries
+    no numeric ``elapsed_s``, contributes no terminal reading. It lands
+    in ``evidence.members_below_elapsed_floor`` and in
+    ``members_unmeasured``, its reason lands in ``missing``, and the
+    verdict is ``degraded``. Every member's own reading is carried in
+    ``evidence.elapsed_s`` so the floor can be re-checked from the
+    verdict alone.
     """
     wall_id = manifest["wall_id"]
     prior_best = manifest["prior_best"]
     prior_best_replay_verified = bool(manifest.get("prior_best_replay_verified", False))
     missing: list[str] = list(manifest.get("missing", []))
     members_unmeasured: list[str] = []
+    members_below_elapsed_floor: list[str] = []
+    elapsed_list: list = []
     terminal_runs = 0
     advances = 0
     root_ids: set[str] = set()
@@ -250,7 +306,7 @@ def campaign_verdict(manifest: dict, repo: Path = REPO) -> dict:
         name = Path(m["dir"]).name
         shape = m["shape"]
         if shape == "progress":
-            r = _member_progress(d, prior_best)
+            r = _member_progress(d, prior_best, name)
         elif shape == "receipt":
             r = _member_receipt(d, m["receipt"], m.get("terminal_field"),
                                  m.get("best_field"), m.get("root_family"),
@@ -262,6 +318,11 @@ def campaign_verdict(manifest: dict, repo: Path = REPO) -> dict:
             missing.append(f"{m['dir']}: unreadable ({shape})")
             continue
         any_parsed = True
+
+        if r.get("below_elapsed_floor"):
+            members_below_elapsed_floor.append(name)
+        if r.get("elapsed_s") is not None:
+            elapsed_list.append(r["elapsed_s"])
 
         if r.get("unmeasured"):
             members_unmeasured.append(name)
@@ -306,8 +367,11 @@ def campaign_verdict(manifest: dict, repo: Path = REPO) -> dict:
             "distinct_roots": len(root_ids), "prior_best": prior_best,
             "best_seen": best_seen_list, "solutions": solutions_list,
             "steps": steps_list, "members_unmeasured": members_unmeasured,
+            "elapsed_s": elapsed_list,
+            "members_below_elapsed_floor": members_below_elapsed_floor,
         },
-        "threshold": {"MIN_TERMINAL": MIN_TERMINAL},
+        "threshold": {"MIN_TERMINAL": MIN_TERMINAL,
+                      "MIN_MEMBER_ELAPSED_S": MIN_MEMBER_ELAPSED_S},
         "degraded": degraded,
         "missing": missing,
         "t": _now_iso(),

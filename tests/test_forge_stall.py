@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.forge.stall import (  # noqa: E402
-    EFFORT_MIN_STEPS, FROZEN_WINDOWS_MAX, archive_verdict, campaign_verdict,
+    EFFORT_MIN_STEPS, FROZEN_WINDOWS_MAX, MIN_MEMBER_ELAPSED_S,
+    archive_verdict, campaign_verdict,
 )
 from tests.skip_gates import requires  # noqa: E402
 
@@ -146,9 +147,15 @@ def test_archive_verdict_unmeasured_on_empty_tail():
 
 def _write_progress_member(d: Path, *, cells: int, solutions: int,
                             steps: int, best_score: int,
-                            roots_bytes: bytes) -> None:
+                            roots_bytes: bytes,
+                            elapsed_s=5401) -> None:
+    # elapsed_s defaults to the real cv_hall members' own reading (5401),
+    # not the 100 it used to hardcode: Clause A (spec addendum
+    # 2026-09-03) gates a member's NO-ADVANCE reading on its clock, and
+    # a fixture family standing in for a stalled wall has to have run
+    # long enough for "stalled" to mean anything.
     d.mkdir(parents=True, exist_ok=True)
-    row = {"t": "2026-01-01T00:00:00", "elapsed_s": 100, "cells": cells,
+    row = {"t": "2026-01-01T00:00:00", "elapsed_s": elapsed_s, "cells": cells,
            "max_area": 0, "max_gx_in_max_area": best_score, "max_sect": 0,
            "solutions": solutions, "best_sol_actions": None,
            "steps": steps, "sps": 1000, "stall_flat_windows": 0}
@@ -366,12 +373,106 @@ def test_campaign_verdict_matches_real_cv_hall_and_contra_wall_manifests():
     assert cv["evidence"]["distinct_roots"] == 1
     assert cv["degraded"] is True
 
+    # Clause A: the floor was re-derived from these three readings, and
+    # the shortest of them sits one second above it. If a future member
+    # lands under the floor the wall stops reading STALLED, which is the
+    # point, and this assertion says so before the verdict does.
+    assert min(cv["evidence"]["elapsed_s"]) >= MIN_MEMBER_ELAPSED_S
+    assert cv["evidence"]["members_below_elapsed_floor"] == []
+    assert cv["threshold"]["MIN_MEMBER_ELAPSED_S"] == MIN_MEMBER_ELAPSED_S
+
     contra = campaign_verdict(load_wall_manifest("contra_wall"), repo=ROOT)
     assert contra["verdict"] == "STALLED"
     assert contra["evidence"]["terminal_runs"] == 7
     assert contra["evidence"]["distinct_roots"] == 2
     assert contra["evidence"]["members_unmeasured"] == ["A4"]
 
+
+def test_campaign_member_below_the_elapsed_floor_is_not_terminal(tmp_path):
+    """Clause A (FORGE_SPEC addendum, 2026-09-03). Three
+    progress-shaped members with no advance between them, but each
+    stopped after 600 seconds: MIN_TERMINAL counts three and would have
+    read STALLED, which cannot tell three runs that hit a wall from
+    three runs that ran out of clock. Under the floor each member is
+    UNMEASURED instead, `terminal_runs` is 0, the wall reads UNMEASURED
+    rather than STALLED, every member is named in
+    `members_below_elapsed_floor`, and the verdict is `degraded`.
+
+    Revert-verify: remove the `elapsed_s is None or elapsed_s <
+    min_elapsed_s` branch from `_member_progress` (restore the
+    unconditional `terminal_no_advance`) and this fails by name at
+    `verdict == "UNMEASURED"`, reading STALLED with `terminal_runs` 3.
+    """
+    roots = b'{"root": "entrance_after_2.state"}'
+    for name in ("m1", "m2", "m3"):
+        _write_progress_member(tmp_path / name, cells=131561, solutions=0,
+                                steps=8_000_000, best_score=767,
+                                roots_bytes=roots, elapsed_s=600)
+    manifest = {
+        "wall_id": "fixture_short", "prior_best": 767,
+        "prior_best_replay_verified": True,
+        "members": [{"dir": n, "shape": "progress"} for n in ("m1", "m2", "m3")],
+    }
+    v = campaign_verdict(manifest, repo=tmp_path)
+
+    assert v["verdict"] == "UNMEASURED"
+    assert v["evidence"]["terminal_runs"] == 0
+    assert v["evidence"]["advances"] == 0
+    assert v["evidence"]["members_below_elapsed_floor"] == ["m1", "m2", "m3"]
+    assert v["evidence"]["members_unmeasured"] == ["m1", "m2", "m3"]
+    assert v["evidence"]["elapsed_s"] == [600, 600, 600]
+    assert v["threshold"]["MIN_MEMBER_ELAPSED_S"] == MIN_MEMBER_ELAPSED_S
+    assert v["degraded"] is True
+    assert any("elapsed_s" in m and "floor" in m for m in v["missing"])
+
+    # One second over the floor is over the floor: the same family, with
+    # the clock the real cv_hall members recorded, still reads STALLED.
+    for name in ("m1", "m2", "m3"):
+        _write_progress_member(tmp_path / name, cells=131561, solutions=0,
+                                steps=8_000_000, best_score=767,
+                                roots_bytes=roots,
+                                elapsed_s=MIN_MEMBER_ELAPSED_S + 1)
+    over = campaign_verdict(manifest, repo=tmp_path)
+    assert over["verdict"] == "STALLED"
+    assert over["evidence"]["terminal_runs"] == 3
+    assert over["evidence"]["members_below_elapsed_floor"] == []
+
+
+def test_campaign_member_with_no_elapsed_reading_is_not_terminal(tmp_path):
+    """A progress tail that carries no numeric `elapsed_s` at all
+    supplies no clock, and an absent reading is not a reading that
+    passed. The member is UNMEASURED rather than terminal, exactly like
+    one under the floor, and `advance` is still read from it: a short or
+    unclocked run that beat `prior_best` still disproves a wall, and
+    only the no-advance reading needs the clock behind it.
+
+    Revert-verify: default the missing value to the floor
+    (`elapsed_s = raw_elapsed if isinstance(...) else min_elapsed_s`)
+    and this fails by name at `terminal_runs == 0`, reading 2.
+    """
+    roots = b'{"root": "entrance_after_2.state"}'
+    for name in ("m1", "m2"):
+        _write_progress_member(tmp_path / name, cells=1000, solutions=0,
+                                steps=8_000_000, best_score=767,
+                                roots_bytes=roots, elapsed_s=None)
+    # A third member with no clock that DID beat prior_best: advance is
+    # a blanket rule and is not gated on the floor.
+    _write_progress_member(tmp_path / "m3", cells=1000, solutions=0,
+                            steps=8_000_000, best_score=800,
+                            roots_bytes=roots, elapsed_s=None)
+    manifest = {
+        "wall_id": "fixture_noclock", "prior_best": 767,
+        "prior_best_replay_verified": True,
+        "members": [{"dir": n, "shape": "progress"} for n in ("m1", "m2", "m3")],
+    }
+    v = campaign_verdict(manifest, repo=tmp_path)
+
+    assert v["evidence"]["terminal_runs"] == 0
+    assert v["evidence"]["advances"] == 1
+    assert v["verdict"] == "ADVANCING"
+    assert v["evidence"]["members_below_elapsed_floor"] == ["m1", "m2", "m3"]
+    assert v["evidence"]["elapsed_s"] == []
+    assert v["degraded"] is True
 
 # ------------------------------------------------------------------ wiring
 

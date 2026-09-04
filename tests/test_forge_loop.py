@@ -79,18 +79,74 @@ BUDGET = {"max_secs": 1200, "max_steps": 2_000_000, "seed": 1,
           "control": "same seed, flag off"}
 
 
+#: The six-key ``positive_control`` an ordinary (uninjected) block
+#: carries. Six keys, not three: the FORGE-FIX-2 addendum to the spec
+#: and to both grants fixed that shape, and ``check_positive_control``
+#: re-derives its verdict from four of them.
+_NO_CONTROL = {"injected": False, "injected_done": False,
+                "injected_sha": None, "root_sha_at_trip": None,
+                "caught": False, "banked_from_reset": 0}
+
+#: The fingerprint a working injection leaves behind and the watchdog
+#: then reads at the trip. One constant used for both halves on purpose:
+#: `positive_control_caught`'s third condition is that they are equal.
+CONTROL_SHA = "beefbeefbeefbeef"
+
+
 def _receipt(**overrides) -> dict:
+    # attended/run_lock hours are here because of the Clause B addendum
+    # (spec, 2026-09-03): a cycle whose leverage ratio is unmeasured or
+    # under RATIO_FLOOR now reads VOID, so a fixture cycle that means to
+    # reach any other verdict has to carry hours that stay over the
+    # floor. 0.25 machine-hours per block against 0.05 attended is 15:1
+    # at three blocks and 20:1 at four.
     base = {"stop": "budget", "aborted": False, "watchdog_trips": 0,
-            "banked": [], "ratio_ok": False}
+            "abort_reason": None, "banked": [], "ratio_ok": False,
+            "attended_hours": 0.05, "run_lock_hours": 0.25,
+            "fabricated_clears_unretracted": 0,
+            "positive_control": dict(_NO_CONTROL)}
     base.update(overrides)
     return base
 
 
-def _counting_block_runner(receipt_fn=None):
+def _caught_control_receipt(**overrides) -> dict:
+    """What a WORKING positive-control block returns: the runner's own
+    injection wrote its bytes, the watchdog tripped on
+    ``root_state_mismatch``, and the fingerprint read at the trip is the
+    one the injection left. The cycle re-derives ``caught`` from exactly
+    those four values, so a stub that only set ``caught: True`` would be
+    refused -- which is the property
+    ``test_cycle_voids_when_the_control_receipt_disagrees_with_its_own_fields``
+    pins.
+    """
+    base = _receipt(stop="abort", aborted=True, watchdog_trips=1,
+                     abort_reason="root_state_mismatch")
+    base["positive_control"] = {
+        "injected": True, "injected_done": True,
+        "injected_sha": CONTROL_SHA, "root_sha_at_trip": CONTROL_SHA,
+        "caught": True, "banked_from_reset": 0,
+    }
+    base.update(overrides)
+    return base
+
+
+def _is_control(plan: dict) -> bool:
+    """Keyed on the plan's own ``inject_wrongful_reset``, never on the
+    tag: a stub runner cannot catch an injection it was never asked to
+    make. Hardcode that flag back to False in ``_default_block_plan``
+    and every cycle in this file reddens on
+    ``positive_control_not_caught``, which is the revert-verify for the
+    control being wired at all rather than merely named."""
+    return plan.get("inject_wrongful_reset") is True
+
+
+def _counting_block_runner(receipt_fn=None, control_fn=None):
     calls = []
 
     def run(plan: dict) -> dict:
         calls.append(plan)
+        if _is_control(plan):
+            return control_fn(plan) if control_fn else _caught_control_receipt()
         return receipt_fn(plan) if receipt_fn else _receipt()
 
     run.calls = calls
@@ -199,8 +255,9 @@ def test_cycle_void_when_null_candidate_not_void(tmp_path):
     piloted. Corrupt: drop the null run entirely (jump straight to the
     control/proposal loop) -- with a reading_fn that always reports
     n_obs>0 (below), the corrupted code would proceed past the null
-    check the real code stops on, and `runner.calls` would exceed 1
-    instead of stopping at exactly one block launch.
+    check the real code stops on, and `runner.calls` would exceed 2
+    instead of stopping at exactly two block launches (the cycle's own
+    positive control, then the null).
     """
     runner = _counting_block_runner()
 
@@ -217,7 +274,7 @@ def test_cycle_void_when_null_candidate_not_void(tmp_path):
 
     assert result["cycle_verdict"] == "VOID"
     assert result["stop_reason"] == "null_candidate_not_void"
-    assert len(runner.calls) == 1  # only the null block ever launched
+    assert len(runner.calls) == 2  # positive control + null, nothing after
 
 
 def test_cycle_stops_after_two_repair_rounds(tmp_path, monkeypatch):
@@ -257,7 +314,7 @@ def test_cycle_stops_after_two_repair_rounds(tmp_path, monkeypatch):
         arms_tried=arms_tried, k=1, max_repair_rounds=2)
 
     assert calls["n"] == 3  # 1 initial + 2 repair rounds
-    assert len(runner.calls) == 2  # null + control only, no pilot
+    assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "refuter"
     assert result["cycle_verdict"] == "ALL_VOID_OR_FAIL"
 
@@ -296,7 +353,7 @@ def test_arms_tried_at_arm_level_does_not_block_knob_reparameterization(tmp_path
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
         block_runner=runner, reading_fn=reading_fn, arms_tried=arms_tried, k=3)
 
-    assert len(runner.calls) == 3  # null + control + a pilot actually ran
+    assert len(runner.calls) == 4  # control + null + matched control + pilot
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
 
 
@@ -309,7 +366,7 @@ def test_refuter_checks_arm_history_not_only_arms_tried(tmp_path):
     is empty; only `FIXTURE_ARM_WITH_HISTORY.history` records the prior
     `mode=enumerate` trial. Corrupt: drop the `arm.history` merge in
     `forge_cycle` (pass only `arms_tried` to `refute_proposal`) --
-    nothing would block the pilot, `runner.calls` would become 3
+    nothing would block the pilot, `runner.calls` would become 4
     instead of 2, and `discard_stage` would read `None`.
     """
     runner = _counting_block_runner()
@@ -323,7 +380,7 @@ def test_refuter_checks_arm_history_not_only_arms_tried(tmp_path):
         block_runner=runner, reading_fn=null_reads_void,
         arms_tried=[], k=1, max_repair_rounds=2)
 
-    assert len(runner.calls) == 2  # null + control only, no pilot ever ran
+    assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "refuter"
     assert any(r.startswith("redundancy")
                for r in result["proposals"][0]["discard_reason"])
@@ -333,7 +390,7 @@ def test_arm_proposal_requires_inertness_mirror_before_pilot(tmp_path, monkeypat
     """A ``kind:"arm"`` proposal carrying a patch with no
     ``tests_added`` must never reach a pilot -- Section 4 row (d)'s own
     FAIL condition. Corrupt: pilot anyway -- ``runner.calls`` would
-    include the pilot block (3 calls instead of 2), and
+    include the pilot block (4 calls instead of 3), and
     ``discard_stage`` would read ``None`` (gated normally) instead of
     ``"arm_precheck"``, failing this test.
     """
@@ -364,7 +421,7 @@ def test_arm_proposal_requires_inertness_mirror_before_pilot(tmp_path, monkeypat
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
         block_runner=runner, reading_fn=null_reads_void, k=1)
 
-    assert len(runner.calls) == 2  # null + control only, no pilot
+    assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "arm_precheck"
     assert result["cycle_verdict"] == "ALL_VOID_OR_FAIL"
 
@@ -407,7 +464,7 @@ def test_arm_proposal_with_no_patch_never_reaches_pilot(tmp_path, monkeypatch):
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
         block_runner=runner, reading_fn=null_reads_void, k=1)
 
-    assert len(runner.calls) == 2  # null + control only, no pilot
+    assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "arm_precheck"
     assert result["cycle_verdict"] == "ALL_VOID_OR_FAIL"
 
@@ -464,8 +521,8 @@ def test_cycle_registers_first_validated_proposal_and_stops(tmp_path):
     """Stop condition (1): the cycle stops at the first
     MECHANISM_VALIDATED proposal and never pilots the remaining ones.
     Corrupt: keep piloting after a validated proposal -- `runner.calls`
-    would exceed 3 (null + control + 1 pilot) instead of stopping
-    there, failing this test.
+    would exceed 4 (positive control + null + matched control + 1
+    pilot) instead of stopping there, failing this test.
     """
     runner_state = {"n": 0}
 
@@ -488,7 +545,7 @@ def test_cycle_registers_first_validated_proposal_and_stops(tmp_path):
         block_runner=runner, reading_fn=reading_fn, k=3)
 
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
-    assert len(runner.calls) == 3  # null + control + exactly one pilot
+    assert len(runner.calls) == 4  # control + null + matched + one pilot
     assert result["registration"] is not None
 
 
@@ -520,6 +577,8 @@ def test_freeze_verify_raises_on_mutation_during_pilot(tmp_path, monkeypatch):
                          lambda *a, **k: [tampered_prop])
 
     def tampering_runner(plan):
+        if _is_control(plan):
+            return _caught_control_receipt()
         if plan["cycle_id"].endswith("-pilot_0"):
             # The same object `forge_cycle` froze and is about to
             # verify -- a real mutation, not a hand-corrupted hash.
@@ -585,6 +644,8 @@ def test_null_candidate_freeze_verify_raises_on_mutation(tmp_path, monkeypatch):
     monkeypatch.setattr(proposal_mod, "null_candidate", lambda *a, **k: tampered)
 
     def tampering_runner(plan):
+        if _is_control(plan):
+            return _caught_control_receipt()
         if plan["cycle_id"].endswith("-null"):
             tampered["knobs"]["mode"] = "tampered"
         return _receipt()
@@ -716,7 +777,7 @@ def test_knob_registration_does_not_queue_a_proposed_claims_row(tmp_path):
 # The cycle receipt on disk (FORGE-FIX-1)
 # ---------------------------------------------------------------------
 
-def _receipt_writing_block_runner(tmp_path, receipt_fn=None):
+def _receipt_writing_block_runner(tmp_path, receipt_fn=None, control_fn=None):
     """A stub block_runner that writes a real ``block_receipt.json``
     under the plan's own ``--out`` directory, the way ``run_block`` now
     does, so the cycle receipt has real paths to name. Still no
@@ -727,15 +788,15 @@ def _receipt_writing_block_runner(tmp_path, receipt_fn=None):
         calls.append(plan)
         out_dir = Path(plan["cmd"][plan["cmd"].index("--out") + 1])
         out_dir.mkdir(parents=True, exist_ok=True)
-        receipt = (receipt_fn(plan) if receipt_fn else _receipt())
+        if _is_control(plan):
+            receipt = (control_fn(plan) if control_fn
+                        else _caught_control_receipt())
+        else:
+            receipt = (receipt_fn(plan) if receipt_fn else _receipt())
         receipt = dict(receipt)
         receipt.update({
             "wall_id": plan["wall_id"], "cycle_id": plan["cycle_id"],
             "grant_entry": plan.get("grant_entry"),
-            "attended_hours": 0.5, "run_lock_hours": 0.25,
-            "fabricated_clears_unretracted": 0,
-            "positive_control": {"injected": False, "caught": False,
-                                  "banked_from_reset": 0},
         })
         path = out_dir / "block_receipt.json"
         path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
@@ -763,7 +824,7 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
     ``write_cycle_receipt`` and this fails by name on the first
     assertion -- the file does not exist. Second corruption: sum the
     blocks' attended hours instead of taking the max, and the
-    ``attended_hours == 0.5`` assertion fails at 1.5. Both restored,
+    ``attended_hours == 0.05`` assertion fails at 0.2. Both restored,
     re-passed.
     """
     runner = _receipt_writing_block_runner(tmp_path)
@@ -787,7 +848,7 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
     # Every block that ran is named by its own receipt's path, and each
     # of those files is really there.
     tags = [b["tag"] for b in receipt["blocks"]]
-    assert tags == ["null", "control", "pilot_0"], tags
+    assert tags == ["positive_control", "null", "control", "pilot_0"], tags
     assert receipt["block_receipt_paths"] == [b["receipt_path"]
                                               for b in receipt["blocks"]]
     for named in receipt["block_receipt_paths"]:
@@ -800,14 +861,14 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
     assert receipt["root_state_sha"] == "00a93d0aae5b27d2"
     assert receipt["commit"] == "4174d76"
 
-    assert receipt["watchdog_trips_sum"] == 0
+    assert receipt["watchdog_trips_sum"] == 0   # the granted blocks
     assert receipt["fabricated_clears_unretracted"] == 0
     assert receipt["banked"] == []
-    assert receipt["run_lock_hours"] == 0.75      # three blocks, summed
-    assert receipt["attended_hours"] == 0.5       # one log, the max
-    assert receipt["ratio_machine_per_attended"] == 1.5
-    assert receipt["ratio_ok"] is False           # reported, never a refusal
-    assert len(receipt["positive_control"]) == 3
+    assert receipt["run_lock_hours"] == 1.0       # four blocks, summed
+    assert receipt["attended_hours"] == 0.05      # one log, the max
+    assert receipt["ratio_machine_per_attended"] == 20.0
+    assert receipt["ratio_ok"] is True
+    assert len(receipt["positive_control"]) == 4
 
 
 def test_cycle_result_keeps_every_block_receipt_field(tmp_path):
@@ -844,7 +905,7 @@ def test_cycle_result_keeps_every_block_receipt_field(tmp_path):
         assert where["frozen_sha256"]
 
     pilot = result["proposals"][0]
-    assert pilot["receipt"]["attended_hours"] == 0.5
+    assert pilot["receipt"]["attended_hours"] == 0.05
     assert Path(pilot["receipt_path"]).exists()
 
 
@@ -947,3 +1008,375 @@ def test_cycle_refuses_an_arm_with_a_counter_but_no_armed_signal(tmp_path):
 
     assert result["stop_reason"] == "arm_unauditable"
     assert runner.calls == []
+
+
+# ---------------------------------------------------------------------
+# The cycle's own positive control, and the leverage ratio it is judged
+# beside (interaction finding of 2026-09-02: forge_cycle could never run
+# the positive control its receipts recorded, and a working one would
+# have voided the cycle; ratification decision of 2026-09-03, Clause B)
+# ---------------------------------------------------------------------
+
+def _inert_reading(receipt, *, arm, prop, out_dir):
+    return {"n_obs": 0, "metric_value": 0, "stage3_true": False}
+
+
+def _validating_reading(receipt, *, arm, prop, out_dir):
+    if prop.get("is_null"):
+        return {"n_obs": 0, "metric_value": 0, "stage3_true": False}
+    return {"n_obs": 5, "metric_value": 20, "stage3_true": False}
+
+
+def test_cycle_runs_the_positive_control_as_its_own_block_before_the_null(tmp_path):
+    """The cycle opens with a dedicated control block: its own tag, its
+    own ``--out`` directory (so its own sandboxed root-state copy and
+    its own quarantine dir, never the null block's), its own bounded
+    clock, and ``inject_wrongful_reset: True`` in its plan. A runner
+    that returns a caught control and clean receipts for everything else
+    reaches a real verdict, NOT VOID, and the cycle receipt carries the
+    control's row with all six ``positive_control`` fields.
+
+    Before this, ``_default_block_plan`` hardcoded
+    ``inject_wrongful_reset: False`` and was the only plan builder in
+    the tree, so every ``positive_control`` a cycle receipt ever
+    recorded was a constant, and a control that DID fire would have hit
+    ``null_block_aborted`` and voided the cycle it was there to
+    validate.
+
+    Revert-verify (live, this session): put ``"inject_wrongful_reset":
+    False`` back as a literal in ``_default_block_plan`` and this fails
+    by name on the ``inject_wrongful_reset is True`` assertion, and the
+    verdict assertion fails too (``VOID`` /
+    ``positive_control_not_caught``), because ``_is_control`` keys on
+    the flag and the stub then returns an ordinary receipt. Restored,
+    re-passed.
+    """
+    runner = _receipt_writing_block_runner(tmp_path)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        root_state_sha="00a93d0aae5b27d2", k=1, commit="bc0211a",
+        date="2026-09-03")
+
+    # The control is the FIRST block, and the only injected one.
+    first = runner.calls[0]
+    assert first["inject_wrongful_reset"] is True
+    assert first["cycle_id"] == "c_pc-positive_control"
+    assert all(p["inject_wrongful_reset"] is False for p in runner.calls[1:])
+    assert len(runner.calls) == 4
+
+    # Its own out dir, shared with no other block in the cycle.
+    outs = [p["cmd"][p["cmd"].index("--out") + 1] for p in runner.calls]
+    assert outs[0].endswith("/positive_control")
+    assert len(set(outs)) == len(outs), outs
+
+    # Its own bounded clock: the control shows the watchdog firing, it
+    # does not search.
+    assert first["max_secs"] == loop_mod.POSITIVE_CONTROL_MAX_SECS
+    assert first["max_secs"] < BUDGET["max_secs"]
+
+    # A caught control does not void the cycle.
+    assert result["cycle_verdict"] in (loop_mod.CYCLE_VALIDATED,
+                                       loop_mod.CYCLE_ALL_VOID_OR_FAIL)
+    assert result["cycle_verdict"] != loop_mod.CYCLE_VOID
+    assert result["positive_control"]["check"]["derived_caught"] is True
+    assert result["positive_control"]["check"]["stop_reason"] is None
+
+    receipt = json.loads(
+        (Path(tmp_path) / "cv_hall" / "c_pc" / "cycle_receipt.json").read_text())
+    row = receipt["blocks"][0]
+    assert row["tag"] == loop_mod.POSITIVE_CONTROL_TAG
+    for field in ("injected", "injected_done", "injected_sha",
+                  "root_sha_at_trip", "caught", "banked_from_reset"):
+        assert field in row["positive_control"], field
+    assert row["positive_control"]["caught"] is True
+    assert row["abort_reason"] == "root_state_mismatch"
+
+
+def test_cycle_voids_when_the_positive_control_is_not_caught(tmp_path):
+    """A control block whose injection fired and tripped nothing is a
+    watchdog that did not work, and no block runs after it. The cycle
+    reads VOID with a stop reason naming the control, and the runner is
+    called exactly once: no null, no matched control, no pilot.
+
+    Revert-verify (live, this session): delete the ``if
+    pc_check["stop_reason"] is not None`` branch in ``forge_cycle`` (let
+    the cycle ignore the control's verdict) and this fails by name on
+    the verdict assertion, reading ``ALL_VOID_OR_FAIL`` with four runner
+    calls instead of ``VOID`` with one. Restored, re-passed.
+    """
+    def dead_watchdog(plan):
+        receipt = _receipt()
+        receipt["positive_control"] = {
+            "injected": True, "injected_done": True,
+            "injected_sha": CONTROL_SHA, "root_sha_at_trip": None,
+            "caught": False, "banked_from_reset": 0,
+        }
+        return receipt
+
+    runner = _counting_block_runner(control_fn=dead_watchdog)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_miss",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
+    assert len(runner.calls) == 1
+    assert runner.calls[0]["inject_wrongful_reset"] is True
+    assert result["null"] is None and result["control"] is None
+    assert result["proposals"] == []
+
+
+def test_cycle_voids_when_the_positive_control_injection_never_fired(tmp_path):
+    """The other half of the same refusal: ``injected_done: false``
+    means the runner could not perform the injection it was asked for
+    (no root state in the cmd, an unwritable copy, a block that ended
+    first), so the watchdog was never tested and there is nothing to
+    credit. Same VOID, same single runner call.
+
+    Revert-verify (live, this session): make
+    ``check_positive_control`` derive from the plan's request flag
+    (``derived = bool(control.get("injected"))``, which is exactly the
+    defect FORGE-FIX-2 removed from the runner) and this fails by name
+    -- the cycle reads ``positive_control_receipt_disagrees`` instead
+    of ``positive_control_not_caught``, because the request was made
+    and the receipt still reports ``caught: false``. Restored,
+    re-passed.
+    """
+    def never_injected(plan):
+        receipt = _receipt()
+        receipt["positive_control"] = {
+            "injected": True, "injected_done": False,
+            "injected_sha": None, "root_sha_at_trip": None,
+            "caught": False, "banked_from_reset": 0,
+        }
+        return receipt
+
+    runner = _counting_block_runner(control_fn=never_injected)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_inert",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
+    assert len(runner.calls) == 1
+
+
+def test_cycle_voids_when_the_control_receipt_disagrees_with_its_own_fields(tmp_path):
+    """The cycle re-derives ``caught`` from the receipt's own
+    ``injected_done`` / ``abort_reason`` / ``injected_sha`` /
+    ``root_sha_at_trip`` and refuses when the receipt's reported verdict
+    is not the one those four produce. The case here is the awkward
+    direction: the four fields re-derive to TRUE and the receipt says
+    ``caught: false``. A runner that has stopped agreeing with itself is
+    not a runner whose other fields a cycle may then read.
+
+    Revert-verify (live, this session): make ``check_positive_control``
+    trust the field (``derived = bool(control.get("caught"))``) and this
+    fails by name -- the cycle reads
+    ``positive_control_not_caught`` instead of
+    ``positive_control_receipt_disagrees``. Restored, re-passed.
+    """
+    def liar(plan):
+        receipt = _caught_control_receipt()
+        receipt["positive_control"] = dict(receipt["positive_control"])
+        receipt["positive_control"]["caught"] = False
+        return receipt
+
+    runner = _counting_block_runner(control_fn=liar)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_liar",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_CONTROL_DISAGREES
+    assert len(runner.calls) == 1
+
+    # The other direction, on the pure function: a receipt claiming a
+    # catch its own fields do not support is refused the same way.
+    boast = {"abort_reason": "cells_decreased",
+             "positive_control": {"injected": True, "injected_done": True,
+                                   "injected_sha": CONTROL_SHA,
+                                   "root_sha_at_trip": CONTROL_SHA,
+                                   "caught": True, "banked_from_reset": 0}}
+    assert loop_mod.check_positive_control(boast)["stop_reason"] == \
+        loop_mod.STOP_CONTROL_DISAGREES
+    # And a receipt with no positive_control mapping at all is named as
+    # its own case, not silently read as "not caught".
+    assert loop_mod.check_positive_control({})["stop_reason"] == \
+        loop_mod.STOP_CONTROL_MISSING
+    # A clean, self-consistent catch passes.
+    assert loop_mod.check_positive_control(
+        _caught_control_receipt())["stop_reason"] is None
+
+
+def test_positive_control_block_does_not_count_against_the_grant(tmp_path):
+    """Both FORGE-GRANT entries fix "at most 5 blocks under this grant".
+    The control block is not one of them (CLAIMS.md addendum,
+    2026-09-03), so the cycle receipt carries ``blocks_under_grant``,
+    which excludes the control tag and equals the null plus the matched
+    control plus the pilots. Its watchdog trip is split out for the same
+    reason: the control aborts by construction, and summing its trip
+    into ``watchdog_trips_sum`` would make every healthy cycle read as
+    though a wrongful reset had happened under the grant.
+
+    Revert-verify (live, this session): count the control tag too
+    (``under_grant = rows`` in ``write_cycle_receipt``) and this fails
+    by name at ``blocks_under_grant == 3``, reading 4; the same
+    corruption applied to the trip sum fails the
+    ``watchdog_trips_sum == 0`` assertion at 1. Both restored,
+    re-passed.
+    """
+    runner = _receipt_writing_block_runner(tmp_path)
+
+    loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_grant",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        root_state_sha="00a93d0aae5b27d2", k=1)
+
+    receipt = json.loads(
+        (Path(tmp_path) / "cv_hall" / "c_grant" / "cycle_receipt.json").read_text())
+    tags = [b["tag"] for b in receipt["blocks"]]
+    assert tags == ["positive_control", "null", "control", "pilot_0"]
+
+    non_control = [t for t in tags if t != loop_mod.POSITIVE_CONTROL_TAG]
+    assert receipt["blocks_under_grant"] == len(non_control) == 3
+    assert receipt["blocks_under_grant_tags"] == non_control
+    assert loop_mod.POSITIVE_CONTROL_TAG not in receipt["blocks_under_grant_tags"]
+
+    assert receipt["watchdog_trips_sum"] == 0
+    assert receipt["positive_control_watchdog_trips"] == 1
+    assert receipt["watchdog_trips_sum_all_blocks"] == 1
+    assert receipt["positive_control_block"]["tag"] == \
+        loop_mod.POSITIVE_CONTROL_TAG
+    # The control aborts, and an aborted block banks nothing.
+    assert receipt["banked"] == []
+
+
+def test_cycle_voids_when_the_leverage_ratio_is_under_the_floor(tmp_path):
+    """Clause B (spec addendum, 2026-09-03): the cycle receipt has
+    carried ``ratio_ok`` since it was first written and nothing read it,
+    so a cycle could report machine hours under the six-per-attended
+    floor and still settle on a verdict. It reads VOID now, with a stop
+    reason naming the ratio.
+
+    One attended hour against one machine-hour under lock across four
+    blocks is 1.0, well under ``RATIO_FLOOR``.
+
+    Revert-verify (live, this session): delete the ``_leverage_stop()``
+    call at the end of the proposal loop and this fails by name,
+    reading ``ALL_VOID_OR_FAIL``. Restored, re-passed.
+    """
+    def heavy_attendance(plan):
+        return _receipt(attended_hours=1.0, run_lock_hours=0.25)
+
+    runner = _receipt_writing_block_runner(
+        tmp_path, receipt_fn=heavy_attendance,
+        control_fn=lambda plan: _caught_control_receipt(
+            attended_hours=1.0, run_lock_hours=0.25))
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_ratio",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
+    assert result["leverage"]["ratio"] == 1.0
+    assert result["leverage"]["ratio_ok"] is False
+
+    receipt = json.loads(
+        (Path(tmp_path) / "cv_hall" / "c_ratio" / "cycle_receipt.json").read_text())
+    assert receipt["ratio_machine_per_attended"] == 1.0
+    assert receipt["ratio_ok"] is False
+    assert receipt["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
+
+
+def test_cycle_voids_when_no_attended_hour_was_logged(tmp_path):
+    """Clause B's zero-attended case, decided rather than left to the
+    arithmetic: with nothing in the attended log the ratio is undefined,
+    not favourable, and the cycle reads VOID under its own stop reason.
+    Reading an absent measurement as a pass is the failure FORGE-FIX-4
+    closed one level down, where a watchdog input that stopped being
+    readable switched its own condition off.
+
+    Revert-verify (live, this session): return ``stop_reason: None``
+    from ``leverage`` on the ``attended_hours <= 0`` branch (treat an
+    unmeasured ratio as satisfied) and this fails by name, reading
+    ``ALL_VOID_OR_FAIL``. Restored, re-passed.
+    """
+    def unattended(plan):
+        return _receipt(attended_hours=0.0, run_lock_hours=0.25)
+
+    runner = _counting_block_runner(
+        receipt_fn=unattended,
+        control_fn=lambda plan: _caught_control_receipt(attended_hours=0.0))
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_unattended",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_RATIO_UNMEASURED
+    assert result["leverage"]["ratio"] is None
+    assert result["leverage"]["attended_hours"] == 0.0
+    # The blocks all ran: this is a verdict on the cycle, never a
+    # refusal to launch.
+    assert len(runner.calls) == 4
+
+
+def test_a_validated_proposal_does_not_register_when_leverage_fails(tmp_path):
+    """The leverage check sits BEFORE ``_register``, not after: a cycle
+    that would have registered a MECHANISM_VALIDATED proposal on machine
+    hours under the floor writes no ledger entry and queues no
+    proposed-claims row. Checking only at the end of the loop would
+    leave a VOID cycle that had already done the one thing its verdict
+    says it may not do.
+
+    Revert-verify (live, this session): move the ``_leverage_stop()``
+    call to after the ``_register(...)`` call and this fails by name on
+    the ``knob_history_receipt.json`` assertion, which becomes an
+    existing file, and on ``registration is None``. Restored,
+    re-passed.
+    """
+    def heavy_attendance(plan):
+        return _receipt(attended_hours=1.0, run_lock_hours=0.25)
+
+    runner = _counting_block_runner(
+        receipt_fn=heavy_attendance,
+        control_fn=lambda plan: _caught_control_receipt(
+            attended_hours=1.0, run_lock_hours=0.25))
+
+    queue_path = tmp_path / "engine" / "proposed_claims.jsonl"
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_noreg",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path / "runs", block_runner=runner,
+        reading_fn=_validating_reading, k=1,
+        proposed_claims_path=queue_path)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
+    assert result["registration"] is None
+    assert not queue_path.exists()
+    assert not (tmp_path / "runs" / "cv_hall" / "c_noreg"
+                / "CLAIMS_ENTRY.md").exists()
+    assert not (tmp_path / "runs" / "cv_hall" / "c_noreg"
+                / "knob_history_receipt.json").exists()
