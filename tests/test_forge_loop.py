@@ -1380,3 +1380,90 @@ def test_a_validated_proposal_does_not_register_when_leverage_fails(tmp_path):
                 / "CLAIMS_ENTRY.md").exists()
     assert not (tmp_path / "runs" / "cv_hall" / "c_noreg"
                 / "knob_history_receipt.json").exists()
+
+
+def test_cycle_can_stop_after_the_positive_control_with_no_block_under_grant(
+        tmp_path):
+    """``stop_after_positive_control=True`` runs the control block and
+    ends there: the runner is called exactly once, the null block and
+    the matched control never launch, and the cycle receipt records
+    ``blocks_under_grant: 0`` because the control is not one of the
+    grant's five. The verdict is VOID with its own stop reason, so a
+    reader can tell a cycle that stopped by request apart from one the
+    control refused, and nothing registers on either.
+
+    This is the mode a live grant is discharged through: the control is
+    exercised inside ``forge_cycle`` on the grant's own root state
+    without spending a granted block on search nobody asked for.
+
+    Revert-verify (live, this session): delete the
+    ``if stop_after_positive_control`` branch in ``forge_cycle`` and
+    this fails by name on ``len(runner.calls) == 1``, reading 4, and on
+    the stop-reason assertion. Restored, re-passed.
+    """
+    runner = _receipt_writing_block_runner(tmp_path)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_only",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        stop_after_positive_control=True)
+
+    assert len(runner.calls) == 1
+    assert runner.calls[0]["inject_wrongful_reset"] is True
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_CONTROL_ONLY
+    assert result["null"] is None and result["control"] is None
+    assert result["proposals"] == [] and result["registration"] is None
+    # The control still had to pass on its own four fields to get here.
+    assert result["positive_control"]["check"]["derived_caught"] is True
+    assert result["positive_control"]["check"]["stop_reason"] is None
+
+    receipt = json.loads(
+        (Path(tmp_path) / "cv_hall" / "c_only" / "cycle_receipt.json").read_text())
+    assert [b["tag"] for b in receipt["blocks"]] == \
+        [loop_mod.POSITIVE_CONTROL_TAG]
+    assert receipt["blocks_under_grant"] == 0
+    assert receipt["blocks_under_grant_tags"] == []
+    assert receipt["watchdog_trips_sum"] == 0
+    assert receipt["positive_control_watchdog_trips"] == 1
+    assert receipt["banked"] == []
+    assert receipt["stop_reason"] == loop_mod.STOP_CONTROL_ONLY
+
+
+def test_stopping_after_the_control_cannot_carry_a_control_that_failed(tmp_path):
+    """The flag ends a cycle early; it never ends one that the control
+    should have refused. With a dead watchdog the stop reason is still
+    ``positive_control_not_caught``, not the control-only one, and the
+    verdict is the control's refusal rather than a clean early stop.
+
+    Revert-verify (live, this session): move the
+    ``if stop_after_positive_control`` branch ABOVE the
+    ``pc_check["stop_reason"] is not None`` branch and this fails by
+    name on the stop-reason assertion, reading
+    ``stopped_after_positive_control`` for a control that never caught.
+    Restored, re-passed.
+    """
+    def dead_watchdog(plan):
+        receipt = _receipt()
+        receipt["positive_control"] = {
+            "injected": True, "injected_done": True,
+            "injected_sha": CONTROL_SHA, "root_sha_at_trip": None,
+            "caught": False, "banked_from_reset": 0,
+        }
+        return receipt
+
+    runner = _counting_block_runner(control_fn=dead_watchdog)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_only_dead",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        k=1, stop_after_positive_control=True)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
+    assert result["stop_reason"] != loop_mod.STOP_CONTROL_ONLY
+    assert len(runner.calls) == 1

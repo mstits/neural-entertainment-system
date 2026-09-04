@@ -1,0 +1,2 @@
+{"checked": "control-only cycle setup: root sha, grant anchor, grant_state absence, writer lock, cycle bounds", "end": "2026-09-03T23:30:39", "start": "2026-09-03T23:30:23", "who": "operator"}
+{"checked": "control-only cycle, attended end to end", "end": "2026-09-03T23:31:43", "start": "2026-09-03T23:30:39", "who": "operator"}

@@ -134,6 +134,15 @@ STOP_CONTROL_DISAGREES = "positive_control_receipt_disagrees"
 STOP_RATIO_UNMEASURED = "leverage_ratio_unmeasured"
 STOP_RATIO_BELOW_FLOOR = "leverage_ratio_below_floor"
 
+#: Stop reason for a cycle run with ``stop_after_positive_control=True``:
+#: the control ran and caught, and the cycle then ended with no block
+#: launched under the grant. It is a separate string from every other
+#: stop reason here because the thing a reader has to be able to tell
+#: apart is "this cycle stopped by request after showing the watchdog
+#: fire" from "this cycle stopped because something went wrong", and the
+#: two land on the same verdict.
+STOP_CONTROL_ONLY = "stopped_after_positive_control"
+
 
 def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
                 control_reading: Mapping[str, Any], *,
@@ -518,6 +527,7 @@ def forge_cycle(
     arms_tried: Sequence[Mapping[str, Any]] = (),
     k: int = 3,
     max_repair_rounds: int = 2,
+    stop_after_positive_control: bool = False,
     out_base: Optional[Path] = None,
     claims_path: Optional[Path] = None,
     proposed_claims_path: Optional[Path] = None,
@@ -577,6 +587,19 @@ def forge_cycle(
     which is the safe direction -- it refuses to run rather than running
     with an unexercised watchdog -- and it is also why the grant's sha
     is no longer optional in practice.
+
+    ``stop_after_positive_control`` ends the cycle immediately after the
+    control block has run AND passed ``check_positive_control``, with no
+    null block, no matched control and no pilot: the verdict is VOID,
+    the stop reason is ``STOP_CONTROL_ONLY``, and ``blocks_under_grant``
+    in the cycle receipt is 0, because the control is not one of the
+    grant's blocks. It exists so the control can be exercised through
+    this function, on a real grant's own root state, without spending
+    any of that grant's block allowance on search nobody asked for. The
+    flag is deliberately read AFTER the control's verdict, not before:
+    it can end a cycle early, it can never let one past a control that
+    did not catch, and a cycle stopped this way registers nothing and
+    banks nothing for the same reason every other VOID path does.
     """
     block_runner = block_runner or _real_run_block
     reading_fn = reading_fn or _default_reading_fn
@@ -676,6 +699,15 @@ def forge_cycle(
     if pc_check["stop_reason"] is not None:
         result["cycle_verdict"] = CYCLE_VOID
         result["stop_reason"] = pc_check["stop_reason"]
+        return _finish()
+
+    # Control-only run, requested by the caller: the watchdog has been
+    # shown firing inside a cycle and the cycle ends here, with nothing
+    # launched under the grant. Read after the control's verdict on
+    # purpose -- see the flag's paragraph in the docstring above.
+    if stop_after_positive_control:
+        result["cycle_verdict"] = CYCLE_VOID
+        result["stop_reason"] = STOP_CONTROL_ONLY
         return _finish()
 
     # --- null candidate: in-situ negative control ----------------------
