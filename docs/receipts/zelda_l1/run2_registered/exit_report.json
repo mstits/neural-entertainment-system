@@ -1,0 +1,110 @@
+{
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/run2",
+  "rooms_frame_test": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/rooms_frame_test.json",
+  "n_ordinals": 30,
+  "ordinal_classes": {
+    "dungeon": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      12,
+      23,
+      25
+    ],
+    "overworld": [
+      8,
+      9,
+      10,
+      11,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "game_over": [
+      6,
+      11,
+      19,
+      21
+    ],
+    "no_frame_read": [
+      3,
+      7,
+      22,
+      24,
+      26,
+      27,
+      28,
+      29
+    ]
+  },
+  "search_left_the_dungeon": true,
+  "exit_edges_distinct": 3,
+  "exit_lineages_weighted_by_edge_count": 12,
+  "exit_edges": [
+    {
+      "src": 0,
+      "dst": 8,
+      "kind": "fade",
+      "count": 4,
+      "src_class": "dungeon",
+      "dst_class": "overworld"
+    },
+    {
+      "src": 4,
+      "dst": 8,
+      "kind": "fade",
+      "count": 3,
+      "src_class": "dungeon",
+      "dst_class": "overworld"
+    },
+    {
+      "src": 12,
+      "dst": 8,
+      "kind": "fade",
+      "count": 5,
+      "src_class": "dungeon",
+      "dst_class": "overworld"
+    }
+  ],
+  "reentry_edges_distinct": 1,
+  "reentry_lineages_weighted_by_edge_count": 16,
+  "reentry_edges": [
+    {
+      "src": 8,
+      "dst": 12,
+      "kind": "fade",
+      "count": 16,
+      "src_class": "overworld",
+      "dst_class": "dungeon"
+    }
+  ],
+  "any_edge_into_an_overworld_ordinal": {
+    "distinct": 15,
+    "lineages": 355,
+    "src_class_histogram": {
+      "dungeon": 3,
+      "overworld": 12
+    }
+  },
+  "first_overworld_ordinal": 8,
+  "first_exit_bound": {
+    "method": "the lowest overworld ordinal is minted between the last 60 s progress row whose rooms <= it and the first row whose rooms > it",
+    "last_row_rooms_le_ordinal": {
+      "elapsed_s": 120,
+      "rooms": 8
+    },
+    "first_row_rooms_gt_ordinal": {
+      "elapsed_s": 180,
+      "rooms": 9
+    },
+    "upper_bound_minutes": 3.0
+  }
+}

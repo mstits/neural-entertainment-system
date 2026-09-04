@@ -1,0 +1,51 @@
+{
+  "ordinals_with_a_frame": 22,
+  "distinct_rendered_frames": 19,
+  "ordinals_minus_distinct_frames": 3,
+  "identity_mask_kept_bytes": 1536,
+  "groups": [
+    {
+      "ordinals": [
+        0,
+        4
+      ],
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "adjacent_pairs": [
+        {
+          "a": 0,
+          "b": 4,
+          "bytes_differing": 746,
+          "in_nametable_0": 0,
+          "in_nametable_1": 746,
+          "inside_the_identity_mask": 746
+        }
+      ]
+    },
+    {
+      "ordinals": [
+        11,
+        19,
+        21
+      ],
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "adjacent_pairs": [
+        {
+          "a": 11,
+          "b": 19,
+          "bytes_differing": 1344,
+          "in_nametable_0": 512,
+          "in_nametable_1": 832,
+          "inside_the_identity_mask": 1088
+        },
+        {
+          "a": 19,
+          "b": 21,
+          "bytes_differing": 818,
+          "in_nametable_0": 376,
+          "in_nametable_1": 442,
+          "inside_the_identity_mask": 798
+        }
+      ]
+    }
+  ]
+}

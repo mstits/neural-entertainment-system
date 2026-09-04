@@ -1,0 +1,133 @@
+"""HUD inventory reader: frame-derived, RAM-free.
+
+Loads each room edge's frozen `exemplar_state` from a run's room_index.json,
+peeks the PPU nametables (a hardware surface, the same one room identity is
+hashed from), and decodes the Zelda status bar's inventory fields by tile.
+
+Field positions were READ off the minted entrance frame, not assumed:
+  r2 c2..8   LEVEL-n label
+  r3 c11..14 rupee icon 0xf7, 'X' 0x21, count digits
+  r5 c11..14 key icon 0xf9,   'X' 0x21, count digits
+  r6 c11..14 bomb icon 0x61,  'X' 0x21, count digits
+  r3 c15..17 / r4..r5 c16     B-slot box and its interior tiles
+  r3 c18..20 / r4..r5 c19     A-slot box and its interior tiles
+  r6 c22..   heart containers (HEALTH, deliberately NOT inventory)
+"""
+import base64, json, sys, hashlib
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, "/Users/stits/Documents/macos-emulation-and-training")
+import nes_core  # noqa: E402
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+ROM = REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"
+BLANK = 0x24
+
+
+def ch(b):
+    if b <= 0x09:
+        return chr(0x30 + b)
+    if 0x0A <= b <= 0x23:
+        return chr(ord("A") + b - 0x0A)
+    if b == BLANK:
+        return " "
+    return "."
+
+
+def tile(nt, r, c):
+    return nt[32 * r + c]
+
+
+def counter(nt, r):
+    """The two digit tiles after the 'X' at column 12."""
+    ds = [tile(nt, r, 13), tile(nt, r, 14)]
+    txt = "".join(ch(d) for d in ds).strip()
+    return txt
+
+
+def read_hud(nt):
+    label = "".join(ch(tile(nt, 2, c)) for c in range(32)).strip()
+    b_slot = (tile(nt, 4, 16), tile(nt, 5, 16))
+    a_slot = (tile(nt, 4, 19), tile(nt, 5, 19))
+    hearts = tuple(tile(nt, 6, c) for c in range(22, 32))
+    return {
+        "label": label,
+        "rupees": counter(nt, 3),
+        "keys": counter(nt, 5),
+        "bombs": counter(nt, 6),
+        "b_slot": "%02x%02x" % b_slot,
+        "a_slot": "%02x%02x" % a_slot,
+        "b_slot_empty": b_slot == (BLANK, BLANK),
+        "a_slot_empty": a_slot == (BLANK, BLANK),
+        "hearts_row": "".join("%02x" % h for h in hearts),
+    }
+
+
+def inv_key(h):
+    """The INVENTORY tuple: counts and the two item slots. Hearts excluded
+    on purpose -- a heart change is damage, not an inventory event."""
+    return (h["rupees"], h["keys"], h["bombs"], h["b_slot"], h["a_slot"])
+
+
+def main(index_path, root_state_path, out_path):
+    env = nes_core.NESEnvironment(str(ROM), frame_skip=4)
+    env.set_odometer_enabled(True)
+
+    root_blob = Path(root_state_path).read_bytes()
+    env.load_state(root_blob)
+    root_hud = read_hud(bytes(env.peek_nametables()))
+    root_inv = inv_key(root_hud)
+
+    idx = json.loads(Path(index_path).read_text())
+    hashes = idx.get("hashes") or []
+    seen = Counter()
+    per_reading = {}
+    n_states = 0
+    errors = 0
+    for s, d in (idx.get("adj") or {}).items():
+        for t, e in d.items():
+            blob = e.get("exemplar_state")
+            if not blob:
+                continue
+            try:
+                env.load_state(base64.b64decode(blob))
+                hud = read_hud(bytes(env.peek_nametables()))
+            except Exception:
+                errors += 1
+                continue
+            n_states += 1
+            k = inv_key(hud)
+            seen[k] += 1
+            rec = per_reading.setdefault(json.dumps(k), {
+                "hud": hud, "edges": [], "differs_from_root": k != root_inv})
+            rec["edges"].append({"src": int(s), "dst": int(t),
+                                 "kind": e.get("kind"),
+                                 "count": e.get("count"),
+                                 "dst_room_hash": (hashes[int(t)]
+                                                   if int(t) < len(hashes) else None)})
+
+    out = {
+        "index": str(index_path),
+        "root_state_sha256": hashlib.sha256(root_blob).hexdigest(),
+        "root_hud": root_hud,
+        "root_inventory_key": list(root_inv),
+        "exemplar_states_decoded": n_states,
+        "decode_errors": errors,
+        "distinct_inventory_readings": len(seen),
+        "inventory_events_vs_root": sum(
+            1 for k in seen if list(k) != list(root_inv)),
+        "readings": per_reading,
+    }
+    Path(out_path).write_text(json.dumps(out, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in out.items() if k != "readings"}, indent=2))
+    for k, v in per_reading.items():
+        print(k, "->", v["hud"]["label"], "rupees", v["hud"]["rupees"],
+              "keys", v["hud"]["keys"], "bombs", v["hud"]["bombs"],
+              "B", v["hud"]["b_slot"], "A", v["hud"]["a_slot"],
+              "| edges", len(v["edges"]), "| differs_from_root",
+              v["differs_from_root"])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], sys.argv[3])

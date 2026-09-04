@@ -1,0 +1,70 @@
+"""Saves one PNG per reached room ordinal, plus a manifest of frame hashes.
+
+Same rules as rooms_frame_test.py: nametables from the loaded state, then one
+no-op step so the PPU actually draws before `get_frame()` is read.
+"""
+import base64, hashlib, json, sys
+from collections import defaultdict
+from pathlib import Path
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "scripts"))
+import numpy as np, yaml, nes_core          # noqa: E402
+import go_explore_solve as G                # noqa: E402
+from PIL import Image                       # noqa: E402
+
+CFG = yaml.safe_load((REPO / "configs/zelda_l1_roomgraph.yaml").read_text())
+RF = CFG["solve"]["room_fp"]
+IDM = G.room_identity_mask(RF)
+idx = json.loads(Path(sys.argv[1]).read_text())
+outdir = Path(sys.argv[2]); outdir.mkdir(parents=True, exist_ok=True)
+root_blob = Path(sys.argv[3]).read_bytes()
+H = idx["hashes"]; byh = {h: i for i, h in enumerate(H)}
+
+env = nes_core.NESEnvironment(str(REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"),
+                              frame_skip=int(CFG["frame_skip"]))
+env.set_odometer_enabled(True)
+
+
+def grab(blob):
+    env.load_state(blob)
+    nt = bytes(env.peek_nametables())
+    fp = "%016x" % G.nt_fingerprint(nt, IDM)
+    env.step(0)
+    f = env.get_frame()
+    return fp, f
+
+
+man = {"root": {}, "ordinals": {}}
+fp, f = grab(root_blob)
+Image.fromarray(f).save(outdir / "root_entrance.png")
+man["root"] = {"png": "root_entrance.png", "room_identity": fp,
+               "ordinal": byh.get(fp),
+               "frame_raw_rgb_sha256": hashlib.sha256(f.tobytes()).hexdigest(),
+               "png_sha256": hashlib.sha256((outdir / "root_entrance.png").read_bytes()).hexdigest()}
+
+for s, d in idx["adj"].items():
+    for t, e in d.items():
+        if not e.get("exemplar_state"):
+            continue
+        fp, f = grab(base64.b64decode(e["exemplar_state"]))
+        o = byh.get(fp)
+        if o is None or str(o) in man["ordinals"]:
+            continue
+        name = f"room_{o:02d}_{fp}.png"
+        Image.fromarray(f).save(outdir / name)
+        man["ordinals"][str(o)] = {
+            "png": name, "room_identity": fp,
+            "from_edge": {"src": int(s), "dst": int(t), "kind": e.get("kind")},
+            "frame_raw_rgb_sha256": hashlib.sha256(f.tobytes()).hexdigest(),
+            "png_sha256": hashlib.sha256((outdir / name).read_bytes()).hexdigest()}
+
+by_frame = defaultdict(list)
+for o, v in man["ordinals"].items():
+    by_frame[v["frame_raw_rgb_sha256"]].append(int(o))
+man["distinct_rendered_frames"] = len(by_frame)
+man["ordinals_with_a_frame"] = len(man["ordinals"])
+man["ordinal_groups_rendering_an_identical_frame"] = [
+    sorted(v) for v in by_frame.values() if len(v) > 1]
+Path(sys.argv[4]).write_text(json.dumps(man, indent=2) + "\n")
+print(json.dumps({k: v for k, v in man.items() if k != "ordinals"}, indent=2))

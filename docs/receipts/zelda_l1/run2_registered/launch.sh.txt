@@ -1,0 +1,47 @@
+#!/bin/zsh
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04"
+OUT="$S/run2"
+mkdir -p "$OUT"
+
+L="$S/loadavg_timeline.txt"
+print -r -- "# loadavg timeline, registered Zelda Level 1 run 2 ($(sysctl -n hw.logicalcpu) logical cores)" > "$L"
+print -r -- "$(date -u +%FT%TZ) $(sysctl -n vm.loadavg)  BEFORE" >> "$L"
+
+# root verification, before launch, by hash
+ROOT="$R/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+WANT=528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0
+GOT=$(shasum -a 256 "$ROOT" | awk '{print $1}')
+print -r -- "root_sha256_expected $WANT" > "$S/root_verify.txt"
+print -r -- "root_sha256_measured $GOT" >> "$S/root_verify.txt"
+if [[ "$GOT" != "$WANT" ]]; then print -r -- "ROOT MISMATCH, ABORT" >> "$S/root_verify.txt"; exit 2; fi
+print -r -- "match true" >> "$S/root_verify.txt"
+
+# every-5-minutes loadavg logger
+nohup "$S/scripts/loadavg_logger.sh" "$L" 300 >/dev/null 2>&1 &
+print -r -- $! > "$S/loadavg_logger.pid"
+
+cd "$R"
+nohup caffeinate -is .venv/bin/python scripts/go_explore_solve.py \
+  --out "$OUT" \
+  --root-state docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin \
+  --profile configs/zelda_l1_roomgraph.yaml \
+  --workers 8 --minutes 60 --seed 1234 --max-steps 6000000 \
+  > "$S/run2.stdout.log" 2>&1 &
+SOLVER=$!
+print -r -- $SOLVER > "$S/solver.pid"
+T0=$(python3 -c 'import time;print(repr(time.time()))')
+print -r -- "$T0" > "$S/t0.txt"
+print -r -- "$(date -u +%FT%TZ) $(sysctl -n vm.loadavg)  AT LAUNCH pid=$SOLVER t0=$T0" >> "$L"
+
+# five-minute sampler, 12 marks
+nohup "$R/.venv/bin/python" "$S/scripts/sample.py" "$OUT" "$S/samples.jsonl" 12 300 "$T0" \
+  > "$S/sample.log" 2>&1 &
+print -r -- $! > "$S/sampler.pid"
+
+nohup "$R/.venv/bin/python" "$S/scripts/hud_sampler.py" "$OUT" "$S" 12 300 "$T0" "$S/scripts" \
+  > "$S/hud_sample.log" 2>&1 &
+print -r -- $! > "$S/hud_sampler.pid"
+
+print -r -- "launched solver=$SOLVER t0=$T0"

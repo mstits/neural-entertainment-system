@@ -1,0 +1,34 @@
+"""Runs hud_inventory.py against a snapshot of the live room_index.json at
+each five-minute mark, exactly as run1 did, writing hud_sample_<n>.json."""
+import json, shutil, subprocess, sys, time, tempfile
+from pathlib import Path
+
+OUT = Path(sys.argv[1]); DESTDIR = Path(sys.argv[2])
+N = int(sys.argv[3]); PERIOD = float(sys.argv[4]); T0 = float(sys.argv[5])
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+SCRIPTS = Path(sys.argv[6])
+ROOT = REPO / "docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+
+for i in range(1, N + 1):
+    target = T0 + i * PERIOD + 5.0
+    while time.time() < target:
+        time.sleep(min(10.0, max(0.5, target - time.time())))
+    src = OUT / "room_index.json"
+    if not src.exists():
+        continue
+    snap = None
+    for _ in range(6):
+        try:
+            tmp = Path(tempfile.mkdtemp()) / "room_index.json"
+            shutil.copy2(src, tmp)
+            json.loads(tmp.read_text())
+            snap = tmp
+            break
+        except Exception:
+            time.sleep(2)
+    if snap is None:
+        continue
+    subprocess.run([str(REPO / ".venv/bin/python"), str(SCRIPTS / "hud_inventory.py"),
+                    str(snap), str(ROOT), str(DESTDIR / f"hud_sample_{i}.json")],
+                   cwd=str(REPO), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"hud sample {i} written", flush=True)

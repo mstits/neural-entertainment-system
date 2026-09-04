@@ -1,0 +1,104 @@
+"""Did the search leave the dungeon, how often, and when first?
+
+Frame-derived only. Reads the run's own room_index.json plus the per-ordinal
+frame classification produced by rooms_frame_test.py (status label row, map
+panel signature, GAME OVER text, near-black play blocks), and the run's own
+60 s progress.jsonl for timing.
+
+"Left the dungeon" is defined here as a recorded room edge whose DESTINATION
+ordinal reads as an overworld screen on the frame (map panel signature
+e7f5, the door receipt's own overworld/cave signature) while its SOURCE
+ordinal reads as a lit LEVEL-n dungeon room. Edge `count` is the number of
+times the search staged that transition, so the weighted sum is the lineage
+count and the unweighted sum is the distinct exit edge count.
+
+Timing is a BOUND, not a timestamp: room ordinals are minted in discovery
+order and progress.jsonl records `rooms` once a minute, so the first exit
+lands in the interval between the last row with rooms <= O and the first row
+with rooms > O, for O the lowest overworld ordinal.
+
+    python exit_report.py <out_dir> <rooms_frame_test.json> <dest.json>
+"""
+import json, sys
+from collections import Counter
+from pathlib import Path
+
+OUT = Path(sys.argv[1]); FT = json.loads(Path(sys.argv[2]).read_text())
+DEST = Path(sys.argv[3])
+
+idx = json.loads((OUT / "room_index.json").read_text())
+rows = [json.loads(l) for l in (OUT / "progress.jsonl").read_text().splitlines() if l.strip()]
+hashes = idx["hashes"]
+
+overworld = set(FT.get("overworld_ordinals") or [])
+dungeon = set(FT.get("dungeon_ordinals") or [])
+game_over = set(FT.get("game_over_ordinals") or [])
+read_ords = set(int(k) for k in (FT.get("per_ordinal") or {}))
+unread = sorted(set(range(len(hashes))) - read_ords)
+
+exit_edges, exit_lineages = [], 0
+entry_edges, entry_lineages = [], 0
+into_overworld_any, into_overworld_any_lineages = [], 0
+for s, d in idx["adj"].items():
+    s = int(s)
+    for t, e in d.items():
+        t = int(t); c = int(e.get("count") or 0)
+        rec = {"src": s, "dst": t, "kind": e.get("kind"), "count": c,
+               "src_class": ("dungeon" if s in dungeon else
+                             "overworld" if s in overworld else
+                             "game_over" if s in game_over else
+                             "unread" if s in unread else "other"),
+               "dst_class": ("dungeon" if t in dungeon else
+                             "overworld" if t in overworld else
+                             "game_over" if t in game_over else
+                             "unread" if t in unread else "other")}
+        if t in overworld:
+            into_overworld_any.append(rec); into_overworld_any_lineages += c
+            if s in dungeon:
+                exit_edges.append(rec); exit_lineages += c
+        if s in overworld and t in dungeon:
+            entry_edges.append(rec); entry_lineages += c
+
+first_ow = min(overworld) if overworld else None
+before = after = None
+if first_ow is not None:
+    for r in rows:
+        if (r.get("rooms") or 0) > first_ow:
+            after = r
+            break
+        before = r
+
+out = {
+    "out_dir": str(OUT),
+    "rooms_frame_test": str(sys.argv[2]),
+    "n_ordinals": len(hashes),
+    "ordinal_classes": {
+        "dungeon": sorted(dungeon), "overworld": sorted(overworld),
+        "game_over": sorted(game_over), "no_frame_read": unread},
+    "search_left_the_dungeon": bool(exit_edges),
+    "exit_edges_distinct": len(exit_edges),
+    "exit_lineages_weighted_by_edge_count": exit_lineages,
+    "exit_edges": sorted(exit_edges, key=lambda r: (r["src"], r["dst"])),
+    "reentry_edges_distinct": len(entry_edges),
+    "reentry_lineages_weighted_by_edge_count": entry_lineages,
+    "reentry_edges": sorted(entry_edges, key=lambda r: (r["src"], r["dst"])),
+    "any_edge_into_an_overworld_ordinal": {
+        "distinct": len(into_overworld_any),
+        "lineages": into_overworld_any_lineages,
+        "src_class_histogram": dict(Counter(r["src_class"] for r in into_overworld_any))},
+    "first_overworld_ordinal": first_ow,
+    "first_exit_bound": {
+        "method": ("the lowest overworld ordinal is minted between the last 60 s "
+                   "progress row whose rooms <= it and the first row whose rooms > it"),
+        "last_row_rooms_le_ordinal": (
+            {"elapsed_s": before.get("elapsed_s"), "rooms": before.get("rooms")}
+            if before else None),
+        "first_row_rooms_gt_ordinal": (
+            {"elapsed_s": after.get("elapsed_s"), "rooms": after.get("rooms")}
+            if after else None),
+        "upper_bound_minutes": (round(after["elapsed_s"] / 60.0, 2) if after else None),
+    },
+}
+DEST.write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps({k: v for k, v in out.items()
+                  if k not in ("exit_edges", "reentry_edges")}, indent=2))
