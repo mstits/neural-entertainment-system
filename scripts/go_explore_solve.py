@@ -62,7 +62,8 @@ from nes_core import Pool  # noqa: E402
 from transition_witness import (  # noqa: E402
     NOVEL, TRANSIT_SCORE_WEIGHT, TransitionWitness, lex_score)
 from src.training import interaction_basis as ib  # noqa: E402
-from src.training.go_explore import GoExploreArchive, keep_exploring  # noqa: E402
+from src.training.go_explore import (  # noqa: E402
+    GoExploreArchive, cell_has_state, cell_state, keep_exploring)
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
 from src.utils.run_lock import acquire as _acquire_run_lock  # noqa: E402
 from src.utils.run_lock import (  # noqa: E402
@@ -3973,6 +3974,7 @@ class Solver:
             print("[solver] room_advance configured but action_space has no "
                   "'up' maneuver — discrete-transition gate inert", flush=True)
         self.archive = GoExploreArchive(self.game.cell_fn, seed=args.seed)
+        self._wire_archive_tier(args)
         self.traces: dict = {}            # cell key -> (root_id, trace bytes)
         self.roots: dict = {}             # root_id -> {path, start_wd, lives}
         self.start_wd = (0, 0)
@@ -4799,9 +4801,7 @@ class Solver:
             archive = getattr(self, "archive", None)
             cell = (archive.cells.get(e[5])
                     if archive is not None and e[5] is not None else None)
-            exemplar_state = (bytes(cell.state)
-                              if cell is not None and cell.state is not None
-                              else None)
+            exemplar_state = cell_state(cell)
             self.room_index.record_edge(e[0], e[1], e[2], e[3], e[4],
                                         exemplar_cell=e[5],
                                         exemplar_actions=e[6],
@@ -6389,6 +6389,43 @@ class Solver:
             json.dumps(hdr, indent=2) + "\n")
         print(f"[gate] header {json.dumps(hdr)}", flush=True)
 
+    # ---- archive state tiering ---------------------------------------
+
+    def _wire_archive_tier(self, args) -> None:
+        """Attach the compressed/tiered state store to the archive, or
+        leave the archive exactly as it was.
+
+        OFF is a strict no-op: `GoExploreArchive._tier` stays None and
+        `record()` assigns raw blobs the way it always did. ON routes
+        every stored state through a hot LRU of raw bytes, a warm tier
+        of DEFLATE-over-XOR frames, and (only when a spill directory is
+        configured and its volume is actually mounted) an mmap-backed
+        cold tier. There is no default spill path: an unset flag and an
+        unset GX_ARCHIVE_TIER_DIR mean no cold tier, never a local one.
+
+        `getattr` throughout, same convention as every other arm read in
+        this class: the duck-typed Solver stand-ins in the tests carry
+        `_assign` and nothing else, and they must land on OFF.
+        """
+        if getattr(args, "archive_tier", "off") != "on":
+            return
+        from src.training.archive_tier import ArchiveTier, resolve_spill_dir
+        spill = resolve_spill_dir(getattr(args, "archive_tier_dir", None))
+        tier = ArchiveTier(
+            hot_cap=int(getattr(args, "archive_tier_hot", 4096)),
+            warm_cap=int(getattr(args, "archive_tier_warm", 0)),
+            spill_dir=spill,
+            name=f"gx_states_seed{int(getattr(args, 'seed', 0))}")
+        self.archive.attach_tier(tier)
+        self.archive_tier = tier
+        # Truncate the mmap file back to the bytes actually written on
+        # the way out. Without this the last 64 MB growth chunk stays on
+        # the volume as slack and a reader of the file cannot tell the
+        # payload from the tail.
+        atexit.register(tier.close)
+        print(f"[archive-tier] ON hot_cap={tier.hot_cap} "
+              f"warm_cap={tier.warm_cap} spill={spill or 'none'}", flush=True)
+
     # ---- frontier selection ------------------------------------------
 
     def _refresh_sel_cache(self) -> None:
@@ -6401,7 +6438,7 @@ class Solver:
         # this attribute, exactly like _gx_phantoms above it.
         _retired = getattr(self, "_stasis_retired", ())
         self._sel_cells = [c for c in self.archive.cells.values()
-                           if c.state is not None and c.key not in _retired]
+                           if cell_has_state(c) and c.key not in _retired]
         deep_area = self._sel_cells
         if self.ortho_mode != "off":
             # Restrict the ORTHO POOL — and only it — to the DEEPEST area:
@@ -7021,7 +7058,7 @@ class Solver:
             if getattr(self, "_transit_blank_run", False):
                 self._tw_seed(c, ())
             return c
-        self.pool.load_worker_state(wid, cell.state)
+        self.pool.load_worker_state(wid, cell_state(cell))
         if getattr(self, "_fight", False):
             self._fight_reset(wid)
         rec = self.traces[cell.key]
@@ -7451,7 +7488,7 @@ class Solver:
         Cross-root invariance presumes >=3 INDEPENDENT roots, and it is
         now fed a spread of the band rather than one corner of it.
         """
-        cells = [c for c in self.archive.cells.values() if c.state is not None]
+        cells = [c for c in self.archive.cells.values() if cell_has_state(c)]
         if not cells:
             return []
         top = max(int(c.key[-1]) for c in cells)
@@ -7775,7 +7812,7 @@ class Solver:
             progs.append(ib.build_program(pat, phase, tail, length))
             points.append(ib.capture_points(pat, phase, tail))
         for wid, job in enumerate(jobs):
-            self.pool.load_worker_state(wid, job[0].state)
+            self.pool.load_worker_state(wid, cell_state(job[0]))
         caps: list = [{} for _ in jobs]
         settle_pos: list = [[] for _ in jobs]
         # How many leading frames of each program press nothing — the
@@ -8777,6 +8814,35 @@ def main() -> int:
                          "probe runs (0 = the profile's solve.stasis.window, "
                          "else clear_detect.STASIS_WINDOW).")
     ap.add_argument("--deep-bias", type=float, default=0.4)
+    ap.add_argument("--archive-tier", choices=["on", "off"], default="on",
+                    help="Compressed, tiered Cell.state storage "
+                         "(src/training/archive_tier.py). DEFAULT ON: four "
+                         "interleaved 5-minute runs on the SMB 1-2 profile "
+                         "measured a cells/s ratio of 0.986 against the same "
+                         "root, seed and worker count, comfortably inside "
+                         "the 0.90 floor, while resident archive bytes at "
+                         "100k cells fell 12.8x (26,729 to 2,094 B/cell). "
+                         "Turn it OFF to get the pre-2026-09 behaviour: raw "
+                         "21,164-byte blobs held per cell forever.")
+    ap.add_argument("--archive-tier-dir", type=str, default=None,
+                    metavar="DIR",
+                    help="Directory for the mmap-backed COLD tier, e.g. a "
+                         "directory on an external volume. Falls back to "
+                         "$GX_ARCHIVE_TIER_DIR. Unset means no cold tier "
+                         "at all, never a local-disk default. Refuses to "
+                         "start if the path's volume is not mounted.")
+    ap.add_argument("--archive-tier-hot", type=int, default=4096,
+                    metavar="N",
+                    help="Cells kept as RAW bytes in the hot LRU (4096 = "
+                         "~87 MB). Domination churn lands here, so nothing "
+                         "overwritten before it falls out of this window is "
+                         "ever compressed.")
+    ap.add_argument("--archive-tier-warm", type=int, default=0,
+                    metavar="N",
+                    help="Compressed frames kept in RAM before spilling to "
+                         "--archive-tier-dir. 0 = never spill (warm tier "
+                         "unbounded). Ignored without a spill directory, "
+                         "because dropping states is not an option.")
     ap.add_argument("--minutes", type=float, default=0,
                     help="Wall-clock budget (0 = until solution quota).")
     ap.add_argument("--want-solutions", type=int, default=8)

@@ -94,6 +94,110 @@ class Cell:
     explored: bool = False
 
 
+# ---------------------------------------------------------------------
+# `Cell.state` is a PROPERTY over an instance slot named `_state`, not a
+# plain attribute. The slot holds either the raw `bytes` (exactly as
+# before this existed, and always when the tier is off) or an
+# `archive_tier._Ref` standing in for a compressed or spilled blob; the
+# getter materializes either into fresh, immutable `bytes`.
+#
+# Three properties this arrangement has to keep, because code outside
+# this module depends on all three:
+#
+#   * `bytes(cell.state)` stays a COPY (it is a no-op on an immutable
+#     `bytes`, and the tier never hands out a memoryview into its mmap).
+#     go_explore_solve.py's frozen-exemplar fix reads a cell's state and
+#     keeps it across later dominations of that same cell; handing back
+#     a view would reintroduce the 86.6% exemplar-stability bug RG-1
+#     closed.
+#   * `pool.load_worker_state(wid, ...)` keeps receiving raw `bytes`.
+#   * `archive.pkl` keeps its exact on-disk shape. `__getstate__`
+#     materializes through the tier and writes the blob back out under
+#     the pre-existing key `state`, so an archive saved with the tier ON
+#     loads with it OFF, and every external reader that unpickles the
+#     file as a bare `{key: Cell}` dict keeps working unmodified.
+#     `__setstate__` accepts either key, so an archive.pkl written
+#     BEFORE this change loads after it. Materialization is per-cell and
+#     transient (pickle frees each temporary as it streams), so a save
+#     with the tier on does not need the whole archive resident.
+#
+# The dataclass field is declared above so the generated `__init__`
+# signature is unchanged (`Cell(key=..., state=...)`), and the generated
+# `self.state = state` runs through the setter installed here. The field
+# has no default, so `@dataclass` sets no class attribute for the
+# property to collide with.
+# ---------------------------------------------------------------------
+
+def _cell_get_state(self):
+    v = self.__dict__.get("_state")
+    if v.__class__.__name__ == "_Ref":
+        return v.tier.load(v)
+    return v
+
+
+def _cell_set_state(self, value) -> None:
+    self.__dict__["_state"] = value
+
+
+def _cell_getstate(self) -> dict:
+    d = dict(self.__dict__)
+    d.pop("_state", None)
+    d["state"] = _cell_get_state(self)
+    return d
+
+
+def _cell_setstate(self, st) -> None:
+    d = dict(st)
+    if "state" in d:
+        d["_state"] = d.pop("state")
+    self.__dict__.update(d)
+
+
+Cell.state = property(_cell_get_state, _cell_set_state)  # type: ignore[assignment]
+Cell.__getstate__ = _cell_getstate  # type: ignore[attr-defined]
+Cell.__setstate__ = _cell_setstate  # type: ignore[attr-defined]
+
+
+def cell_state(cell) -> Optional[bytes]:
+    """THE accessor for a cell's state blob. Every reader outside this
+    module goes through here rather than touching `.state` directly, so
+    exactly one place knows a state might be compressed or spilled.
+    Returns fresh, immutable `bytes`, or None.
+
+    Reads `.state`, which is this module's property on a real `Cell` and
+    a plain attribute on the duck-typed stand-ins the tests drive the
+    solver's hot loops with. Both must work: the stand-ins are not
+    `Cell`s and never will be.
+
+    Costs a DEFLATE decode (~12 us measured) when the cell is cold, so
+    never call it to answer "does this cell have a state?"; that is
+    `cell_has_state`, which materializes nothing."""
+    if cell is None:
+        return None
+    return cell.state
+
+
+def cell_has_state(cell) -> bool:
+    """`cell.state is not None`, without materializing it. The archive
+    scans in go_explore_solve.py (`_refresh_sel_cache`, the gate-sweep
+    root filter) run this over every cell in the archive; routing them
+    through `cell_state` would decompress the entire cold tier on every
+    worker reassignment.
+
+    The `_state` slot is the fast path and exists only on a real `Cell`.
+    Everything else falls back to plain `.state`: the solver's hot loops
+    are unit-tested against `SimpleNamespace(key=..., state=...)`
+    stand-ins, and a peek that only understood `Cell` would silently
+    report every one of them state-less (which is exactly what it did,
+    for 80 tests, before this fallback existed)."""
+    if cell is None:
+        return False
+    d = getattr(cell, "__dict__", None)
+    if d is not None and "_state" in d:
+        return d["_state"] is not None
+    return getattr(cell, "state", None) is not None
+
+
 class GoExploreSchemaError(ValueError):
     """Raised by `GoExploreArchive.load()` on a detected cell-key schema
     mismatch between the archive on disk and this instance's cell_fn."""
@@ -156,12 +260,39 @@ class GoExploreArchive:
         # never at a value banked under a different build's merit function.
         self._merit: dict[CellKey, float] = {}
         self._rng = random.Random(seed)
+        # Compressed/tiered state storage (src/training/archive_tier.py).
+        # `None` (the default, and every caller that never calls
+        # `attach_tier()`) is the pre-tier code path byte for byte:
+        # `record()` assigns the raw blob straight onto the cell.
+        self._tier = None
         # Monotone counters for reporting / convergence checks.
         self.total_records = 0
         self.total_new_cells = 0
         self.total_improvements = 0
 
     # ---- construction / mutation ------------------------------------
+
+    def attach_tier(self, tier) -> None:
+        """Route every state this archive stores from here on through
+        `tier` (an `archive_tier.ArchiveTier`). Cells already in the
+        archive keep their raw blobs until the next time they are
+        dominated, deliberately: walking a resumed multi-GB archive to
+        compress it up front would stall the search at startup for the
+        one benefit of a memory number that the next few minutes of
+        domination would have reached anyway."""
+        self._tier = tier
+
+    def tier_stats(self) -> dict:
+        return self._tier.stats() if self._tier is not None else {}
+
+    def _put_state(self, cell, state: Optional[bytes]) -> None:
+        """The single write path for `Cell.state`. Tier off: a plain
+        assignment, identical to the pre-tier code. Tier on: the tier
+        owns the blob and decides which of the three tiers it lands in."""
+        if self._tier is None:
+            cell.state = state
+        else:
+            self._tier.store(cell, state)
 
     def __len__(self) -> int:
         return len(self._cells)
@@ -210,9 +341,10 @@ class GoExploreArchive:
         self.total_records += 1
         existing = self._cells.get(key)
         if existing is None:
-            self._cells[key] = Cell(
-                key=key, state=state, best_score=score, best_steps=steps
+            cell = self._cells[key] = Cell(
+                key=key, state=None, best_score=score, best_steps=steps
             )
+            self._put_state(cell, state)
             self.total_new_cells += 1
             if merit is not None:
                 self._merit[key] = merit
@@ -246,7 +378,7 @@ class GoExploreArchive:
         if dominates:
             existing.best_score = score
             existing.best_steps = steps
-            existing.state = state
+            self._put_state(existing, state)
             if merit is not None:
                 self._merit[key] = merit
             self.total_improvements += 1

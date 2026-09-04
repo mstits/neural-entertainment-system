@@ -1,0 +1,10 @@
+{
+  "source_archive": "runs/ge_2_1_solve/archive.pkl",
+  "source_cells": 5874,
+  "sampling": "every 5th state-bearing cell in sorted-key order, first 1000",
+  "n_blobs": 1000,
+  "blob_bytes": 21164,
+  "concat_sha256": "171cee56f3d1d92806f734ef3adae414835aa5133cbdc50a8ca6dcaba527bbbe",
+  "xz_sha256": "1d027c53421af31903a61b024e82adcfb120ea583d05f47e12cd639f64a4c21b",
+  "note": "Real SMB 2-1 Go-Explore save-states, not zeros. Concatenated and LZMA'd (independent of the codec under test) so a round-trip test has real entropy to work on without carrying 21 MB in the repo."
+}
