@@ -1,0 +1,323 @@
+"""Zelda Level 1 entrance walk, driven by the LANDED adapter's own
+room-transition detector (commit a10ae09).
+
+Room identity, the settle and the transition classifier are imported from
+scripts/go_explore_solve.py and configured from
+configs/zelda_l1_roomgraph.yaml's own solve.room_fp block (config_sha
+f2783324, re-derived at startup and asserted). Nothing here reimplements
+them.
+
+Door candidates are FRAME-derived: a 16x16 overworld block that is >85%
+pure black in env.get_frame()'s play area (screen rows 64..239). The
+sword-cave mouth on the start screen is exactly such a block, which is how
+the pattern was obtained. Walkability for the navigator is the play area's
+modal colour.
+
+Steering only: $0070 (x) and $0084 (y), the two coordinates this project
+re-derived by its own held-direction differential (receipt
+docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json), plus $00EB
+as a screen label in the log. None of them decides what a dungeon is; the
+dungeon test is on the frame.
+"""
+from __future__ import annotations
+import sys, os, time, json, hashlib, heapq, pickle
+from pathlib import Path
+from collections import deque
+import multiprocessing as mp
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+OUT = Path("/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-03")
+sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "scripts"))
+import numpy as np, yaml
+import go_explore_solve as G
+
+ROM = str(REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes")
+ROOT = REPO / "roms/zelda_start.state.bin"
+CFG = yaml.safe_load((REPO / "configs/zelda_l1_roomgraph.yaml").read_text())
+RF = CFG["solve"]["room_fp"]
+assert G.room_fp_config_sha(RF) == "f2783324", G.room_fp_config_sha(RF)
+IDM = G.room_identity_mask(RF)
+KEEP = G.room_fp_keep_mask(RF["hud"])
+SETTLE = int(RF["settle"])
+PAN_ODO = tuple(RF["pan_odo"]); WARP_MIN = int(RF["warp_scene_min"])
+FS = int(CFG["frame_skip"])
+
+BTN = {"up": 0x10, "down": 0x20, "left": 0x40, "right": 0x80, "noop": 0x00}
+MINIMAP = [32 * r + c for r in range(2, 7) for c in range(2, 12)]
+PLAY_Y0 = 64
+BW, BH = 16, 11
+DOOR_DX = (-4, 0, -8, 4, -12)
+
+_env = None
+
+
+def _init():
+    global _env
+    import nes_core
+    _env = nes_core.NESEnvironment(ROM, frame_skip=FS)
+    _env.set_odometer_enabled(True)
+
+
+def room_id(nt):  return G.nt_fingerprint(nt, IDM)
+def hud_byte(nt): return G.hud_signature(nt, KEEP)
+def minimap_sig(nt):
+    return hashlib.blake2b(bytes(nt[i] for i in MINIMAP), digest_size=2).hexdigest()
+
+
+def blockmap(frame):
+    """(walkable[11,16], doors[(bc,br)]) from the rendered frame."""
+    p = frame[PLAY_Y0:PLAY_Y0 + BH * 16].astype(np.int32)
+    key = p[:, :, 0] * 65536 + p[:, :, 1] * 256 + p[:, :, 2]
+    vals, cnts = np.unique(key, return_counts=True)
+    modal = int(vals[cnts.argmax()])
+    g = (key == modal).reshape(BH, 16, BW, 16)
+    b = (key == 0).reshape(BH, 16, BW, 16)
+    gf = g.mean(axis=(1, 3)); bf = b.mean(axis=(1, 3))
+    walk = (gf >= 0.45) & (bf <= 0.85)
+    raw = [(int(bc), int(br)) for br in range(BH) for bc in range(BW)
+           if bf[br, bc] > 0.85]
+    # A dark screen (a cave or dungeon interior) makes almost every block
+    # read "black"; INTERIOR says so rather than sweeping 80 phantom doors.
+    interior = len(raw) > 16
+    doors = [] if interior else [
+        (bc, br) for (bc, br) in raw
+        if br + 1 < BH and walk[br + 1, bc] and (br == 0 or bf[br - 1, bc] <= 0.85)]
+    return walk, doors, interior
+
+
+class Watch:
+    def __init__(self, env):
+        self.env = env
+        self.settled = room_id(bytes(env.peek_nametables()))
+        self.pend = None; self.i = 0; self.events = []
+
+    def step(self, mask, acts):
+        self.env.step(mask); acts.append(mask); self.i += 1
+        nt = bytes(self.env.peek_nametables())
+        h = room_id(nt)
+        self.pend, fired = G.fp_settle(self.pend, h, self.settled,
+                                       self.env.get_odometer(),
+                                       self.env.get_odometer_scene(),
+                                       self.i, SETTLE)
+        if fired is None:
+            return None
+        h2, d_odo, d_scene, _ = fired
+        kind, direction = G.classify_transition(d_odo, d_scene, PAN_ODO, WARP_MIN)
+        self.settled = h2
+        r = self.env.get_ram_range(0, 0x800)
+        ev = {"room": h2, "kind": kind, "dir": direction,
+              "hud": int(hud_byte(nt)), "mm": minimap_sig(nt),
+              "eb": int(r[0xEB]), "x": int(r[0x70]), "y": int(r[0x84]),
+              "d_odo": [int(d_odo[0]), int(d_odo[1])], "d_scene": int(d_scene),
+              "n_acts": len(acts), "state": bytes(self.env.save_state())}
+        self.events.append(ev)
+        return ev
+
+
+
+
+def push_jog(w, acts, d, n, jog):
+    """Hold `d`; when Link stops moving, jog perpendicular for four steps
+    and resume. No walkability model: the game decides what is walkable and
+    the position bytes report it back."""
+    m = BTN[d]; jm = BTN[jog] if jog else None
+    last = None; stuck = 0; i = 0
+    while i < n:
+        r = w.env.get_ram_range(0, 0x800)
+        pos = (int(r[0x70]), int(r[0x84]))
+        stuck = stuck + 1 if pos == last else 0
+        last = pos
+        if stuck >= 3 and jm is not None:
+            for _ in range(4):
+                ev = w.step(jm, acts); i += 1
+                if ev:
+                    return ev
+            stuck = 0
+            continue
+        ev = w.step(m, acts); i += 1
+        if ev:
+            return ev
+    return None
+
+
+def drive_axis(w, acts, axis, target, jog, cap=70):
+    off = 0x70 if axis == "x" else 0x84
+    pos_dirs = ("right", "left") if axis == "x" else ("down", "up")
+    last = None; stuck = 0
+    for _ in range(cap):
+        r = w.env.get_ram_range(0, 0x800)
+        v = int(r[off]); pos = (int(r[0x70]), int(r[0x84]))
+        if abs(v - target) <= 3:
+            return None, True
+        stuck = stuck + 1 if pos == last else 0
+        last = pos
+        if stuck >= 3 and jog:
+            for _ in range(4):
+                ev = w.step(BTN[jog], acts)
+                if ev:
+                    return ev, False
+            stuck = 0
+            continue
+        ev = w.step(BTN[pos_dirs[0] if v < target else pos_dirs[1]], acts)
+        if ev:
+            return ev, False
+    return None, False
+
+
+PERP = {"up": (None, "left", "right"), "down": (None, "left", "right"),
+        "left": (None, "up", "down"), "right": (None, "up", "down")}
+
+
+def probe(args):
+    key, state, kind, arg = args
+    global _env
+    _env.load_state(state)
+    w = Watch(_env); acts = bytearray()
+    for _ in range(2):
+        w.step(0, acts)
+    ev = None
+    if kind == "door":
+        bc, br, dx, jog = arg
+        ev, _ok = drive_axis(w, acts, "x", bc * 16 + dx, jog, cap=70)
+        if ev is None:
+            ev = push_jog(w, acts, "up", 70, jog)
+    else:
+        d, lane, jog = arg
+        if lane is not None:
+            axis = "x" if d in ("up", "down") else "y"
+            tgt = lane * 16 + 6 if axis == "x" else PLAY_Y0 + lane * 16 + 6
+            ev, _ok = drive_axis(w, acts, axis, tgt, jog, cap=70)
+        if ev is None:
+            ev = push_jog(w, acts, d, 95, jog)
+    if ev is not None:
+        for _ in range(26):
+            if w.step(0, acts) is not None:
+                break
+    return key, kind, arg, w.events, bytes(acts), bytes(_env.save_state())
+
+
+def replay(tape):
+    """Re-derive a state from the committed root and the tape alone."""
+    global _env
+    _env.load_state(ROOT.read_bytes())
+    for m in tape:
+        _env.step(int(m))
+    return bytes(_env.save_state())
+
+
+def main():
+    budget = float(sys.argv[1]); nw = int(sys.argv[2])
+    log = open(OUT / "logs" / "walk3.log", "w", buffering=1)
+    _init()
+    root_bytes = ROOT.read_bytes()
+    _env.load_state(root_bytes)
+    for _ in range(6): _env.step(0)
+    nt0 = bytes(_env.peek_nametables())
+    OW_MM = minimap_sig(nt0); DEATH_MM = {"5007"}
+    r0 = _env.get_ram_range(0, 0x800)
+    rk0 = room_id(nt0)
+    nodes = {rk0: {"state": bytes(_env.save_state()), "tape": bytes([0] * 6),
+                   "parent": None, "eb": int(r0[0xEB]), "mm": OW_MM,
+                   "kind": "root", "hud": int(hud_byte(nt0)), "via": None}}
+    log.write(f"root room={rk0:016x} eb={r0[0xEB]:02x} mm={OW_MM} "
+              f"config_sha={G.room_fp_config_sha(RF)} settle={SETTLE} fs={FS}\n")
+
+    def prio(k):  # noqa: E306
+        """Declared-knowledge steering only: Level 1 lies north of the start
+        screen, so a node with a smaller screen-row nibble is expanded first
+        and an interior (a cave) last. Nothing here decides what a dungeon
+        is; that is read off the frame."""
+        eb = nodes[k]["eb"]
+        pen = 400 if nodes[k]["kind"] == "fade" else 0
+        if eb in seen_eb:
+            pen += 200
+        return pen + ((eb >> 4) & 0xF) * 4 + abs((eb & 0xF) - 7)
+
+    pool = mp.Pool(nw, initializer=_init)
+    t0 = time.time(); expanded = set(); hits = []; swept = set(); seen_eb = set()
+    frontier = [(prio(rk0), 0, rk0)]; ctr = 1
+    try:
+        while time.time() - t0 < budget and not hits:
+            if not frontier:
+                break
+            _, _, key = heapq.heappop(frontier)
+            if key in expanded:
+                continue
+            expanded.add(key); seen_eb.add(nodes[key]["eb"])
+            if nodes[key]["state"] is None:
+                nodes[key]["state"] = replay(nodes[key]["tape"])
+            st = nodes[key]["state"]
+            _env.load_state(st)
+            for _ in range(2): _env.step(0)
+            _walk, doors, interior = blockmap(_env.get_frame())
+            door_key = (nodes[key]["eb"], interior)
+            batch = ([] if door_key in swept else
+                     [(key, st, "door", (bc, br, dx, jg))
+                      for (bc, br) in doors for dx in DOOR_DX
+                      for jg in ("left", "right")])
+            swept.add(door_key)
+            for d in ("up", "down"):
+                for ln in (None, 1, 3, 5, 7, 9, 11, 13, 15):
+                    for jg in PERP[d]:
+                        batch.append((key, st, "pan", (d, ln, jg)))
+            for d in ("left", "right"):
+                for ln in (None, 1, 3, 5, 7, 9):
+                    for jg in PERP[d]:
+                        batch.append((key, st, "pan", (d, ln, jg)))
+            if len(expanded) % 10 == 0:
+                with open(OUT / "nodes3.pkl", "wb") as fpk:
+                    pickle.dump(nodes, fpk)
+            log.write(f"{time.time()-t0:7.1f}s expand room={key:016x} "
+                      f"eb={nodes[key]['eb']:02x} interior={interior} doors={doors} "
+                      f"tasks={len(batch)}\n")
+            for k, kind, arg, evs, acts, state in pool.imap_unordered(probe, batch, chunksize=1):
+                if not evs:
+                    continue
+                cum = bytearray(nodes[k]["tape"]); prev = 0; newest = None
+                for ev in evs:
+                    cum.extend(acts[prev:ev["n_acts"]]); prev = ev["n_acts"]
+                    rk = ev["room"]
+                    if rk in nodes:
+                        continue
+                    nodes[rk] = {"state": ev["state"], "tape": bytes(cum), "parent": k,
+                                 "eb": ev["eb"], "mm": ev["mm"], "kind": ev["kind"],
+                                 "hud": ev["hud"], "via": [kind, list(arg)],
+                                 "d_odo": ev["d_odo"], "d_scene": ev["d_scene"],
+                                 "dir": ev["dir"]}
+                    newest = rk
+                    log.write(f"{time.time()-t0:7.1f}s new room={rk:016x} "
+                              f"kind={ev['kind']} dir={ev['dir']} eb={ev['eb']:02x} "
+                              f"mm={ev['mm']} hud={ev['hud']} odo={ev['d_odo']} "
+                              f"tape={len(cum)} via={kind},{arg}\n")
+                    heapq.heappush(frontier, (prio(rk), ctr, rk)); ctr += 1
+                    if ev["mm"] != OW_MM and ev["mm"] not in DEATH_MM:
+                        hits.append(rk)
+                        log.write(f"{time.time()-t0:7.1f}s CANDIDATE room={rk:016x} "
+                                  f"mm={ev['mm']} tape={len(cum)}\n")
+                if hits:
+                    break
+    finally:
+        pool.terminate(); pool.join()
+    summary = {
+        "elapsed_s": round(time.time() - t0, 1),
+        "rooms": len(nodes), "expanded": len(expanded),
+        "ow_minimap_sig": OW_MM, "config_sha": G.room_fp_config_sha(RF),
+        "rom_sha256": hashlib.sha256(Path(ROM).read_bytes()).hexdigest(),
+        "root_state": "roms/zelda_start.state.bin",
+        "root_sha256": hashlib.sha256(root_bytes).hexdigest(),
+        "screens": sorted({"0x%02x" % v["eb"] for v in nodes.values()}),
+        "non_overworld_minimaps": sorted({v["mm"] for v in nodes.values() if v["mm"] != OW_MM}),
+        "hits": ["%016x" % h for h in hits],
+    }
+    for v in nodes.values():
+        v.pop("ev_state", None)
+    (OUT / "walk3_summary.json").write_text(json.dumps(summary, indent=2))
+    with open(OUT / "nodes3.pkl", "wb") as f:
+        pickle.dump(nodes, f)
+    print(json.dumps(summary, indent=2))
+    log.close()
+
+
+if __name__ == "__main__":
+    mp.set_start_method("fork")
+    main()

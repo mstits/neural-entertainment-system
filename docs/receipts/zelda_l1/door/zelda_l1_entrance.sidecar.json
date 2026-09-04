@@ -1,0 +1,40 @@
+{
+  "what": "The Legend of Zelda Level 1 entrance root state, for the EXHIBITION room-graph target configs/zelda_l1_roomgraph.yaml.",
+  "minted": "2026-09-04",
+  "state_blob": "zelda_l1_entrance.state.bin",
+  "state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+  "state_bytes": 21217,
+
+  "tape": "zelda_l1_entrance.tape.bin",
+  "tape_sha256": "5aa0b6ac0b23e401bf9d16930b23d12e3bb925482fdfc17effe56f23641c43bb",
+  "tape_steps_at_frame_skip_4": 509,
+  "tape_emulator_frames": 2036,
+  "tape_encoding": "one byte per solver step, an NES controller button mask (up 0x10, down 0x20, left 0x40, right 0x80, 0x00 no-op); replayed at frame_skip 4, so each byte is four emulator frames",
+
+  "source_root_state": "roms/zelda_start.state.bin",
+  "source_root_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "rom": "roms/Legend of Zelda, The (USA) (Rev A).nes",
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "frame_skip": 4,
+
+  "the_blob_is_a_cache_of_the_tape": "Loading roms/zelda_start.state.bin and stepping the 509 tape bytes reproduces this state byte for byte. Asserted in mint.py and re-derivable with frame_test.py, which prints state_sha256 for the same tape.",
+
+  "witness": {
+    "frame_png": "zelda_l1_entrance_frame.png",
+    "frame_raw_rgb_sha256": "dcf58e1bf5fd88e6c4f45623f1b8f83e78e6a86dffaeda898bbdcfb4dab95486",
+    "status_label_row": "LEVEL-1",
+    "map_panel_sig": "5152",
+    "map_panel_nonblank_tiles": 10,
+    "overworld_and_cave_map_panel_sig": "e7f5",
+    "near_black_play_area_blocks": 0,
+    "reading": "The HUD status bar prints LEVEL-1 and the grey overworld minimap is gone from the map panel; the play area is a lit walled room with door gaps, not a dark cave screen."
+  },
+
+  "room_fp_config_sha": "f2783324",
+  "room_identity_at_entry": "2a04842fe82f81b7",
+  "transition_kind_by_landed_classifier": "fade",
+
+  "ledger": "EXHIBITION. This state buys a root, it buys no claim. Nothing here trains or evaluates a policy, and no FORGE verb is used.",
+  "receipt": "docs/receipts/zelda_l1/door/README.md",
+  "pre_registration": "reports/macos-emulation-and-training/2026-09-03-resolve/ZELDA_L1_PREREG_2026-09-03.md section 4, plus the 2026-09-04 route addendum (PREREG_ADDENDUM_2026-09-04.md)"
+}

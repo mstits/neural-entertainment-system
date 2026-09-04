@@ -1,0 +1,41 @@
+{
+  "elapsed_s": 59.8,
+  "rooms": 44,
+  "expanded": 13,
+  "ow_minimap_sig": "e7f5",
+  "config_sha": "f2783324",
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "root_state": "roms/zelda_start.state.bin",
+  "root_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "screens": [
+    "0x17",
+    "0x18",
+    "0x19",
+    "0x27",
+    "0x28",
+    "0x29",
+    "0x2a",
+    "0x37",
+    "0x38",
+    "0x47",
+    "0x48",
+    "0x57",
+    "0x58",
+    "0x59",
+    "0x66",
+    "0x67",
+    "0x68",
+    "0x69",
+    "0x73",
+    "0x76",
+    "0x77",
+    "0x78"
+  ],
+  "non_overworld_minimaps": [
+    "5007",
+    "5152"
+  ],
+  "hits": [
+    "2a04842fe82f81b7"
+  ]
+}

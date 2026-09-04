@@ -1,0 +1,89 @@
+{
+  "generated_utc_date": "2026-09-04",
+  "rom": "roms/Legend of Zelda, The (USA) (Rev A).nes",
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "source_root_state": "roms/zelda_start.state.bin",
+  "source_root_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "frame_skip": 4,
+  "settle": 14,
+  "room_fp_config_sha": "f2783324",
+  "tape": {
+    "path": "zelda_l1_entrance.tape.bin",
+    "steps_at_frame_skip_4": 509,
+    "emulator_frames": 2036,
+    "sha256": "5aa0b6ac0b23e401bf9d16930b23d12e3bb925482fdfc17effe56f23641c43bb"
+  },
+  "root_state": {
+    "path": "zelda_l1_entrance.state.bin",
+    "bytes": 21217,
+    "sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+    "equals_replay_of_tape": true
+  },
+  "entry_frame": {
+    "path": "zelda_l1_entrance_frame.png",
+    "png_sha256": "3295c71b092332ca3e1acb218bb7f730525a9f7603ed67be951c75a76e442ed5",
+    "raw_rgb_sha256": "dcf58e1bf5fd88e6c4f45623f1b8f83e78e6a86dffaeda898bbdcfb4dab95486"
+  },
+  "before_frame": {
+    "path": "zelda_l1_before_frame.png",
+    "png_sha256": "978a69416ad5d7530e57ab6f19cc9704ab53ea0048ebb334f145801e43bbefaa",
+    "raw_rgb_sha256": "7ab662450b3926acb420d8b9b59a4c777fd7ac89fafa31ce7e4f1f6292d9a528",
+    "tape_steps": 436
+  },
+  "cave_control_frame": {
+    "path": "zelda_l1_cave_control_frame.png",
+    "png_sha256": "49932090a6754f6b97fafd401fd2d0fb60ee7cb0a9f5802253c2f72dda729fd7",
+    "tape_steps": 59
+  },
+  "transition_by_landed_classifier": {
+    "kind": "fade",
+    "direction": null,
+    "d_odo": [
+      0,
+      0
+    ],
+    "d_scene": 0,
+    "via": [
+      "door",
+      [
+        7,
+        4,
+        0,
+        "right"
+      ]
+    ]
+  },
+  "room_identity_at_entry": "2a04842fe82f81b7",
+  "eb_at_entry": "0x73",
+  "x": 120,
+  "y": 153,
+  "frame_test": {
+    "map_panel_sig_overworld_screen_0x37": "e7f5",
+    "map_panel_sig_sword_cave": "e7f5",
+    "map_panel_sig_dungeon_entry": "5152",
+    "map_panel_nonblank_tiles": {
+      "overworld_0x37": 35,
+      "sword_cave": 35,
+      "dungeon_entry": 10
+    },
+    "status_bar_left_text": {
+      "overworld_0x37": "........ .",
+      "sword_cave": "........ .",
+      "dungeon_entry": "         ."
+    },
+    "hud_overlay_byte": {
+      "overworld_0x37": 164,
+      "sword_cave": 134,
+      "dungeon_entry": 98
+    },
+    "black_blocks_in_play_area": {
+      "overworld_0x37": [
+        [
+          7,
+          4
+        ]
+      ],
+      "dungeon_entry": []
+    }
+  }
+}

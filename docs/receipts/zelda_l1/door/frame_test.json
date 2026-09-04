@@ -1,0 +1,88 @@
+{
+  "room_fp_config_sha": "f2783324",
+  "frame_skip": 4,
+  "settle": 14,
+  "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+  "root_state_sha256": "dc862c5ab8497234d2d423fc59340bbbb1bfc880c76756e9b020d08e49eee0b2",
+  "dungeon_entry": {
+    "tape": "zelda_l1_entrance.tape.bin",
+    "tape_steps_at_frame_skip_4": 509,
+    "tape_sha256": "5aa0b6ac0b23e401bf9d16930b23d12e3bb925482fdfc17effe56f23641c43bb",
+    "state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+    "frame_raw_rgb_sha256": "dcf58e1bf5fd88e6c4f45623f1b8f83e78e6a86dffaeda898bbdcfb4dab95486",
+    "room_identity": "2a04842fe82f81b7",
+    "hud_overlay_byte": 98,
+    "map_panel_sig": "5152",
+    "map_panel_nonblank_tiles": 10,
+    "status_label_row": "LEVEL.1",
+    "near_black_block_count": 0,
+    "near_black_blocks": []
+  },
+  "overworld_screen_0x37": {
+    "tape": "zelda_l1_before.tape.bin",
+    "tape_steps_at_frame_skip_4": 436,
+    "tape_sha256": "42c856095d5fce9fa0377f61cae565b2093ce416da8a4feecf044cf3f0d9789c",
+    "state_sha256": "179026474345a4efa319f96551b4414eddf60c26e0b5413f5808dae1cc92d960",
+    "frame_raw_rgb_sha256": "7ab662450b3926acb420d8b9b59a4c777fd7ac89fafa31ce7e4f1f6292d9a528",
+    "room_identity": "b2ff32f0d9846b81",
+    "hud_overlay_byte": 164,
+    "map_panel_sig": "e7f5",
+    "map_panel_nonblank_tiles": 35,
+    "status_label_row": "",
+    "near_black_block_count": 1,
+    "near_black_blocks": [
+      [
+        7,
+        4
+      ]
+    ]
+  },
+  "sword_cave_control": {
+    "tape": "zelda_l1_cave_control.tape.bin",
+    "tape_steps_at_frame_skip_4": 59,
+    "tape_sha256": "64ef7c1f1e7ad7f447839383995177a26ddedec41bb35e4b684e59d7d532f465",
+    "state_sha256": "97b59f4c7f001fc12dc701563d22490efd30d8092515c2780cf131dba61b4a17",
+    "frame_raw_rgb_sha256": "72f1d74c3b5cb4d0178c3c7a96c16e48a078ea1e4f016c7231ef8d9188aab49b",
+    "room_identity": "3dccf241f1f7fc5d",
+    "hud_overlay_byte": 134,
+    "map_panel_sig": "e7f5",
+    "map_panel_nonblank_tiles": 35,
+    "status_label_row": "",
+    "near_black_block_count": 82,
+    "near_black_blocks": [
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        2
+      ],
+      [
+        4,
+        2
+      ],
+      [
+        5,
+        2
+      ],
+      [
+        6,
+        2
+      ],
+      [
+        7,
+        2
+      ],
+      [
+        8,
+        2
+      ],
+      [
+        9,
+        2
+      ],
+      "..."
+    ]
+  }
+}

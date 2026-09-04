@@ -1,0 +1,58 @@
+root room=68d8d8236b2af45d eb=77 mm=e7f5 config_sha=f2783324 settle=14 fs=4
+    0.0s expand room=68d8d8236b2af45d eb=77 interior=False doors=[(4, 1)] tasks=100
+    0.3s new room=3dccf241f1f7fc5d kind=fade dir=None eb=77 mm=e7f5 hud=134 odo=[0, 0] tape=59 via=door,(4, 1, 4, 'right')
+    0.5s new room=6339b605a1cf7fbd kind=pan dir=N eb=67 mm=e7f5 hud=8 odo=[0, -181] tape=83 via=door,(4, 1, -12, 'right')
+    1.3s new room=fe9b6afbd26abf90 kind=pan dir=E eb=78 mm=e7f5 hud=134 odo=[256, 0] tape=85 via=pan,('up', 11, 'right')
+    2.9s new room=1bb9c5febbc4c8ce kind=pan dir=W eb=76 mm=e7f5 hud=134 odo=[-256, 0] tape=61 via=pan,('left', None, None)
+    5.0s expand room=6339b605a1cf7fbd eb=67 interior=False doors=[] tasks=90
+    6.5s new room=5d363de3da008ac3 kind=pan dir=E eb=68 mm=e7f5 hud=8 odo=[256, 0] tape=146 via=pan,('up', 15, None)
+    6.5s new room=64f615c42e3c7708 kind=pan dir=S eb=77 mm=e7f5 hud=8 odo=[0, 176] tape=129 via=pan,('down', None, None)
+    6.7s new room=bc2dae80556be713 kind=warp dir=None eb=67 mm=e7f5 hud=8 odo=[0, 0] tape=181 via=pan,('up', 15, 'left')
+    7.9s new room=d4f912fcd349dbb0 kind=pan dir=W eb=66 mm=e7f5 hud=196 odo=[-256, 0] tape=159 via=pan,('left', None, None)
+    9.4s expand room=5d363de3da008ac3 eb=68 interior=False doors=[] tasks=90
+    9.9s new room=b0efa259b7c25759 kind=pan dir=N eb=58 mm=e7f5 hud=223 odo=[0, -181] tape=230 via=pan,('up', None, 'right')
+   11.3s new room=6eedaada51b4ccaf kind=pan dir=S eb=78 mm=e7f5 hud=226 odo=[0, 181] tape=224 via=pan,('down', None, 'right')
+   14.5s new room=cedcab0b2377d235 kind=fade dir=None eb=68 mm=e7f5 hud=188 odo=[0, 0] tape=319 via=pan,('left', 9, 'down')
+   15.0s new room=4f284e6ce0b2f9fc kind=pan dir=E eb=69 mm=e7f5 hud=8 odo=[256, 0] tape=240 via=pan,('right', 7, 'up')
+   15.6s expand room=b0efa259b7c25759 eb=58 interior=False doors=[] tasks=90
+   16.0s new room=5e879a6b9b999255 kind=pan dir=N eb=48 mm=e7f5 hud=110 odo=[0, -181] tape=283 via=pan,('up', None, 'right')
+   16.1s new room=88d6af1cc2c5c583 kind=pan dir=W eb=57 mm=e7f5 hud=223 odo=[-256, 0] tape=301 via=pan,('up', 1, 'left')
+   16.9s new room=6b00610c69d2585f kind=pan dir=E eb=59 mm=e7f5 hud=221 odo=[256, 0] tape=302 via=pan,('up', 15, None)
+   16.9s new room=ecd523cbe3144b4c kind=pan dir=S eb=68 mm=e7f5 hud=223 odo=[0, 168] tape=277 via=pan,('down', None, None)
+   16.9s new room=58586cfb45961ab1 kind=warp dir=None eb=58 mm=e7f5 hud=31 odo=[0, 0] tape=343 via=pan,('up', 13, 'right')
+   17.0s new room=3e4c7122a4f893ad kind=warp dir=None eb=58 mm=e7f5 hud=221 odo=[0, 0] tape=329 via=pan,('up', 15, 'left')
+   19.7s expand room=5e879a6b9b999255 eb=48 interior=False doors=[] tasks=90
+   20.2s new room=260bfaa7468850f9 kind=pan dir=N eb=38 mm=e7f5 hud=161 odo=[0, -181] tape=355 via=pan,('up', None, 'left')
+   20.3s new room=b758eead9cd3f4be kind=pan dir=W eb=47 mm=e7f5 hud=110 odo=[-256, 0] tape=366 via=pan,('up', 3, 'left')
+   21.1s new room=d840fa9b65bc99dc kind=pan dir=S eb=58 mm=e7f5 hud=110 odo=[0, 176] tape=325 via=pan,('down', None, None)
+   24.7s expand room=260bfaa7468850f9 eb=38 interior=False doors=[] tasks=90
+   25.1s new room=925b7caa0875a656 kind=pan dir=N eb=28 mm=e7f5 hud=43 odo=[0, -181] tape=415 via=pan,('up', None, None)
+   25.7s new room=10aa4307f2bd3104 kind=warp dir=None eb=38 mm=e7f5 hud=209 odo=[0, 0] tape=515 via=pan,('up', 1, 'left')
+   26.6s new room=20a9534860bb655f kind=pan dir=S eb=48 mm=e7f5 hud=161 odo=[0, 136] tape=395 via=pan,('down', None, 'left')
+   28.7s new room=b2ff32f0d9846b81 kind=pan dir=W eb=37 mm=e7f5 hud=164 odo=[-256, 0] tape=436 via=pan,('left', 5, 'down')
+   29.9s expand room=925b7caa0875a656 eb=28 interior=False doors=[] tasks=90
+   30.7s new room=416a17dead4f6f6b kind=warp dir=None eb=28 mm=e7f5 hud=15 odo=[0, 0] tape=536 via=pan,('up', 5, None)
+   31.6s new room=f19608c8e98b262c kind=pan dir=S eb=38 mm=e7f5 hud=43 odo=[0, 160] tape=462 via=pan,('down', None, None)
+   32.1s new room=786f79c27b523fd9 kind=pan dir=E eb=29 mm=e7f5 hud=9 odo=[256, 0] tape=603 via=pan,('up', 13, 'right')
+   33.3s new room=0136a24921e3fb83 kind=pan dir=W eb=27 mm=e7f5 hud=43 odo=[-256, 0] tape=485 via=pan,('left', None, 'up')
+   35.1s expand room=0136a24921e3fb83 eb=27 interior=False doors=[] tasks=90
+   35.6s new room=75522ebb778946a2 kind=pan dir=N eb=17 mm=e7f5 hud=244 odo=[0, -181] tape=544 via=pan,('up', None, 'left')
+   35.6s new room=4f39df22872e006c kind=pan dir=E eb=28 mm=e7f5 hud=43 odo=[256, 0] tape=557 via=pan,('up', None, 'right')
+   41.3s expand room=75522ebb778946a2 eb=17 interior=False doors=[] tasks=90
+   41.8s new room=2ee9b652996efef8 kind=warp dir=None eb=17 mm=e7f5 hud=98 odo=[0, 0] tape=628 via=pan,('up', 5, 'left')
+   41.8s new room=3863adff23f8ceab kind=pan dir=E eb=18 mm=e7f5 hud=216 odo=[256, 0] tape=627 via=pan,('up', None, 'right')
+   42.7s new room=527867b218b827be kind=pan dir=S eb=27 mm=e7f5 hud=244 odo=[0, 168] tape=591 via=pan,('down', None, 'left')
+   45.7s expand room=3863adff23f8ceab eb=18 interior=False doors=[] tasks=90
+   46.3s new room=9343cfd659746e87 kind=fade dir=None eb=18 mm=e7f5 hud=98 odo=[0, 0] tape=714 via=pan,('up', None, None)
+   46.3s new room=905dc4567735011d kind=fade dir=None eb=18 mm=5007 hud=165 odo=[0, 0] tape=738 via=pan,('up', None, None)
+   46.4s new room=a48810d1f533ab77 kind=pan dir=E eb=19 mm=e7f5 hud=216 odo=[256, 0] tape=729 via=pan,('up', 5, 'right')
+   50.4s expand room=a48810d1f533ab77 eb=19 interior=False doors=[] tasks=90
+   50.7s new room=031135b17a442d63 kind=pan dir=W eb=18 mm=e7f5 hud=216 odo=[-128, 0] tape=759 via=pan,('up', None, 'left')
+   51.0s new room=af0667e420e4b293 kind=fade dir=None eb=19 mm=e7f5 hud=98 odo=[0, 0] tape=818 via=pan,('up', 5, 'right')
+   54.9s expand room=786f79c27b523fd9 eb=29 interior=False doors=[] tasks=90
+   55.5s new room=4ead68100c56f5a4 kind=fade dir=None eb=2a mm=e7f5 hud=9 odo=[120, 0] tape=685 via=pan,('up', 5, 'right')
+   55.5s new room=3e824a3281360e7f kind=fade dir=None eb=2a mm=e7f5 hud=9 odo=[104, 0] tape=706 via=pan,('up', 5, 'right')
+   56.6s new room=847925a1cd959664 kind=fade dir=None eb=29 mm=e7f5 hud=15 odo=[0, 0] tape=700 via=pan,('down', None, None)
+   59.3s expand room=b2ff32f0d9846b81 eb=37 interior=False doors=[(7, 4)] tasks=100
+   59.8s new room=2a04842fe82f81b7 kind=fade dir=None eb=73 mm=5152 hud=98 odo=[0, 0] tape=509 via=door,(7, 4, 0, 'right')
+   59.8s CANDIDATE room=2a04842fe82f81b7 mm=5152 tape=509
