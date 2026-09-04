@@ -1,0 +1,165 @@
+{
+  "index": "/var/folders/7g/33n5v5vx12s3ctth8gcqqs700000gn/T/tmpji0fdl2n/room_index.json",
+  "root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+  "root_hud": {
+    "label": "LEVEL.1",
+    "rupees": "0",
+    "keys": "0",
+    "bombs": "0",
+    "b_slot": "2424",
+    "a_slot": "2424",
+    "b_slot_empty": true,
+    "a_slot_empty": true,
+    "hearts_row": "f2656624242424242424"
+  },
+  "root_inventory_key": [
+    "0",
+    "0",
+    "0",
+    "2424",
+    "2424"
+  ],
+  "exemplar_states_decoded": 15,
+  "decode_errors": 0,
+  "distinct_inventory_readings": 2,
+  "inventory_events_vs_root": 1,
+  "readings": {
+    "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": {
+      "hud": {
+        "label": "LEVEL.1",
+        "rupees": "0",
+        "keys": "0",
+        "bombs": "0",
+        "b_slot": "2424",
+        "a_slot": "2424",
+        "b_slot_empty": true,
+        "a_slot_empty": true,
+        "hearts_row": "f2656624242424242424"
+      },
+      "edges": [
+        {
+          "src": 1,
+          "dst": 2,
+          "kind": "fade",
+          "count": 6846,
+          "dst_room_hash": "7a864545dcff85b7"
+        },
+        {
+          "src": 1,
+          "dst": 3,
+          "kind": "fade",
+          "count": 464,
+          "dst_room_hash": "ed5ecea29010b950"
+        },
+        {
+          "src": 2,
+          "dst": 3,
+          "kind": "fade",
+          "count": 1465,
+          "dst_room_hash": "ed5ecea29010b950"
+        },
+        {
+          "src": 0,
+          "dst": 1,
+          "kind": "fade",
+          "count": 8,
+          "dst_room_hash": "59298207ec1dd44c"
+        },
+        {
+          "src": 0,
+          "dst": 7,
+          "kind": "fade",
+          "count": 3,
+          "dst_room_hash": "064635c869a60391"
+        },
+        {
+          "src": 3,
+          "dst": 1,
+          "kind": "fade",
+          "count": 731,
+          "dst_room_hash": "59298207ec1dd44c"
+        },
+        {
+          "src": 3,
+          "dst": 4,
+          "kind": "fade",
+          "count": 1971,
+          "dst_room_hash": "6f2a39611c6421bd"
+        },
+        {
+          "src": 4,
+          "dst": 1,
+          "kind": "fade",
+          "count": 4251,
+          "dst_room_hash": "59298207ec1dd44c"
+        },
+        {
+          "src": 4,
+          "dst": 8,
+          "kind": "fade",
+          "count": 9,
+          "dst_room_hash": "71f83ca29c112436"
+        },
+        {
+          "src": 4,
+          "dst": 7,
+          "kind": "fade",
+          "count": 9,
+          "dst_room_hash": "064635c869a60391"
+        },
+        {
+          "src": 9,
+          "dst": 10,
+          "kind": "pan",
+          "count": 7,
+          "dst_room_hash": "83739c5109e45c05"
+        },
+        {
+          "src": 10,
+          "dst": 9,
+          "kind": "pan",
+          "count": 8,
+          "dst_room_hash": "bcb5447920045378"
+        },
+        {
+          "src": 11,
+          "dst": 12,
+          "kind": "fade",
+          "count": 10,
+          "dst_room_hash": "53aedca5498b1097"
+        },
+        {
+          "src": 8,
+          "dst": 9,
+          "kind": "pan",
+          "count": 1,
+          "dst_room_hash": "bcb5447920045378"
+        }
+      ],
+      "differs_from_root": false
+    },
+    "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": {
+      "hud": {
+        "label": "LEVEL.1",
+        "rupees": "0",
+        "keys": "1",
+        "bombs": "0",
+        "b_slot": "2424",
+        "a_slot": "2424",
+        "b_slot_empty": true,
+        "a_slot_empty": true,
+        "hearts_row": "66666624242424242424"
+      },
+      "edges": [
+        {
+          "src": 5,
+          "dst": 6,
+          "kind": "fade",
+          "count": 9859,
+          "dst_room_hash": "f0aa41eda0251f7e"
+        }
+      ],
+      "differs_from_root": true
+    }
+  }
+}

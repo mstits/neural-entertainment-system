@@ -1,0 +1,300 @@
+{
+  "root": {
+    "png": "root_entrance.png",
+    "room_identity": "2a04842fe82f81b7",
+    "ordinal": 0,
+    "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+    "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83"
+  },
+  "ordinals": {
+    "1": {
+      "png": "room_01_59298207ec1dd44c.png",
+      "room_identity": "59298207ec1dd44c",
+      "from_edge": {
+        "src": 1,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34"
+    },
+    "2": {
+      "png": "room_02_7a864545dcff85b7.png",
+      "room_identity": "7a864545dcff85b7",
+      "from_edge": {
+        "src": 1,
+        "dst": 3,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "b366609b747d180631b1444016f114b536b3f8f5ddd17d7ce20372bba1772b84",
+      "png_sha256": "4cb18f36a5f00ba82e6927d7833937c30a3a7029f656366640a4485f811fd408"
+    },
+    "0": {
+      "png": "room_00_2a04842fe82f81b7.png",
+      "room_identity": "2a04842fe82f81b7",
+      "from_edge": {
+        "src": 0,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "4": {
+      "png": "room_04_6f2a39611c6421bd.png",
+      "room_identity": "6f2a39611c6421bd",
+      "from_edge": {
+        "src": 4,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "5": {
+      "png": "room_05_2c29908f15b718b8.png",
+      "room_identity": "2c29908f15b718b8",
+      "from_edge": {
+        "src": 5,
+        "dst": 6,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8"
+    },
+    "9": {
+      "png": "room_09_bcb5447920045378.png",
+      "room_identity": "bcb5447920045378",
+      "from_edge": {
+        "src": 9,
+        "dst": 10,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "85597d406126358320fb91a80b1c9c8331847c17fa877c98b5e192ebf5427bfd",
+      "png_sha256": "80ac6282281fb04545de8d5fdd775bf3a96f11b4ed0c4280cf7cfab682d9737a"
+    },
+    "10": {
+      "png": "room_10_83739c5109e45c05.png",
+      "room_identity": "83739c5109e45c05",
+      "from_edge": {
+        "src": 10,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "11": {
+      "png": "room_11_a2e05e5e4597c922.png",
+      "room_identity": "a2e05e5e4597c922",
+      "from_edge": {
+        "src": 11,
+        "dst": 12,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "4e936a47d8f58700953fda669256ad7db46f6b931ecb58e0ea80362c18c959e3",
+      "png_sha256": "9e027e95d216a0df6b540fa30f504567eeb9b490bf9f8afc33d16d116908b149"
+    },
+    "8": {
+      "png": "room_08_71f83ca29c112436.png",
+      "room_identity": "71f83ca29c112436",
+      "from_edge": {
+        "src": 8,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "13": {
+      "png": "room_13_383ddf95a5d7581b.png",
+      "room_identity": "383ddf95a5d7581b",
+      "from_edge": {
+        "src": 13,
+        "dst": 14,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "c28cd396a836c5925e90a482a173d3b1a1bfbc64dd07a7ab3f3441ae32d49651",
+      "png_sha256": "c65ae292046bc641bd7cc330d4804fda8de0343617cb992c2f3d25236cba4751"
+    },
+    "14": {
+      "png": "room_14_eb103ae1d7992601.png",
+      "room_identity": "eb103ae1d7992601",
+      "from_edge": {
+        "src": 14,
+        "dst": 19,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "06d82742428b9db895426eec2b6c3b4b8fdaa8af4ba7b9e0ed77e14a9be9718c",
+      "png_sha256": "542c41c017e8853922b2c3ffcb0fa1a11a356d53fc09317893ad2a6095ee09c3"
+    },
+    "16": {
+      "png": "room_16_173ed9fa28ad1780.png",
+      "room_identity": "173ed9fa28ad1780",
+      "from_edge": {
+        "src": 16,
+        "dst": 21,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "a21c8a04c5bdcbb3ec30d569b47ea35d33d1d7c3c4eff50216f34a449a6761df",
+      "png_sha256": "e947c9ee030c3dffd3a81da0b4bc3b7dd397d854f833ff87dd330b4bdc11d8f0"
+    },
+    "15": {
+      "png": "room_15_4057e41e238929bc.png",
+      "room_identity": "4057e41e238929bc",
+      "from_edge": {
+        "src": 20,
+        "dst": 15,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "f8e9daf5106363d8347767b1e512af460e98a8e6778921957a9ef9571657f21f",
+      "png_sha256": "db0e2110d1d858f0f47a64a7d19e831ad13fb0a4bcccc758c5f5f2d06603e3d3"
+    },
+    "22": {
+      "png": "room_22_5e33ed11e6776a2c.png",
+      "room_identity": "5e33ed11e6776a2c",
+      "from_edge": {
+        "src": 22,
+        "dst": 15,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "19": {
+      "png": "room_19_d5ceecbc25d30096.png",
+      "room_identity": "d5ceecbc25d30096",
+      "from_edge": {
+        "src": 19,
+        "dst": 23,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "67a6b947da0163b27b0b8b0f750a09b3294a099ea26cf769887a484c7b5c10a1",
+      "png_sha256": "fc5c38c1b890abfb6c0d6bd13254debc3b471afb86dca6d0e5f85dea1f071694"
+    },
+    "23": {
+      "png": "room_23_b1bbf3264d8def8e.png",
+      "room_identity": "b1bbf3264d8def8e",
+      "from_edge": {
+        "src": 23,
+        "dst": 13,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "18": {
+      "png": "room_18_16c243ee35083f32.png",
+      "room_identity": "16c243ee35083f32",
+      "from_edge": {
+        "src": 18,
+        "dst": 24,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "a218f439bd47c98f63f6ae7d5fb8fcff91208500a52855a86ab6d99527a2e312",
+      "png_sha256": "8362c5d44ea380aa66bb9aa18aa2f1f0619b252b651a5a22ccc20126d05391c1"
+    },
+    "17": {
+      "png": "room_17_086c08878e2a76c2.png",
+      "room_identity": "086c08878e2a76c2",
+      "from_edge": {
+        "src": 17,
+        "dst": 25,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "66f43e8a8381f8a45495890c7364307093213e1921f5b42667b498ac2a78cb1d",
+      "png_sha256": "db384d6d5e19dcd503e7cc71b433381c01e1ec9fa7057509701bd476e0585196"
+    },
+    "25": {
+      "png": "room_25_53d2b886ad607acc.png",
+      "room_identity": "53d2b886ad607acc",
+      "from_edge": {
+        "src": 25,
+        "dst": 17,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "4420b314fa8dbd22fff5f098b490c9d91bc96090d4d92704a2eacc85cd005bab",
+      "png_sha256": "f0af71318f7f5eadc7ac0cd396e9c9336fa5631dd236ea33163f9b25cd1cea07"
+    },
+    "28": {
+      "png": "room_28_37c1cfd7fe1f1d8d.png",
+      "room_identity": "37c1cfd7fe1f1d8d",
+      "from_edge": {
+        "src": 28,
+        "dst": 29,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "e57a92f2f7d7b6c36e52e6a006b109342cfdafdbb325f98cc458f51929a3feb3",
+      "png_sha256": "e9d5ace831ece0a48a8e0017730d97e335a1a61ce13b3159c3a2a0d03f07946d"
+    },
+    "30": {
+      "png": "room_30_612232d37a5d1970.png",
+      "room_identity": "612232d37a5d1970",
+      "from_edge": {
+        "src": 30,
+        "dst": 31,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "2e615b13b95002acb71dbcd3789413758123967d9c02ad6f11ecc7fb86f2a941",
+      "png_sha256": "a782f6aff1f3429751ea0176f7b52aa3bdff2edbd0050b2136be7b5d37b24473"
+    },
+    "31": {
+      "png": "room_31_65a6f85f257c84ae.png",
+      "room_identity": "65a6f85f257c84ae",
+      "from_edge": {
+        "src": 31,
+        "dst": 4,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "e26094d711438ce042481b499b1f459f05715b5cb9c77ce19e5f87fd82738602",
+      "png_sha256": "e6325c1c9c31a79a637b6574d20ed457fad77ac4b10320faa2d59b4a59dff8ee"
+    },
+    "27": {
+      "png": "room_27_e04f52897c175131.png",
+      "room_identity": "e04f52897c175131",
+      "from_edge": {
+        "src": 27,
+        "dst": 32,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "95748d891e108609e05ac0bb3a4c8ead41c08af6a4df065e1c172ee5214c32ca",
+      "png_sha256": "ffb5ca932dcf2ac61954cbeededdc21ca97e484e6596f9669a6bb5b231b1aedf"
+    },
+    "26": {
+      "png": "room_26_0c67da3926529519.png",
+      "room_identity": "0c67da3926529519",
+      "from_edge": {
+        "src": 26,
+        "dst": 30,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "68aa0d0f36304b29bfe23a1cc7c85f785684a69e67da576c89121310911f7339",
+      "png_sha256": "f6799dab800ace1039f0d7536af424dcc8cd0364a7341a7513c760b68e676a56"
+    },
+    "33": {
+      "png": "room_33_5a62503f3752c7be.png",
+      "room_identity": "5a62503f3752c7be",
+      "from_edge": {
+        "src": 33,
+        "dst": 34,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "57ef1b403cb9e6ed8245363621b58f6db44f15463c5d49ad62f5ccb32703d115",
+      "png_sha256": "a0f1cbb838ea88ff23cc3b0fb1f83e333901dfeaa3498e4fe84cc82576be5e00"
+    }
+  },
+  "distinct_rendered_frames": 21,
+  "ordinals_with_a_frame": 25,
+  "ordinal_groups_rendering_an_identical_frame": [
+    [
+      0,
+      4
+    ],
+    [
+      8,
+      10,
+      22,
+      23
+    ]
+  ]
+}

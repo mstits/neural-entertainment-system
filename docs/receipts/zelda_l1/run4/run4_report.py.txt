@@ -1,0 +1,452 @@
+"""Run 4's own numbers, on top of run 1's adjudicate.py method.
+
+adjudicate.py (byte-identical to run 1's committed copy) re-derives section 2
+and reads F1 to F5 and the STALLED rule. This script adds only what sections 10
+and 11 register on top of that:
+
+  * the 60-minute and 120-minute readings of cells, ordinals and depth,
+  * distinct lit LEVEL-1 rooms by the end-of-run frame test at both marks,
+  * F1b, the at-rest-screen count, which is what the Level 1 claim now cites,
+  * F6 and F6b, the two one-sided "it cost something" falsifiers,
+  * F7, the death arm's own "it bought nothing" falsifier,
+  * one_way_door_kills and death_kills, both counters, separately,
+  * the STALLED reading both ways at every five-minute sample,
+  * falsifier margins, stated as distance to threshold.
+
+Every number comes from a run's own committed files. Nothing is quoted from a
+report, and every run 3 baseline this run is compared against is re-derived
+here from run 3's committed receipts, then asserted against the value section
+11 registers, so a method that does not reproduce the baseline fails loudly
+instead of producing an incomparable number.
+
+F1b's reading, stated once and pinned by the assertion below. An ordinal's
+`meta.bbox` is the coordinate box the run stood in while that ordinal was the
+settled room. A box whose two corners are equal is an AT-REST reading: the run
+only ever stood still there. F1b counts the distinct such points among the
+frame-confirmed lit LEVEL-1 ordinals. Under this method run 3 reads 3 at both
+marks, which is the value section 11 registers; the unfiltered distinct-bbox
+count is reported beside it so the filter is auditable rather than believed.
+
+    python run4_report.py <out_dir> <scratch_dir> <rooms_frame_test.json> <dest.json>
+"""
+import json, sys, hashlib
+from collections import deque, Counter
+from pathlib import Path
+
+OUT = Path(sys.argv[1])
+S = Path(sys.argv[2])
+FT_PATH = Path(sys.argv[3])
+FT = json.loads(FT_PATH.read_text())
+DEST = Path(sys.argv[4])
+
+ROOT_HASH = "2a04842fe82f81b7"          # the minted door's room identity
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+RUN2 = REPO / "docs/receipts/zelda_l1/run2_registered"
+RUN3 = REPO / "docs/receipts/zelda_l1/run3"
+
+# The three values section 11 registers as run 4's baselines. Each is
+# re-derived below from the run it belongs to and asserted against these.
+RUN2_DUNGEON_AT_60 = 8                  # F6
+RUN3_DUNGEON_AT_60 = 8                  # F6b
+RUN3_AT_REST_SCREENS = 3                # F1b
+RUN3_FRONTIER_VISITS = 375              # F7
+F7_THRESHOLD = 1875                     # five times run 3's 375
+FRONTIER_BBOX = (0, -905, 0, -905)
+
+rows = [json.loads(l) for l in (OUT / "progress.jsonl").read_text().splitlines() if l.strip()]
+idx = json.loads((OUT / "room_index.json").read_text())
+hashes = idx["hashes"]
+meta = idx.get("meta") or {}
+
+
+def bfs_depth(index):
+    hs = index["hashes"]
+    if ROOT_HASH not in hs:
+        return None
+    root = hs.index(ROOT_HASH)
+    fwd = {}
+    for s_, d in (index.get("adj") or {}).items():
+        for t_ in d:
+            fwd.setdefault(int(s_), set()).add(int(t_))
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    best = max(dist.items(), key=lambda kv: kv[1])
+    return {"root_ordinal": root, "n_ordinals": len(hs), "reached_directed": len(dist),
+            "depth_directed": best[1], "deepest_ordinal": best[0],
+            "deepest_ordinal_hash": hs[best[0]]}
+
+
+def bfs_dist(index):
+    """Directed BFS distance from the root ordinal to every reached ordinal."""
+    hs = index["hashes"]
+    if ROOT_HASH not in hs:
+        return {}
+    root = hs.index(ROOT_HASH)
+    fwd = {}
+    for s_, d in (index.get("adj") or {}).items():
+        for t_ in d:
+            fwd.setdefault(int(s_), set()).add(int(t_))
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+
+def deepest_confirmed(index, confirmed):
+    """The deepest room the run can show a frame for: the largest directed BFS
+    distance from the root over the ordinals the end-of-run frame test
+    classifies as lit LEVEL-1 rooms. The unrestricted deepest ordinal is
+    reported beside it, because that one may be a death screen or a cave."""
+    dist = bfs_dist(index)
+    reached = {o: dist[o] for o in confirmed if o in dist}
+    if not reached:
+        return {"deepest_confirmed_ordinal": None, "deepest_confirmed_distance": None,
+                "confirmed_ordinals_unreached_from_root":
+                    sorted(o for o in confirmed if o not in dist)}
+    o = max(reached, key=lambda k: reached[k])
+    return {
+        "deepest_confirmed_ordinal": o,
+        "deepest_confirmed_distance": reached[o],
+        "deepest_confirmed_room_hash": index["hashes"][o],
+        "confirmed_ordinals_reached_from_root": sorted(reached),
+        "confirmed_ordinals_unreached_from_root":
+            sorted(o_ for o_ in confirmed if o_ not in dist),
+        "distance_per_confirmed_ordinal": {str(k): v for k, v in sorted(reached.items())},
+    }
+
+
+def row_at(seconds):
+    """The last 60 s progress row at or before `seconds`."""
+    prior = [r for r in rows if r.get("elapsed_s", 0) <= seconds]
+    return prior[-1] if prior else None
+
+
+def bbox_of(index_meta, ordinal):
+    m = index_meta.get(str(ordinal))
+    return tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+
+
+def at_rest_screens(index_meta, ordinals):
+    """F1b. Distinct at-rest coordinate points among `ordinals`: the ordinals
+    whose bbox has both corners equal, grouped by that point."""
+    groups, moving = {}, []
+    for o in ordinals:
+        b = bbox_of(index_meta, o)
+        if b is None:
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            groups.setdefault((b[0], b[1]), []).append(int(o))
+        else:
+            moving.append(int(o))
+    return {
+        "count": len(groups),
+        "screens": [{"point": list(k), "ordinals": sorted(v)}
+                    for k, v in sorted(groups.items())],
+        "ordinals_with_a_moving_bbox_excluded": sorted(moving),
+        "distinct_bbox_unfiltered": len({bbox_of(index_meta, o) for o in ordinals
+                                         if bbox_of(index_meta, o) is not None}),
+    }
+
+
+def frontier_visits(index_meta):
+    """F7. Summed meta.visits over the ordinals whose bbox is the frontier
+    point, whatever the frame test makes of them."""
+    ords = sorted(int(o) for o, m in index_meta.items()
+                  if tuple(m.get("bbox") or ()) == FRONTIER_BBOX)
+    total = sum(index_meta[str(o)]["visits"] for o in ords)
+    return {"ordinals": ords, "visits": total}
+
+
+# ---- baselines, re-derived from their own committed receipts, never quoted
+r2ft = json.loads((RUN2 / "rooms_frame_test.json").read_text())
+run2_dungeon = sorted(int(o) for o in (r2ft.get("dungeon_ordinals") or []))
+assert len(run2_dungeon) == RUN2_DUNGEON_AT_60, (run2_dungeon, RUN2_DUNGEON_AT_60)
+
+r3ft = json.loads((RUN3 / "rooms_frame_test.json").read_text())
+r3idx = json.loads((RUN3 / "room_index.json").read_text())
+r3idx60 = json.loads((RUN3 / "room_index_min60.json").read_text())
+r3meta = r3idx["meta"]
+r3_dungeon = sorted(int(o) for o in (r3ft.get("dungeon_ordinals") or []))
+r3_n60 = len(r3idx60["hashes"])
+r3_dungeon_at_60 = [o for o in r3_dungeon if o < r3_n60]
+assert len(r3_dungeon_at_60) == RUN3_DUNGEON_AT_60, (r3_dungeon_at_60, RUN3_DUNGEON_AT_60)
+r3_screens_120 = at_rest_screens(r3meta, r3_dungeon)
+r3_screens_60 = at_rest_screens(r3meta, r3_dungeon_at_60)
+assert r3_screens_120["count"] == RUN3_AT_REST_SCREENS, r3_screens_120
+assert r3_screens_60["count"] == RUN3_AT_REST_SCREENS, r3_screens_60
+r3_frontier = frontier_visits(r3meta)
+assert r3_frontier["visits"] == RUN3_FRONTIER_VISITS, r3_frontier
+
+# ---- the ordinal set as it stood at minute 60
+snap60 = S / "room_index_min60.json"
+idx60 = json.loads(snap60.read_text()) if snap60.exists() else None
+n60_from_snapshot = len(idx60["hashes"]) if idx60 else None
+r60 = row_at(3600)
+n60_from_progress = (r60 or {}).get("rooms")
+n60 = n60_from_snapshot if n60_from_snapshot is not None else n60_from_progress
+
+dungeon = sorted(int(o) for o in (FT.get("dungeon_ordinals") or []))
+overworld = sorted(int(o) for o in (FT.get("overworld_ordinals") or []))
+game_over = sorted(int(o) for o in (FT.get("game_over_ordinals") or []))
+
+dungeon_at_60 = [o for o in dungeon if n60 is not None and o < n60]
+dungeon_at_120 = dungeon
+
+screens_60 = at_rest_screens(meta, dungeon_at_60)
+screens_120 = at_rest_screens(meta, dungeon_at_120)
+frontier = frontier_visits(meta)
+
+last = rows[-1]
+
+# ---- the two terminal arms, each its own counter
+door_final = last.get("one_way_door_kills")
+door_at_60 = (r60 or {}).get("one_way_door_kills")
+door_first = next((r.get("elapsed_s") for r in rows
+                   if isinstance(r.get("one_way_door_kills"), int)
+                   and r["one_way_door_kills"] > 0), None)
+door_present = any(r.get("one_way_door_kills") is not None for r in rows)
+
+death_final = last.get("death_kills")
+death_at_60 = (r60 or {}).get("death_kills")
+death_first = next((r.get("elapsed_s") for r in rows
+                    if isinstance(r.get("death_kills"), int)
+                    and r["death_kills"] > 0), None)
+death_present = all(r.get("death_kills") is not None for r in rows)
+
+# ---- STALLED, both ways, at every five-minute sample
+samples = []
+sp = S / "samples.jsonl"
+if sp.exists():
+    for line in sp.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            samples.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+
+stall_table = []
+for s_ in samples:
+    av = s_.get("stall_archive_verdict") or {}
+    lr = s_.get("last_row") or {}
+    stall_table.append({
+        "sample": s_.get("sample"),
+        "minute_mark": s_.get("minute_mark"),
+        "elapsed_s": lr.get("elapsed_s"),
+        "cells": s_.get("cells"),
+        "rooms_reported": s_.get("rooms_reported"),
+        "rooms_rederived_from_index": s_.get("rooms_rederived_from_index"),
+        "depth_directed": (s_.get("graph") or {}).get("depth_directed"),
+        "one_way_door_kills": lr.get("one_way_door_kills"),
+        "death_kills": lr.get("death_kills"),
+        "loadavg": s_.get("loadavg"),
+        "stall_archive_verdict": av.get("verdict") if isinstance(av, dict) else av,
+        "stall_archive_reason": av.get("reason") if isinstance(av, dict) else None,
+        "stall_campaign_below_elapsed_floor": s_.get("stall_campaign_below_floor"),
+    })
+
+# ---- F1's margin, recomputed here as a distance rather than a boolean
+flat, best_flat, best_at = 0, 0, None
+prev = None
+for r in rows:
+    if prev is not None and r.get("rooms") == prev.get("rooms") and r["steps"] > prev["steps"]:
+        flat += 1
+        if flat > best_flat:
+            best_flat, best_at = flat, r["elapsed_s"]
+    else:
+        flat = 0
+    prev = r
+
+outdeg = Counter()
+for s_, d in (idx.get("adj") or {}).items():
+    outdeg[int(s_)] += len(d)
+max_outdeg = max(outdeg.values()) if outdeg else 0
+
+f6_fired = (len(dungeon_at_60) < RUN2_DUNGEON_AT_60) if n60 is not None else None
+f6b_fired = (len(dungeon_at_60) < RUN3_DUNGEON_AT_60) if n60 is not None else None
+f7_fired = frontier["visits"] < F7_THRESHOLD
+
+margins = {
+    "F1_room_graph_stops_growing": {
+        "threshold": "15 consecutive flat 60 s samples while steps rise",
+        "measured_longest_flat_run": best_flat,
+        "margin_samples_to_threshold": 15 - best_flat,
+        "ended_at_elapsed_s": best_at,
+        "fired": best_flat >= 15,
+    },
+    "F2_identity_fragments": {
+        "threshold": "rooms > 200 or room_cap_hits > 0",
+        "measured_rooms": last.get("rooms"),
+        "measured_room_cap_hits": last.get("room_cap_hits"),
+        "margin_rooms_to_threshold": 200 - (last.get("rooms") or 0),
+        "fired": (last.get("rooms", 0) > 200) or (last.get("room_cap_hits", 0) > 0),
+    },
+    "F3_identity_collapses": {
+        "threshold": "rooms <= 3 and edges_pan + edges_fade == 0 after 10 minutes",
+        "measured_rooms_at_10min": (row_at(600) or {}).get("rooms"),
+        "measured_edges_at_10min": ((row_at(600) or {}).get("edges_pan", 0)
+                                    + (row_at(600) or {}).get("edges_fade", 0)),
+        "fired": bool(row_at(600) and (row_at(600).get("rooms", 0) <= 3)
+                      and ((row_at(600).get("edges_pan", 0)
+                            + row_at(600).get("edges_fade", 0)) == 0)),
+    },
+    "F4_graph_is_a_line": {
+        "threshold": "no ordinal with out-degree >= 2 after 30 minutes",
+        "measured_max_out_degree": max_outdeg,
+        "ordinals_with_out_degree_ge_2": sorted(o for o, n in outdeg.items() if n >= 2),
+        "fired": max_outdeg < 2,
+    },
+    "F5_unwitnessed_clear": {
+        "threshold": "any solutions > 0 whose frame witness fails section 3",
+        "measured_solutions": last.get("solutions"),
+        "note": "solutions is a compile-time constant 0 under this profile's "
+                "no_clear_predicate; it is never a search result",
+        "fired": (last.get("solutions") or 0) > 0,
+    },
+    "F6_door_rule_costs_dungeon_rooms": {
+        "threshold": "fewer distinct lit LEVEL-1 room ordinals at the 60-minute "
+                     "mark than run 2's 8",
+        "run2_baseline_rederived_from_run2_receipt": len(run2_dungeon),
+        "run2_dungeon_ordinals": run2_dungeon,
+        "run4_ordinals_minted_by_minute_60": n60,
+        "run4_dungeon_ordinals_at_60": dungeon_at_60,
+        "run4_dungeon_rooms_at_60": len(dungeon_at_60),
+        "margin_rooms_vs_run2": (len(dungeon_at_60) - len(run2_dungeon))
+                                if n60 is not None else None,
+        "fired": f6_fired,
+        "verdict": (None if f6_fired is None else
+                    ("REFUTED for this target: the one-way door cost more dungeon "
+                     "rooms than it bought, and the rule is turned back off"
+                     if f6_fired else
+                     "not refuted at the 60-minute mark; one-sided by registration, "
+                     "so this does not confirm the rule")),
+    },
+    "F6b_death_arm_costs_dungeon_rooms": {
+        "threshold": "fewer distinct lit LEVEL-1 room ordinals at the 60-minute "
+                     "mark than run 3's 8",
+        "run3_baseline_rederived_from_run3_receipts": len(r3_dungeon_at_60),
+        "run3_dungeon_ordinals_at_60": r3_dungeon_at_60,
+        "run3_ordinals_minted_by_minute_60": r3_n60,
+        "run4_dungeon_rooms_at_60": len(dungeon_at_60),
+        "margin_rooms_vs_run3": (len(dungeon_at_60) - len(r3_dungeon_at_60))
+                                if n60 is not None else None,
+        "fired": f6b_fired,
+        "verdict": (None if f6b_fired is None else
+                    ("REFUTED for this target: the death arm cost dungeon rooms, "
+                     "and it is turned back off"
+                     if f6b_fired else
+                     "not refuted at the 60-minute mark; one-sided by registration, "
+                     "so this does not confirm the arm")),
+    },
+    "F7_death_arm_buys_no_redirection": {
+        "threshold": "summed meta.visits over the ordinals whose meta.bbox equals "
+                     "[0,-905,0,-905] below 1,875, five times run 3's 375",
+        "run3_baseline_rederived_from_run3_receipt": r3_frontier,
+        "run4_frontier_ordinals": frontier["ordinals"],
+        "run4_frontier_visits": frontier["visits"],
+        "margin_visits_to_threshold": frontier["visits"] - F7_THRESHOLD,
+        "fired": f7_fired,
+        "verdict": ("REFUTED for this target: the death arm bought no measurable "
+                    "redirection toward the frontier, and it is turned back off"
+                    if f7_fired else
+                    "not refuted; one-sided by registration, so this does not "
+                    "confirm the arm"),
+    },
+    "F1b_at_rest_screen_count": {
+        "note": "a metric correction, not a threshold. From section 11 on, THIS "
+                "number, not the ordinal count, is what the Level 1 claim cites.",
+        "method": "distinct at-rest coordinate points (bbox with both corners "
+                  "equal) among the frame-confirmed lit LEVEL-1 ordinals",
+        "run3_baseline_rederived_at_60": r3_screens_60,
+        "run3_baseline_rederived_at_120": r3_screens_120,
+        "run4_at_60": screens_60,
+        "run4_at_120": screens_120,
+        "run4_ordinals_at_60": n60,
+        "run4_ordinals_at_120": len(hashes),
+    },
+}
+
+out = {
+    "run": "zelda_l1 run 4",
+    "out_dir": str(OUT),
+    "scratch_dir": str(S),
+    "progress_rows": len(rows),
+    "progress_sha256": hashlib.sha256((OUT / "progress.jsonl").read_bytes()).hexdigest(),
+    "room_index_sha256": hashlib.sha256((OUT / "room_index.json").read_bytes()).hexdigest(),
+    "rooms_frame_test_sha256": hashlib.sha256(FT_PATH.read_bytes()).hexdigest(),
+    "at_60_minutes": {
+        "progress_row": r60,
+        "cells": (r60 or {}).get("cells"),
+        "ordinals_reported": n60_from_progress,
+        "ordinals_from_index_snapshot": n60_from_snapshot,
+        "graph_from_index_snapshot": (bfs_depth(idx60) if idx60 else None),
+        "deepest_frame_confirmed_dungeon_room":
+            (deepest_confirmed(idx60, dungeon_at_60) if idx60 else None),
+        "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": len(dungeon_at_60),
+        "lit_level_1_ordinals": dungeon_at_60,
+        "distinct_at_rest_screens_F1b": screens_60["count"],
+        "one_way_door_kills": door_at_60,
+        "death_kills": death_at_60,
+    },
+    "at_120_minutes": {
+        "progress_row": last,
+        "cells": last.get("cells"),
+        "ordinals_reported": last.get("rooms"),
+        "ordinals_rederived_from_index": len(hashes),
+        "graph_from_end_of_run_index": bfs_depth(idx),
+        "deepest_frame_confirmed_dungeon_room": deepest_confirmed(idx, dungeon_at_120),
+        "distinct_lit_level_1_ordinals_by_frame_test": len(dungeon_at_120),
+        "lit_level_1_ordinals": dungeon_at_120,
+        "distinct_at_rest_screens_F1b": screens_120["count"],
+        "overworld_ordinals": overworld,
+        "game_over_ordinals": game_over,
+        "one_way_door_kills": door_final,
+        "death_kills": death_final,
+    },
+    "terminal_arms": {
+        "one_way_door": {
+            "armed": True,
+            "telemetry_field_present_in_progress": door_present,
+            "lineages_ended_final": door_final,
+            "lineages_ended_by_60_minutes": door_at_60,
+            "first_elapsed_s_with_a_kill": door_first,
+        },
+        "death": {
+            "armed": True,
+            "telemetry_field_on_every_row_including_zero": death_present,
+            "lineages_ended_final": death_final,
+            "lineages_ended_by_60_minutes": death_at_60,
+            "first_elapsed_s_with_a_kill": death_first,
+        },
+        "note": "two counters, not one merged counter: one that moved and one "
+                "that did not is a reading, a sum is not",
+    },
+    "hud_inventory_from_nametable_tiles": {
+        "distinct_inventory_readings": FT.get("distinct_inventory_readings"),
+        "inventory_events_vs_root": FT.get("inventory_events_vs_root"),
+        "root_reading": FT.get("root_reading"),
+        "events": FT.get("inventory_events"),
+    },
+    "stalled_both_ways_per_5_minutes": stall_table,
+    "falsifier_margins": margins,
+}
+
+DEST.write_text(json.dumps(out, indent=2) + "\n")
+printable = {k: v for k, v in out.items()
+             if k not in ("stalled_both_ways_per_5_minutes",
+                          "hud_inventory_from_nametable_tiles")}
+printable["stall_verdicts_seen"] = sorted({str(r["stall_archive_verdict"]) for r in stall_table})
+printable["stall_samples"] = len(stall_table)
+print(json.dumps(printable, indent=2))

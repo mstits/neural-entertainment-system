@@ -1,0 +1,92 @@
+#!/bin/zsh
+# Registered Zelda Level 1 run 4: 120 minutes, 8 workers, seed 1234, the
+# one-way door armed and the death arm armed via
+# configs/zelda_l1_roomgraph_run4.yaml.
+# Section 11 of the pre-registration is the registration; this script is the
+# record of what actually launched.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/run4"
+OUT="$S/out"
+mkdir -p "$OUT"
+
+L="$S/loadavg_timeline.txt"
+print -r -- "# loadavg timeline, registered Zelda Level 1 run 4 ($(sysctl -n hw.logicalcpu) logical cores)" > "$L"
+print -r -- "$(date -u +%FT%TZ) $(sysctl -n vm.loadavg)  BEFORE" >> "$L"
+
+# root verification, before launch, by hash; abort on mismatch
+ROOT="$R/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+WANT=528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0
+GOT=$(shasum -a 256 "$ROOT" | awk '{print $1}')
+print -r -- "root_sha256_expected $WANT" > "$S/root_verify.txt"
+print -r -- "root_sha256_measured $GOT" >> "$S/root_verify.txt"
+if [[ "$GOT" != "$WANT" ]]; then print -r -- "ROOT MISMATCH, ABORT" >> "$S/root_verify.txt"; exit 2; fi
+print -r -- "match true" >> "$S/root_verify.txt"
+
+# profile verification, before launch, by hash; abort on mismatch
+PROF="$R/configs/zelda_l1_roomgraph_run4.yaml"
+PWANT=55bc17a0186959c163a99304d7e848910654f6c233af104d16c35e39c3aae771
+PGOT=$(shasum -a 256 "$PROF" | awk '{print $1}')
+print -r -- "profile_sha256_expected $PWANT" >> "$S/root_verify.txt"
+print -r -- "profile_sha256_measured $PGOT" >> "$S/root_verify.txt"
+if [[ "$PGOT" != "$PWANT" ]]; then print -r -- "PROFILE MISMATCH, ABORT" >> "$S/root_verify.txt"; exit 3; fi
+print -r -- "profile_match true" >> "$S/root_verify.txt"
+
+# every-5-minutes loadavg logger
+nohup "$S/scripts/loadavg_logger.sh" "$L" 300 >/dev/null 2>&1 &
+print -r -- $! > "$S/loadavg_logger.pid"
+
+cd "$R"
+nohup caffeinate -is .venv/bin/python scripts/go_explore_solve.py \
+  --out "$OUT" \
+  --root-state docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin \
+  --profile configs/zelda_l1_roomgraph_run4.yaml \
+  --workers 8 --minutes 120 --seed 1234 --max-steps 12000000 \
+  > "$S/run4.stdout.log" 2>&1 &
+SOLVER=$!
+print -r -- $SOLVER > "$S/solver.pid"
+T0=$(python3 -c 'import time;print(repr(time.time()))')
+print -r -- "$T0" > "$S/t0.txt"
+print -r -- "$(date -u +%FT%TZ) $(sysctl -n vm.loadavg)  AT LAUNCH pid=$SOLVER t0=$T0" >> "$L"
+
+# the seed record section 11 requires: the launcher's own word, written at launch
+ROMP="$R/roms/Legend of Zelda, The (USA) (Rev A).nes"
+{
+  print -r -- "run zelda_l1 run 4"
+  print -r -- "launched_utc $(date -u +%FT%TZ)"
+  print -r -- "t0_epoch $T0"
+  print -r -- "solver_pid $SOLVER"
+  print -r -- "seed 1234"
+  print -r -- "workers 8"
+  print -r -- "minutes 120"
+  print -r -- "max_steps 12000000"
+  print -r -- "resume_archive none"
+  print -r -- "hw_flags none"
+  print -r -- "repo_commit $(git -C "$R" rev-parse HEAD)"
+  print -r -- "profile_path configs/zelda_l1_roomgraph_run4.yaml"
+  print -r -- "profile_sha256 $PGOT"
+  print -r -- "root_path docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+  print -r -- "root_sha256 $GOT"
+  print -r -- "rom_path roms/Legend of Zelda, The (USA) (Rev A).nes"
+  print -r -- "rom_sha256 $(shasum -a 256 "$ROMP" | awk '{print $1}')"
+  print -r -- "solver_path scripts/go_explore_solve.py"
+  print -r -- "solver_sha256 $(shasum -a 256 "$R/scripts/go_explore_solve.py" | awk '{print $1}')"
+  print -r -- "out_dir $OUT"
+  print -r -- "argv caffeinate -is .venv/bin/python scripts/go_explore_solve.py --out $OUT --root-state docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin --profile configs/zelda_l1_roomgraph_run4.yaml --workers 8 --minutes 120 --seed 1234 --max-steps 12000000"
+} > "$S/seed.txt"
+
+# five-minute sampler, 24 marks over 120 minutes
+nohup "$R/.venv/bin/python" "$S/scripts/sample.py" "$OUT" "$S/samples.jsonl" 24 300 "$T0" \
+  > "$S/sample.log" 2>&1 &
+print -r -- $! > "$S/sampler.pid"
+
+nohup "$R/.venv/bin/python" "$S/scripts/hud_sampler.py" "$OUT" "$S" 24 300 "$T0" "$S/scripts" \
+  > "$S/hud_sample.log" 2>&1 &
+print -r -- $! > "$S/hud_sampler.pid"
+
+# F6 and F6b need the 60-minute ordinal set frozen as a file
+nohup "$R/.venv/bin/python" "$S/scripts/snap60.py" "$OUT" "$S" "$T0" 3600 \
+  > "$S/snap60.log" 2>&1 &
+print -r -- $! > "$S/snap60.pid"
+
+print -r -- "launched solver=$SOLVER t0=$T0"

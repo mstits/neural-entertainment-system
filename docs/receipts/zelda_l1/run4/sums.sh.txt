@@ -1,0 +1,17 @@
+#!/bin/zsh
+# SHA256SUMS over every file in the run 4 receipts directory, itself excluded,
+# then verified. Run last, after the gate delta is written, so the manifest
+# covers the directory as it is committed.
+set -e
+D=/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run4
+cd "$D"
+rm -f SHA256SUMS
+find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort \
+  | while IFS= read -r f; do shasum -a 256 "$f"; done > SHA256SUMS
+bad=$(shasum -a 256 -c SHA256SUMS 2>&1 | grep -v ': OK$' || true)
+if [[ -n "$bad" ]]; then
+  print -r -- "SHA256SUMS VERIFY FAILED"
+  print -r -- "$bad"
+  exit 1
+fi
+print -r -- "SHA256SUMS covers $(wc -l < SHA256SUMS | tr -d ' ') files and verifies clean"

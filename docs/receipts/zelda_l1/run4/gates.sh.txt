@@ -1,0 +1,32 @@
+#!/bin/zsh
+# The three gates, read the same way run 3's receipts read them.
+#   gates.sh baseline <dest>   - clean tree, before anything is staged
+#   gates.sh delta    <dest>   - with the run 4 receipts staged
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+MODE="$1"; DEST="$2"
+cd "$R"
+{
+  if [[ "$MODE" == "baseline" ]]; then
+    print -r -- "# gate baseline for the run 4 RECEIPTS commit, taken at $(date -u +%FT%TZ), repo $(git rev-parse HEAD), tree clean apart from untracked run 4 receipts"
+  else
+    print -r -- "# gate delta for the run 4 RECEIPTS commit, taken at $(date -u +%FT%TZ), with the run 4 receipts staged"
+    print -r -- "# baseline for comparison: docs/receipts/zelda_l1/run4/gate_receipts_baseline.txt"
+  fi
+  print -r -- "## zelda subset: tests/test_zelda_l1_roomgraph.py tests/test_zelda_purity_quarantine.py"
+  .venv/bin/python -m pytest -q tests/test_zelda_l1_roomgraph.py tests/test_zelda_purity_quarantine.py 2>&1 | tail -3
+  print -r -- "## claims subset: tests/test_readme_claims.py tests/test_readme_compat_claims.py tests/test_readme_protocol_claims.py tests/test_forge_spec_claims.py"
+  .venv/bin/python -m pytest -q tests/test_readme_claims.py tests/test_readme_compat_claims.py tests/test_readme_protocol_claims.py tests/test_forge_spec_claims.py 2>&1 | tail -2
+  print -r -- "## purity engine scan"
+  .venv/bin/python tests/purity_engine_scan.py | tail -1
+  print -r -- "## room_fp config_sha (unmoved: neither arm is an identity knob)"
+  for f in zelda_l1_roomgraph.yaml zelda_l1_roomgraph_run3.yaml zelda_l1_roomgraph_run4.yaml; do
+    print -r -- "  $f $(.venv/bin/python -c "import sys, yaml; sys.path.insert(0, '.'); from scripts.go_explore_solve import GenericGame; print(GenericGame(yaml.safe_load(open('configs/$f'))).room_fp_sha)")"
+  done
+  print -r -- "## run 1, 2 and 3 receipts still verify against their own SHA256SUMS"
+  for d in run1 run2_registered run3; do
+    n=$( (cd "docs/receipts/zelda_l1/$d" && shasum -a 256 -c SHA256SUMS 2>&1 | grep -vc ': OK$') || true )
+    print -r -- "  $d non-OK lines: $n"
+  done
+} > "$DEST" 2>&1
+cat "$DEST"

@@ -1,0 +1,123 @@
+{
+  "index": "/var/folders/7g/33n5v5vx12s3ctth8gcqqs700000gn/T/tmpejf9h3xj/room_index.json",
+  "root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+  "root_hud": {
+    "label": "LEVEL.1",
+    "rupees": "0",
+    "keys": "0",
+    "bombs": "0",
+    "b_slot": "2424",
+    "a_slot": "2424",
+    "b_slot_empty": true,
+    "a_slot_empty": true,
+    "hearts_row": "f2656624242424242424"
+  },
+  "root_inventory_key": [
+    "0",
+    "0",
+    "0",
+    "2424",
+    "2424"
+  ],
+  "exemplar_states_decoded": 9,
+  "decode_errors": 0,
+  "distinct_inventory_readings": 2,
+  "inventory_events_vs_root": 1,
+  "readings": {
+    "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": {
+      "hud": {
+        "label": "LEVEL.1",
+        "rupees": "0",
+        "keys": "0",
+        "bombs": "0",
+        "b_slot": "2424",
+        "a_slot": "2424",
+        "b_slot_empty": true,
+        "a_slot_empty": true,
+        "hearts_row": "f2656624242424242424"
+      },
+      "edges": [
+        {
+          "src": 1,
+          "dst": 2,
+          "kind": "fade",
+          "count": 2261,
+          "dst_room_hash": "7a864545dcff85b7"
+        },
+        {
+          "src": 1,
+          "dst": 3,
+          "kind": "fade",
+          "count": 152,
+          "dst_room_hash": "ed5ecea29010b950"
+        },
+        {
+          "src": 2,
+          "dst": 3,
+          "kind": "fade",
+          "count": 447,
+          "dst_room_hash": "ed5ecea29010b950"
+        },
+        {
+          "src": 0,
+          "dst": 1,
+          "kind": "fade",
+          "count": 5,
+          "dst_room_hash": "59298207ec1dd44c"
+        },
+        {
+          "src": 0,
+          "dst": 7,
+          "kind": "fade",
+          "count": 2,
+          "dst_room_hash": "064635c869a60391"
+        },
+        {
+          "src": 3,
+          "dst": 1,
+          "kind": "fade",
+          "count": 203,
+          "dst_room_hash": "59298207ec1dd44c"
+        },
+        {
+          "src": 3,
+          "dst": 4,
+          "kind": "fade",
+          "count": 474,
+          "dst_room_hash": "6f2a39611c6421bd"
+        },
+        {
+          "src": 4,
+          "dst": 1,
+          "kind": "fade",
+          "count": 1107,
+          "dst_room_hash": "59298207ec1dd44c"
+        }
+      ],
+      "differs_from_root": false
+    },
+    "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": {
+      "hud": {
+        "label": "LEVEL.1",
+        "rupees": "0",
+        "keys": "1",
+        "bombs": "0",
+        "b_slot": "2424",
+        "a_slot": "2424",
+        "b_slot_empty": true,
+        "a_slot_empty": true,
+        "hearts_row": "66666624242424242424"
+      },
+      "edges": [
+        {
+          "src": 5,
+          "dst": 6,
+          "kind": "fade",
+          "count": 1700,
+          "dst_room_hash": "f0aa41eda0251f7e"
+        }
+      ],
+      "differs_from_root": true
+    }
+  }
+}

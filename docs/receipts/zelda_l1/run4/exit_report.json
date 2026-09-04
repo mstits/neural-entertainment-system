@@ -1,0 +1,68 @@
+{
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/run4/out",
+  "rooms_frame_test": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/run4/rooms_frame_test.json",
+  "n_ordinals": 36,
+  "ordinal_classes": {
+    "dungeon": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      8,
+      9,
+      10,
+      11,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      22,
+      23,
+      25,
+      26,
+      27,
+      28,
+      30,
+      31,
+      33
+    ],
+    "overworld": [],
+    "game_over": [],
+    "no_frame_read": [
+      3,
+      6,
+      7,
+      12,
+      20,
+      21,
+      24,
+      29,
+      32,
+      34,
+      35
+    ]
+  },
+  "search_left_the_dungeon": false,
+  "exit_edges_distinct": 0,
+  "exit_lineages_weighted_by_edge_count": 0,
+  "exit_edges": [],
+  "reentry_edges_distinct": 0,
+  "reentry_lineages_weighted_by_edge_count": 0,
+  "reentry_edges": [],
+  "any_edge_into_an_overworld_ordinal": {
+    "distinct": 0,
+    "lineages": 0,
+    "src_class_histogram": {}
+  },
+  "first_overworld_ordinal": null,
+  "first_exit_bound": {
+    "method": "the lowest overworld ordinal is minted between the last 60 s progress row whose rooms <= it and the first row whose rooms > it",
+    "last_row_rooms_le_ordinal": null,
+    "first_row_rooms_gt_ordinal": null,
+    "upper_bound_minutes": null
+  }
+}
