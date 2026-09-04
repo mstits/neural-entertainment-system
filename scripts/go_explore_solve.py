@@ -994,6 +994,116 @@ def classify_transition(d_odo, d_scene, pan_odo=(128, 384),
     return ("fade", None)
 
 
+# ---------------------------------------------------------------------
+# ONE-WAY DOOR (`solve.room_fp.one_way_door`, absent or disabled by
+# default => byte-identical behaviour on every existing profile).
+#
+# THE PROBLEM IT EXISTS FOR, measured, not supposed. On the Zelda
+# Level 1 target the entrance room's own door leads back OUT, and both
+# measured runs took it inside the first three minutes
+# (docs/receipts/zelda_l1/run2_registered/README.md: 3 exit edges, 12
+# lineages out, 16 back in, 13 of 30 ordinals overworld screens). The
+# budget spent out there is budget not spent in the dungeon.
+#
+# THE RULE. A settle whose destination frame reads as a screen OUTSIDE
+# the target area ends that lineage AT the transition, and the state it
+# landed on is never banked as a cell (the burst is retired before
+# observe() is reached, exactly the way terminal stasis is). The room
+# ordinal and the edge are UNAFFECTED: identity still adopts and the
+# exit edge still commits, so the room graph keeps recording that the
+# door is there and the exit telemetry stays comparable across runs.
+# What ends is the lineage, not the measurement.
+#
+# PURITY. The test is FRAME-DERIVED and reads nothing else: two tile
+# regions of the 2 KB physical nametable VRAM, the same hardware surface
+# room identity is already hashed from, decoded with the same tile table
+# the run receipts use. No RAM address of any kind participates, and in
+# particular none of the twelve quarantined Zelda bytes.
+#
+# NOT AN IDENTITY KNOB. `room_fp_config_sha` deliberately does not
+# digest it: room identity, the mask, the settle and the overlay band
+# are untouched, so an ordinal means exactly what it meant before and a
+# door-on run's numbers stay comparable with a door-off run's. It
+# changes which lineages the search keeps, which is search policy.
+# ---------------------------------------------------------------------
+
+#: The blank background tile in the Zelda-family tile table. Named here
+#: because the label decoder below is the receipts' decoder, verbatim.
+NT_BLANK_TILE = 0x24
+
+
+def nt_tile_char(b: int) -> str:
+    """One nametable tile byte as the character it draws, on the tile
+    table the Level 1 run receipts decode the status bar with
+    (`docs/receipts/zelda_l1/run2_registered/rooms_frame_test.py.txt`):
+    0x00-0x09 are digits, 0x0A-0x23 are A-Z, 0x24 is blank, and every
+    other tile is a graphic this reader does not name."""
+    b = int(b)
+    if b <= 0x09:
+        return chr(0x30 + b)
+    if 0x0A <= b <= 0x23:
+        return chr(ord("A") + b - 0x0A)
+    if b == NT_BLANK_TILE:
+        return " "
+    return "."
+
+
+def nt_tile_row_text(nt, row: int, width: int = 32) -> str:
+    """The decoded text of one 32-tile nametable row, stripped. Pure:
+    plain bytes in, str out, no emulator and no RAM."""
+    a = (np.frombuffer(nt, dtype=np.uint8)
+         if isinstance(nt, (bytes, bytearray)) else np.asarray(nt))
+    base = 32 * int(row)
+    return "".join(nt_tile_char(a[base + c])
+                   for c in range(int(width))).strip()
+
+
+def nt_panel_signature(nt, rows, cols, digest_size: int = 2) -> str:
+    """blake2b hexdigest of a rectangular tile region of the nametable,
+    row-major over `rows` = [r0, r1) and `cols` = [c0, c1). The Zelda
+    HUD map panel's signature is read exactly this way in the door and
+    run receipts, which is why the width is a parameter and the default
+    digest is theirs (2 bytes)."""
+    a = (np.frombuffer(nt, dtype=np.uint8)
+         if isinstance(nt, (bytes, bytearray)) else np.asarray(nt))
+    r0, r1 = int(rows[0]), int(rows[1])
+    c0, c1 = int(cols[0]), int(cols[1])
+    blk = bytes(int(a[32 * r + c])
+                for r in range(r0, r1) for c in range(c0, c1))
+    return hashlib.blake2b(blk, digest_size=int(digest_size)).hexdigest()
+
+
+def outside_target_area(nt, cfg) -> bool:
+    """The one-way-door frame test (pure). True when this settled
+    nametable reads as a screen OUTSIDE the target area.
+
+    Two conditions, both frame-observable, and BOTH must hold:
+
+      1. the status-label row does NOT carry the target's label
+         (`label_prefix`, "LEVEL" on the Zelda L1 profile: a dungeon
+         screen prints `LEVEL-1` there and an overworld screen prints
+         nothing);
+      2. the HUD map panel hashes to one of the `outside_panel_sigs`
+         (`e7f5` on that profile, the grey overworld minimap, which is the
+         signature the door receipt measured for the overworld screen
+         AND for the sword cave).
+
+    The conjunction is the point. Neither half is sufficient: a Zelda
+    death screen keeps its room's own `LEVEL-1` label while the play
+    area goes black, and the death MENU carries its own panel signature
+    (`5007`) that is not the overworld's. Requiring both means the rule
+    fires on "the lineage is standing on a screen that is not in the
+    target area", never on "the lineage is having a bad time inside
+    it"."""
+    prefix = cfg.get("label_prefix") or ""
+    label = nt_tile_row_text(nt, cfg["label_row"])
+    if prefix and label.startswith(prefix):
+        return False
+    sig = nt_panel_signature(nt, cfg["panel_rows"], cfg["panel_cols"],
+                             cfg.get("panel_digest_bytes", 2))
+    return sig in set(cfg.get("outside_panel_sigs") or ())
+
+
 def room_fp_config_sha(cfg: dict) -> str:
     """Stable 8-hex digest of the identity-bearing room_fp knobs — the
     lineage axis (`key_config["room_fp"]`) and room_index.json's
@@ -2392,6 +2502,59 @@ class GenericGame:
                 raise SystemExit(
                     f"[go_explore_solve] room_fp.sample_every must be "
                     f">= 1, got {cfg['sample_every']}.")
+            # ONE-WAY DOOR (optional, DEFAULT OFF => byte-identical).
+            # Parsed whenever the block is present so a profile can ship
+            # the parameters disabled and a run turn them on by flipping
+            # one key; `enabled: false` is inert everywhere downstream.
+            owd = rf.get("one_way_door")
+            if owd:
+                d = {
+                    "enabled": bool(owd.get("enabled", False)),
+                    "label_row": int(owd.get("label_row", 2)),
+                    "label_prefix": str(owd.get("label_prefix", "")),
+                    "panel_rows": [int(v) for v
+                                   in owd.get("panel_rows", (2, 7))],
+                    "panel_cols": [int(v) for v
+                                   in owd.get("panel_cols", (2, 12))],
+                    "panel_digest_bytes":
+                        int(owd.get("panel_digest_bytes", 2)),
+                    "outside_panel_sigs": [
+                        str(v).lower() for v
+                        in (owd.get("outside_panel_sigs") or ())],
+                }
+                if not 0 <= d["label_row"] < 64:
+                    raise SystemExit(
+                        f"[go_explore_solve] room_fp.one_way_door."
+                        f"label_row must be a tile row inside the 2 KB "
+                        f"snapshot ([0, 64)), got {d['label_row']}.")
+                for name in ("panel_rows", "panel_cols"):
+                    lo, hi = d[name]
+                    top = 64 if name == "panel_rows" else 32
+                    if not 0 <= lo < hi <= top:
+                        raise SystemExit(
+                            f"[go_explore_solve] room_fp.one_way_door."
+                            f"{name} must be [lo, hi) with "
+                            f"0 <= lo < hi <= {top}, got {d[name]}.")
+                if not 1 <= d["panel_digest_bytes"] <= 32:
+                    raise SystemExit(
+                        f"[go_explore_solve] room_fp.one_way_door."
+                        f"panel_digest_bytes must be in [1, 32], got "
+                        f"{d['panel_digest_bytes']}.")
+                if d["enabled"] and not d["label_prefix"]:
+                    raise SystemExit(
+                        "[go_explore_solve] room_fp.one_way_door is "
+                        "enabled with no label_prefix: with no label "
+                        "half the test is a panel signature alone, and "
+                        "a death screen that keeps the target's own "
+                        "label would end the lineage as if it had left "
+                        "the area.")
+                if d["enabled"] and not d["outside_panel_sigs"]:
+                    raise SystemExit(
+                        "[go_explore_solve] room_fp.one_way_door is "
+                        "enabled with no outside_panel_sigs: no frame "
+                        "could ever read as outside the target area and "
+                        "the rule could never fire.")
+                cfg["one_way_door"] = d
             self.room_fp = cfg
             self.room_fp_sha = room_fp_config_sha(cfg)
         # WIN-CONDITION hook (optional, default OFF). Many games have no clean
@@ -4298,6 +4461,11 @@ class Solver:
         self._room_edges_dropped = 0      # staged edges no transit consumed
         self._room_restore_transits = 0   # transits at burst step <= 1 (tripwire: 0)
         self._room_adoptions = 0          # first settles from ROOM_UNKNOWN
+        # ONE-WAY DOOR (`solve.room_fp.one_way_door`). None unless the
+        # profile declares the block AND enables it, so every existing
+        # profile pays one `is None` test per settle and nothing else.
+        self._one_way_door = None
+        self._one_way_kills = 0           # lineages ended at a door
         # Where the ordinal bytes sit in a threaded psig tail (negative
         # offsets from the end + the room_sig arity), so _assign can
         # seed _room_ord from the restored cell's lineage (§2 lockstep
@@ -4331,6 +4499,17 @@ class Solver:
             self._room_mask = room_identity_mask(self.room_fp)
             if self.room_fp.get("hud"):
                 self._hud_mask = room_fp_keep_mask(self.room_fp["hud"])
+            _owd = self.room_fp.get("one_way_door")
+            if _owd and _owd["enabled"]:
+                self._one_way_door = _owd
+                print(f"[go_explore_solve] one-way door ARMED: a settle "
+                      f"whose frame prints no "
+                      f"'{_owd['label_prefix']}' label on tile row "
+                      f"{_owd['label_row']} and whose map panel hashes "
+                      f"to one of {_owd['outside_panel_sigs']} ends that "
+                      f"lineage and banks no cell. Room identity, the "
+                      f"mask and the settle are untouched "
+                      f"(room_fp config_sha unchanged).", flush=True)
             self.room_index = RoomIndex(cap=self.room_fp["max_rooms"],
                                         config_sha=self.game.room_fp_sha)
             # Route-follow macros (§3 row 9): structural, from the
@@ -4863,6 +5042,17 @@ class Solver:
         kind, direction = classify_transition(d_odo, d_scene,
                                               rf["pan_odo"],
                                               rf["warp_scene_min"])
+        # ONE-WAY DOOR: read the settled DESTINATION frame (the same
+        # `nt` snapshot the identity hash above was taken from, so no
+        # extra surface is touched) and flag the worker when it lands
+        # outside the target area. Only the flag is set here: the burst
+        # is retired by the explore loop BEFORE observe(), which is what
+        # makes the landing state un-banked rather than banked and then
+        # abandoned. Identity adoption and the staged edge below run
+        # unchanged, so the exit edge is still recorded.
+        if (getattr(self, "_one_way_door", None) is not None
+                and outside_target_area(nt, self._one_way_door)):
+            c["_one_way_exit"] = True
         prev_ord = int(self._room_ord[wid])
         o = self.room_index.intern(h2, self._odo_now[wid])
         if o is None:
@@ -6141,6 +6331,21 @@ class Solver:
                   f"that leaves the lives byte unchanged (D1): "
                   f"{type(exc).__name__}: {exc}", flush=True)
 
+    def _one_way_door_terminal(self, c: dict) -> bool:
+        """Consume the one-way-door flag `_room_step` set on this
+        worker this step. True means: end this lineage now, before
+        observe(), so the state it landed on is never banked as a cell.
+
+        Popped, not read: the flag describes ONE settle, and a burst
+        that survived (the rule disarmed, or a stand-in that never
+        armed it) must not inherit it on a later step. Counted here
+        rather than at the settle so the counter reports lineages
+        ended, not frames that read as outside."""
+        if not c.pop("_one_way_exit", False):
+            return False
+        self._one_way_kills += 1
+        return True
+
     def _stasis_terminal(self, wid: int, c: dict, ram) -> bool:
         """One step of the terminal-stasis test for one worker. Returns True
         only when the cheap frozen track has armed AND no branch of the
@@ -7117,8 +7322,15 @@ class Solver:
                     # "dead" (warp/reset, _dead_cause == "key") depends on
                     # the burst's sampled actions, not the root state, so
                     # one unlucky warp entry must not retire a live cell.
+                    # A one-way-door kill is excluded for exactly that
+                    # reason and it matters more here: the entrance room
+                    # HAS a door out, so a cell beside it can end a burst
+                    # in a handful of steps by walking through, which is
+                    # the rule working, never evidence that the cell was
+                    # doomed when it was banked.
                     if (self.frontier_throttle > 0
-                            and prev.get("_dead_cause") != "key"
+                            and prev.get("_dead_cause")
+                            not in ("key", "one_way_door")
                             and prev.get("died_at_burst_step") is not None
                             and prev["died_at_burst_step"] <= 5):
                         src.barren = max(src.barren, self.frontier_throttle)
@@ -8496,7 +8708,20 @@ class Solver:
                 # The RAW step RAM is fed, never the _xram pseudo-RAM: the
                 # odometer/fight columns are synthesized per step and are not
                 # part of the machine's own surface.
-                if self._stasis_terminal(i, c, results[i][2]):
+                #
+                # THE ONE-WAY DOOR is resolved in the same slot and for
+                # the same reason: a lineage that walked out of the
+                # target area is ended AT that transition, and a state
+                # outside the area must not first be banked as a cell.
+                # It is checked first because it is the cheaper test (a
+                # popped dict flag against a 2 KB compare plus a probe)
+                # and because a lineage that has left is terminal
+                # whatever the stasis probe would have said about it.
+                if (self._one_way_door is not None
+                        and self._one_way_door_terminal(c)):
+                    c["_dead_cause"] = "one_way_door"
+                    status = "dead"
+                elif self._stasis_terminal(i, c, results[i][2]):
                     c["_dead_cause"] = "stasis"
                     status = "dead"
                 else:
@@ -8751,6 +8976,13 @@ class Solver:
                 self, "_room_edges_dropped", 0)
             line["room_restore_transits"] = getattr(
                 self, "_room_restore_transits", 0)
+            # Silent unless the rule is armed, so a door-off run's
+            # progress line is byte-identical, and printed even at zero
+            # once it IS on: "armed and never fired" and "never armed"
+            # must not look the same in the telemetry.
+            if getattr(self, "_one_way_door", None) is not None:
+                line["one_way_door_kills"] = getattr(
+                    self, "_one_way_kills", 0)
         # Fabricated-clear telemetry: silent while nothing has been rejected
         # (so ordinary runs' progress lines are unchanged), loud the moment a
         # candidate fails to reproduce — the four-game detector gate reads

@@ -118,8 +118,15 @@ def test_near_is_expressed_in_gx_buckets(ra):
 #   docs/receipts/room_fp/zelda_l1_2026-09-03.md (derivation, transition
 #   signatures, fixture provenance), gated offline by
 #   tests/test_zelda_l1_roomgraph.py.
+# zelda_l1_roomgraph_run3.yaml - added 2026-09-04. It is the profile
+#   above with ONE key flipped (solve.room_fp.one_way_door.enabled), so
+#   it arms the same gate at the same pseudo-byte on the same receipt;
+#   tests/test_zelda_l1_roomgraph.py::
+#   test_the_run3_profile_differs_only_in_the_one_way_door_switch holds
+#   the two files to that one difference.
 GATE_OPTED_IN = ["kirby.yaml", "metroid_roomfp.yaml", "zelda.yaml",
-                 "zelda_l1_roomgraph.yaml", "zelda_roomfp.yaml"]
+                 "zelda_l1_roomgraph.yaml", "zelda_l1_roomgraph_run3.yaml",
+                 "zelda_roomfp.yaml"]
 
 
 def test_every_other_shipped_profile_stays_inert():

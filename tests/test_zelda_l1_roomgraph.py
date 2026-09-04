@@ -32,9 +32,10 @@ docs/receipts/room_fp/zelda_l1_2026-09-03.md.
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -46,11 +47,15 @@ from scripts.go_explore_solve import (
     ODO_LO,
     ROOM_HI,
     ROOM_LO,
+    ROOM_UNKNOWN,
     GenericGame,
     RoomIndex,
     Solver,
     hud_signature,
     nt_fingerprint,
+    nt_panel_signature,
+    nt_tile_row_text,
+    outside_target_area,
     room_fp_config_sha,
     room_fp_keep_mask,
     room_fp_mask,
@@ -440,7 +445,8 @@ def test_the_l1_identity_sha_is_pinned(game):
 def test_the_new_fixtures_carry_their_generation_record():
     for name in ("zelda_l1_parent_west_fs4.npz",
                  "zelda_l1_parent_east_fs4.npz",
-                 "zelda_l1_hud_damage_fs4.npz"):
+                 "zelda_l1_hud_damage_fs4.npz",
+                 "zelda_l1_entrance_nt_fs4.npz"):
         _, _, _, _, meta = load_capture(FIX / name)
         for key in ("tool", "rom_sha256", "state_sha256", "frame_skip",
                     "script", "steps"):
@@ -485,3 +491,266 @@ def test_no_byte_outside_the_declared_band_moves_while_the_play_area_holds():
         f"play area holds: {sorted(idx - in_band)} - the band is wrong, "
         f"or play-field content is being masked out of room identity")
     assert idx == {214, 215, 216}
+
+
+# ---------------------------------------------------------------------
+# 8. the one-way door (registered 2026-09-04, section 10 of
+#    reports/macos-emulation-and-training/2026-09-03-resolve/
+#    ZELDA_L1_PREREG_2026-09-03.md; repo copy at
+#    docs/receipts/zelda_l1/run3/PREREG_ADDENDUM_2026-09-04.md)
+#
+# THE MEASUREMENT THIS RULE ANSWERS. Both runs left Level 1 through the
+# entrance room's own door inside three minutes and spent part of the
+# budget outside it (run 2: 3 exit edges, 12 lineages out, 16 back in,
+# 13 of 30 ordinals overworld screens -
+# docs/receipts/zelda_l1/run2_registered/README.md).
+#
+# THE RULE. A settle whose destination frame reads as OUTSIDE the target
+# area ends that lineage at the transition and banks no cell for it.
+# Room identity and the exit edge are untouched.
+#
+# The frames below are captured hardware surfaces, not descriptions of
+# one: `zelda_l1_entrance_nt_fs4.npz` is the nametable of the minted
+# Level 1 entrance state (sha256 528dfbfd..., the door receipt's root)
+# and reads LEVEL-1 / map panel 5152; `zelda_l1_parent_east_fs4.npz` is
+# the overworld screen the Level 1 door sits on and reads blank label /
+# panel e7f5. Those four values are the run receipts' own frame test,
+# re-derived here from the fixtures rather than quoted.
+# ---------------------------------------------------------------------
+
+PROFILE_RUN3 = REPO / "configs" / "zelda_l1_roomgraph_run3.yaml"
+
+#: The captured entrance room (inside Level 1) and the captured
+#: overworld screen its door leads out to.
+DUNGEON_FIX = "zelda_l1_entrance_nt_fs4.npz"
+OVERWORLD_FIX = "zelda_l1_parent_east_fs4.npz"
+
+
+@pytest.fixture(scope="module")
+def run3_profile() -> dict:
+    return yaml.safe_load(PROFILE_RUN3.read_text())
+
+
+@pytest.fixture(scope="module")
+def door_cfg(run3_profile) -> dict:
+    d = GenericGame(run3_profile).room_fp["one_way_door"]
+    assert d["enabled"] is True
+    return d
+
+
+def _nt_of(name: str) -> np.ndarray:
+    nt, _, _, lines, _ = load_capture(FIX / name)
+    assert (lines >= 200).all(), name
+    return np.array(nt[0], dtype=np.uint8)
+
+
+def _second_dungeon_room(nt: np.ndarray) -> np.ndarray:
+    """A SECOND lit LEVEL-1 room, made from the captured entrance frame
+    by moving play-field bytes only. Every byte the door rule reads -
+    tile row 2 and the map panel at rows 2..6, columns 2..11 - is the
+    captured dungeon frame's own, byte for byte; what changes is the
+    room, which is what has to change for a transition to fire at all.
+    Asserted below rather than assumed."""
+    other = nt.copy()
+    other[1400:1500] ^= 0x1F           # play field, well outside the band
+    return other
+
+
+class _DoorPool:
+    """Pool stand-in the settle loop reads, same shape as the T2 harness
+    in tests/test_room_fp.py."""
+
+    def __init__(self):
+        self.nt = np.zeros(2048, dtype=np.uint8)
+        self.lines = 240
+
+    def odo_debug(self, wid):
+        return (0, 0, self.lines)
+
+    def peek_nametables(self, wid):
+        return self.nt
+
+    def palette_ram(self, wid):
+        return bytes(32)
+
+
+def _door_solver(cfg: dict, door: dict | None):
+    """A duck-typed Solver carrying the SHIPPED room_fp config and the
+    two methods under test, bound off the real class - the same
+    stand-in pattern the rest of the solver suite uses."""
+    s = SimpleNamespace(
+        room_fp=cfg,
+        _room_mask=room_identity_mask(cfg),
+        _hud_mask=room_fp_keep_mask(cfg["hud"]),
+        _hud_sig=np.zeros(1, dtype=np.uint8),
+        room_index=RoomIndex(cap=cfg["max_rooms"], config_sha="f2783324"),
+        _room_ord=np.full(1, ROOM_UNKNOWN, dtype=np.uint16),
+        _room_psig_off=None,
+        _room_settle_rejects=0, _room_edges_committed=0,
+        _room_edges_dropped=0, _room_restore_transits=0,
+        _room_adoptions=0,
+        _one_way_door=door, _one_way_kills=0,
+        _odo_now=[(0, 0)], _odo_scene=[0],
+        pool=_DoorPool(), frame_skip=4)
+    s._room_seed = MethodType(Solver._room_seed, s)
+    s._room_step = MethodType(Solver._room_step, s)
+    s._one_way_door_terminal = MethodType(Solver._one_way_door_terminal, s)
+    return s
+
+
+def _settle_on(s, c, nt, odo=(0, 0), scene=0):
+    """Hold one frame for exactly the profile's `settle` samples, which
+    is what fires it - one explore()-ordered iteration slice per step.
+    Not one more: a staged edge lives exactly one step, and the step
+    after the settle is the one that drops it."""
+    s.pool.nt = nt
+    s._odo_now[0] = odo
+    s._odo_scene[0] = scene
+    for _ in range(int(s.room_fp["settle"])):
+        c["pending"] = 0
+        s._room_step(0, c)
+        c["burst_step"] += 1
+    assert c["fp_pend"] is None, "the settle did not fire"
+    return int(s._room_ord[0])
+
+
+def _lineage_into(s, dest_nt):
+    """One lineage: settle inside the entrance room, then transition to
+    `dest_nt`. Returns the burst ctx after the second settle."""
+    c = {"burst_step": 0, "p0750": None, "pending": 0, "cur_key": None}
+    s._room_seed(0, c)
+    entrance = _settle_on(s, c, _nt_of(DUNGEON_FIX))
+    assert entrance == 0 and c["fp_live"] is True
+    assert "_one_way_exit" not in c, (
+        "the entrance room itself read as outside the target area")
+    _settle_on(s, c, dest_nt, odo=(0, 240), scene=1)
+    return c
+
+
+def test_a_lineage_that_settles_on_an_overworld_frame_is_dropped(cfg,
+                                                                 door_cfg):
+    """THE RULE, on the two frames it was registered for. The
+    destination is the captured overworld screen the Level 1 door leads
+    out to; the lineage ends there and no cell is banked for it."""
+    over = _nt_of(OVERWORLD_FIX)
+    # The frame test, re-derived on this fixture rather than quoted.
+    assert nt_tile_row_text(over, door_cfg["label_row"]) == ""
+    assert nt_panel_signature(over, door_cfg["panel_rows"],
+                              door_cfg["panel_cols"]) == "e7f5"
+    assert outside_target_area(over, door_cfg) is True
+
+    s = _door_solver(cfg, door_cfg)
+    c = _lineage_into(s, over)
+
+    assert c.get("_one_way_exit") is True
+    assert s._one_way_door_terminal(c) is True, (
+        "the lineage settled on an overworld frame and was not ended")
+    assert s._one_way_kills == 1
+    # Popped, not read: one settle, one kill.
+    assert s._one_way_door_terminal(c) is False and s._one_way_kills == 1
+
+    # What the rule does NOT touch: identity still adopted the room the
+    # door leads to, and the exit edge is still staged, so run 2's exit
+    # telemetry stays measurable on a door-on run.
+    assert int(s._room_ord[0]) == 1
+    assert c["fp_edge"] is not None and c["fp_edge"][:2] == (0, 1)
+
+
+def test_a_lineage_that_settles_on_a_lit_level_1_room_is_kept(cfg,
+                                                              door_cfg):
+    """The other side of the same rule: a transition INSIDE Level 1 ends
+    nothing. The destination carries the captured entrance frame's own
+    status band, so the label and the map panel are the dungeon's."""
+    inside = _second_dungeon_room(_nt_of(DUNGEON_FIX))
+    assert nt_tile_row_text(inside, door_cfg["label_row"]) == "LEVEL.1"
+    assert nt_panel_signature(inside, door_cfg["panel_rows"],
+                              door_cfg["panel_cols"]) == "5152"
+    assert outside_target_area(inside, door_cfg) is False
+
+    s = _door_solver(cfg, door_cfg)
+    c = _lineage_into(s, inside)
+
+    assert "_one_way_exit" not in c
+    assert s._one_way_door_terminal(c) is False, (
+        "a lineage was ended on a lit LEVEL-1 room")
+    assert s._one_way_kills == 0
+    assert int(s._room_ord[0]) == 1
+    assert c["fp_edge"] is not None and c["fp_edge"][:2] == (0, 1)
+
+
+def test_the_same_transition_ends_nothing_while_the_rule_is_off(cfg):
+    """DEFAULT OFF, on the exact frames that fire it when it is on -
+    which is what makes runs 1 and 2 untouched by this commit."""
+    s = _door_solver(cfg, None)
+    c = _lineage_into(s, _nt_of(OVERWORLD_FIX))
+    assert "_one_way_exit" not in c
+    assert s._one_way_door_terminal(c) is False and s._one_way_kills == 0
+    assert int(s._room_ord[0]) == 1
+
+
+def test_the_rule_is_resolved_before_a_cell_can_be_banked():
+    """"Its cell is not archived" is an ORDER property of explore(): the
+    door branch has to sit in the terminal-stasis slot, ahead of the
+    observe() call that banks, or the state would be banked first and
+    the lineage retired after. Read off the shipped source."""
+    src = inspect.getsource(Solver.explore)
+    door = src.index("_one_way_door_terminal")
+    assert 'c["_dead_cause"] = "one_way_door"' in src
+    assert door < src.index("status = self.observe(")
+
+
+def test_a_death_inside_level_1_is_not_an_exit(door_cfg):
+    """BOTH halves of the test are required, and the death screens are
+    why. The death MENU carries its own map-panel signature (5007, the
+    2026-09-03 false positive) while printing no label; a panel test
+    that treated "not the dungeon panel" as "outside" would end the
+    lineage for dying in the target area. It reads as inside."""
+    nt, _, _, lines, _ = load_capture(FIX / "zelda_death_full_fs4.npz")
+    menu = [f for f in nt[lines >= 200]
+            if nt_panel_signature(f, door_cfg["panel_rows"],
+                                  door_cfg["panel_cols"]) == "5007"]
+    assert menu, "the death-menu frames are gone from the fixture"
+    assert outside_target_area(menu[0], door_cfg) is False
+
+
+def test_the_door_rule_is_not_an_identity_knob(profile, run3_profile):
+    """The registered room_fp config_sha is f2783324 and this commit
+    must not move it: a door-on run's ordinals have to mean what run 2's
+    ordinals meant, or the two cannot be compared at all."""
+    assert GenericGame(profile).room_fp_sha == "f2783324"
+    assert GenericGame(run3_profile).room_fp_sha == "f2783324"
+
+
+def test_the_run3_profile_differs_only_in_the_one_way_door_switch(
+        profile, run3_profile):
+    """Run 3's profile is the registered profile with ONE key flipped.
+    Parsed, not diffed as text, so a comment may explain it and nothing
+    else may drift."""
+    base = yaml.safe_load(yaml.safe_dump(profile))
+    base["solve"]["room_fp"]["one_way_door"]["enabled"] = True
+    assert run3_profile == base
+    assert profile["solve"]["room_fp"]["one_way_door"]["enabled"] is False
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({"enabled": True, "outside_panel_sigs": ["e7f5"]}, "label_prefix"),
+    ({"enabled": True, "label_prefix": "LEVEL"}, "outside_panel_sigs"),
+    ({"enabled": True, "label_prefix": "LEVEL", "label_row": 99,
+      "outside_panel_sigs": ["e7f5"]}, "label_row"),
+    ({"enabled": True, "label_prefix": "LEVEL", "panel_rows": [7, 2],
+      "outside_panel_sigs": ["e7f5"]}, "panel_rows"),
+    ({"enabled": True, "label_prefix": "LEVEL", "panel_cols": [2, 99],
+      "outside_panel_sigs": ["e7f5"]}, "panel_cols"),
+    ({"enabled": True, "label_prefix": "LEVEL", "panel_digest_bytes": 0,
+      "outside_panel_sigs": ["e7f5"]}, "panel_digest_bytes"),
+])
+def test_a_door_that_could_never_mean_what_it_says_fails_at_construction(
+        profile, bad, why):
+    """Loud and at construction, like every other room_fp knob. An
+    enabled rule with no label half or no outside signature is not a
+    conservative rule, it is one that ends the wrong lineages or none."""
+    p = yaml.safe_load(yaml.safe_dump(profile))
+    p["solve"]["room_fp"]["one_way_door"] = bad
+    with pytest.raises(SystemExit) as e:
+        GenericGame(p)
+    assert why in str(e.value)

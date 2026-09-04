@@ -199,3 +199,40 @@ solve:
     # (cap_hits), never a false edge.
     max_rooms: 1024
     sample_every: 1
+    # ONE-WAY DOOR, DECLARED HERE AND DISABLED HERE. Runs 1 and 2 ran
+    # with no such block at all and this changes nothing about them: the
+    # parameters below are inert while `enabled: false`, and the rule is
+    # not an identity knob, so `room_fp` config_sha stays f2783324
+    # either way (tests/test_zelda_l1_roomgraph.py pins it).
+    #
+    # What it does when a run enables it
+    # (configs/zelda_l1_roomgraph_run3.yaml, registered in section 10 of
+    # the pre-registration): a settle whose destination frame prints no
+    # LEVEL label on tile row 2 AND whose HUD map panel hashes to e7f5 -
+    # the grey overworld minimap - ends that lineage at the transition
+    # and banks no cell for it. Both numbers are the run receipts' own
+    # frame test
+    # (docs/receipts/zelda_l1/run2_registered/rooms_frame_test.py.txt),
+    # re-derived from the committed entrance state in
+    # tests/fixtures/roomgraph/zelda_l1_entrance_nt_fs4.npz: LEVEL-1 and
+    # panel 5152 inside the dungeon, blank label and panel e7f5 outside.
+    #
+    # BOTH halves are required, and the death screens are why. A Zelda
+    # death inside Level 1 keeps the room's own LEVEL-1 label while the
+    # play area goes black, and the death menu carries its own panel
+    # signature 5007. A panel test alone would end lineages for dying in
+    # the target area; a label test alone would end them for standing in
+    # a cave. The conjunction fires on "outside the area" only.
+    #
+    # The room ordinal and the exit edge are UNAFFECTED - identity still
+    # adopts, the edge still commits - so the exit telemetry run 2
+    # measured (3 exit edges, 12 lineages out, 16 back in) stays
+    # comparable. What ends is the lineage, not the measurement.
+    one_way_door:
+      enabled: false
+      label_row: 2
+      label_prefix: "LEVEL"
+      panel_rows: [2, 7]
+      panel_cols: [2, 12]
+      panel_digest_bytes: 2
+      outside_panel_sigs: ["e7f5"]
