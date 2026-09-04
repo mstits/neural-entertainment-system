@@ -1,0 +1,7 @@
+# gate baseline, taken at 2026-09-04T11:43:20Z, repo 72843da50882f82ce6b9e328803684161d57cb64, tree clean
+## zelda subset: tests/test_zelda_l1_roomgraph.py tests/test_zelda_purity_quarantine.py
+..............................................ss..s..................... [100%]
+69 passed, 3 skipped in 2.54s
+## claims subset: tests/test_readme_claims.py tests/test_readme_compat_claims.py tests/test_readme_protocol_claims.py tests/test_forge_spec_claims.py
+..............                                                           [100%]
+14 passed in 0.15s

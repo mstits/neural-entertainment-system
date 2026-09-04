@@ -1,0 +1,184 @@
+{
+  "root": {
+    "png": "root_entrance.png",
+    "room_identity": "2a04842fe82f81b7",
+    "ordinal": 0,
+    "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+    "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83"
+  },
+  "ordinals": {
+    "1": {
+      "png": "room_01_59298207ec1dd44c.png",
+      "room_identity": "59298207ec1dd44c",
+      "from_edge": {
+        "src": 1,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34"
+    },
+    "2": {
+      "png": "room_02_7a864545dcff85b7.png",
+      "room_identity": "7a864545dcff85b7",
+      "from_edge": {
+        "src": 2,
+        "dst": 3,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "bd3963a05d7cb9a7c5a99899e29b4047a6ce4905bdc0673071e9cff369ca0ad5",
+      "png_sha256": "c585c7c0d3550391bb7cb96f24b73a85654aea3e8f4fd549db0bc4ee99c90b0c"
+    },
+    "0": {
+      "png": "room_00_2a04842fe82f81b7.png",
+      "room_identity": "2a04842fe82f81b7",
+      "from_edge": {
+        "src": 0,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "4": {
+      "png": "room_04_6f2a39611c6421bd.png",
+      "room_identity": "6f2a39611c6421bd",
+      "from_edge": {
+        "src": 4,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "9": {
+      "png": "room_09_71f83ca29c112436.png",
+      "room_identity": "71f83ca29c112436",
+      "from_edge": {
+        "src": 4,
+        "dst": 9,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "f6113c704d8b815ccffc9697354541cc01ed97a0c1d4448be0dbdce4129d8d9e",
+      "png_sha256": "1aff2efab230fd473ea5c41c7cd4d60ebac1b26cdad9a12c58eb5d0a69f9c071"
+    },
+    "5": {
+      "png": "room_05_2c29908f15b718b8.png",
+      "room_identity": "2c29908f15b718b8",
+      "from_edge": {
+        "src": 5,
+        "dst": 6,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8"
+    },
+    "6": {
+      "png": "room_06_f0aa41eda0251f7e.png",
+      "room_identity": "f0aa41eda0251f7e",
+      "from_edge": {
+        "src": 6,
+        "dst": 7,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "27230043fa510f7ec215a8f5b605f73bcc5974951b1da81541a038be94b64a25",
+      "png_sha256": "3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2"
+    },
+    "11": {
+      "png": "room_11_83739c5109e45c05.png",
+      "room_identity": "83739c5109e45c05",
+      "from_edge": {
+        "src": 11,
+        "dst": 10,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "12": {
+      "png": "room_12_a2e05e5e4597c922.png",
+      "room_identity": "a2e05e5e4597c922",
+      "from_edge": {
+        "src": 12,
+        "dst": 13,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "009d5ae32930c5d0abbbac7c16370869dc8536b8f1d221f63189a3a248011dba",
+      "png_sha256": "79a1f42957bd7c7dd22ee119d8e7b62f7c87c9ae9fe232d3784f03b7ae5c1d98"
+    },
+    "14": {
+      "png": "room_14_4057e41e238929bc.png",
+      "room_identity": "4057e41e238929bc",
+      "from_edge": {
+        "src": 14,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "a58abd2fa2b1f1169abef1458becabcdcc8657b4b81d2e5e201c0fbb555c8531",
+      "png_sha256": "351b830030d5487c0b3f5082eaa770ade35dd05c2844a27595f1aa85e4569713"
+    },
+    "13": {
+      "png": "room_13_53aedca5498b1097.png",
+      "room_identity": "53aedca5498b1097",
+      "from_edge": {
+        "src": 13,
+        "dst": 7,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "109573b8b745b129414beb420709646c115ee904bf23855f9293645415ce4c07",
+      "png_sha256": "7c83c3c0e851426a5359c414b6ed60709f21f0198b0016b9d602fffdb1d617f7"
+    },
+    "10": {
+      "png": "room_10_bcb5447920045378.png",
+      "room_identity": "bcb5447920045378",
+      "from_edge": {
+        "src": 10,
+        "dst": 11,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "a45b2f57a8d13b624ad9c4b87eafcf9006b6d0b3ac36c65d52d0882cd94fd503",
+      "png_sha256": "ddc07216a2f7970b26fcf1cfd74e90f7c37a26e641ce815181fcd48e9cfd672c"
+    },
+    "16": {
+      "png": "room_16_5e33ed11e6776a2c.png",
+      "room_identity": "5e33ed11e6776a2c",
+      "from_edge": {
+        "src": 16,
+        "dst": 14,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "8487828c4a860892505dac1e79fe012d5403dab5b7b48ee1a4090c81ebec3bab",
+      "png_sha256": "41c622f10d79db30eff530140def00198ca2217822233427d88d6136d90b45b4"
+    },
+    "15": {
+      "png": "room_15_13f3438e9e948fbc.png",
+      "room_identity": "13f3438e9e948fbc",
+      "from_edge": {
+        "src": 15,
+        "dst": 16,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "31b0ef4e0b1532336055343409bb1db3a3fc42b0e8c2a2a58401a84271d69d37",
+      "png_sha256": "17525436994a0308b172677dd30d411e356b8ed4e1c95cb69875cb097ddf6a3a"
+    },
+    "17": {
+      "png": "room_17_383ddf95a5d7581b.png",
+      "room_identity": "383ddf95a5d7581b",
+      "from_edge": {
+        "src": 17,
+        "dst": 18,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "23cb31341a929e36efa0ac4cd320cb1556d5ef09cb7ed8e725a90a0e886b5124",
+      "png_sha256": "0a82762ff1c86fec8aa504b3964d78307b58c89322c47092659bfb06f0ee7900"
+    }
+  },
+  "distinct_rendered_frames": 14,
+  "ordinals_with_a_frame": 15,
+  "ordinal_groups_rendering_an_identical_frame": [
+    [
+      0,
+      4
+    ]
+  ]
+}

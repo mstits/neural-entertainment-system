@@ -1,0 +1,68 @@
+"""Ordinals that render an identical RGB frame are the same screen forked into
+several room ordinals. For each such group this locates the nametable bytes
+that differ, and says whether any of them fall in the status band the room
+identity mask keeps. Frame-derived and RAM-free, same rules as the other
+receipts here: nametables from the loaded state, one no-op step before the
+RGB frame is read.
+
+    python frame_collisions.py <room_index.json> <frames_manifest.json> <out.json>
+"""
+import base64, hashlib, json, sys
+from collections import defaultdict
+from pathlib import Path
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "scripts"))
+import yaml, nes_core                       # noqa: E402
+import go_explore_solve as G                # noqa: E402
+
+CFG = yaml.safe_load((REPO / "configs/zelda_l1_roomgraph.yaml").read_text())
+RF = CFG["solve"]["room_fp"]
+IDM = G.room_identity_mask(RF)
+idx = json.loads(Path(sys.argv[1]).read_text())
+man = json.loads(Path(sys.argv[2]).read_text())
+H = idx["hashes"]; byh = {h: i for i, h in enumerate(H)}
+env = nes_core.NESEnvironment(
+    str(REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"),
+    frame_skip=int(CFG["frame_skip"]))
+env.set_odometer_enabled(True)
+
+nts = {}
+for s, d in idx["adj"].items():
+    for t, e in d.items():
+        if not e.get("exemplar_state"):
+            continue
+        env.load_state(base64.b64decode(e["exemplar_state"]))
+        nt = bytes(env.peek_nametables())
+        o = byh.get("%016x" % G.nt_fingerprint(nt, IDM))
+        if o is not None:
+            nts.setdefault(o, nt)
+
+# the status band the identity mask keeps, in tile indices of nametable 0
+band = [i for i in range(len(IDM)) if IDM[i]]
+groups = []
+for g in man["ordinal_groups_rendering_an_identical_frame"]:
+    pairs = []
+    for a, b in zip(g, g[1:]):
+        if a not in nts or b not in nts:
+            continue
+        diff = [i for i in range(len(nts[a])) if nts[a][i] != nts[b][i]]
+        pairs.append({
+            "a": a, "b": b, "bytes_differing": len(diff),
+            "in_nametable_0": sum(1 for i in diff if i < 1024),
+            "in_nametable_1": sum(1 for i in diff if i >= 1024),
+            "inside_the_identity_mask": sum(1 for i in diff if i < len(IDM) and IDM[i]),
+        })
+    groups.append({"ordinals": g,
+                   "frame_raw_rgb_sha256": man["ordinals"][str(g[0])]["frame_raw_rgb_sha256"],
+                   "adjacent_pairs": pairs})
+
+out = {
+    "ordinals_with_a_frame": man["ordinals_with_a_frame"],
+    "distinct_rendered_frames": man["distinct_rendered_frames"],
+    "ordinals_minus_distinct_frames": man["ordinals_with_a_frame"] - man["distinct_rendered_frames"],
+    "identity_mask_kept_bytes": len(band),
+    "groups": groups,
+}
+Path(sys.argv[3]).write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps(out, indent=2))

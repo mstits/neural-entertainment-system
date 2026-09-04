@@ -1,0 +1,25 @@
+{
+  "ordinals_with_a_frame": 15,
+  "distinct_rendered_frames": 14,
+  "ordinals_minus_distinct_frames": 1,
+  "identity_mask_kept_bytes": 1536,
+  "groups": [
+    {
+      "ordinals": [
+        0,
+        4
+      ],
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "adjacent_pairs": [
+        {
+          "a": 0,
+          "b": 4,
+          "bytes_differing": 746,
+          "in_nametable_0": 0,
+          "in_nametable_1": 746,
+          "inside_the_identity_mask": 746
+        }
+      ]
+    }
+  ]
+}

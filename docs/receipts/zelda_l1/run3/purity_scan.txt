@@ -1,0 +1,4 @@
+# purity engine scan at 2026-09-04T11:43:40Z, repo 72843da50882f82ce6b9e328803684161d57cb64
+reported  tests/test_zelda_purity_quarantine.py:25,130  python-test  0x0672  ram[0x0672]            <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+
+99 site(s): 24 ENFORCED, 75 reported-only.

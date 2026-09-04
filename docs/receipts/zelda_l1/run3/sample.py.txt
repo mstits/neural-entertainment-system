@@ -1,0 +1,128 @@
+"""Five-minute sampler for the Zelda Level 1 run. Reads only the run's own
+artifacts; derives every number here rather than reading a reported field."""
+import json, sys, time, os
+from collections import deque
+from pathlib import Path
+
+sys.path.insert(0, "/Users/stits/Documents/macos-emulation-and-training")
+from src.forge.stall import archive_verdict, MIN_MEMBER_ELAPSED_S
+
+OUT = Path(sys.argv[1])
+DEST = Path(sys.argv[2])
+ROOT_HASH = "2a04842fe82f81b7"   # the minted door's room identity
+N = int(sys.argv[3]); PERIOD = float(sys.argv[4]); T0 = float(sys.argv[5])
+
+
+def read_progress():
+    rows = []
+    p = OUT / "progress.jsonl"
+    if not p.exists():
+        return rows
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if line:
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    return rows
+
+
+def read_index():
+    p = OUT / "room_index.json"
+    for _ in range(6):
+        if not p.exists():
+            return None
+        try:
+            return json.loads(p.read_text())
+        except (json.JSONDecodeError, OSError):
+            time.sleep(2)
+    return None
+
+
+def depths(idx):
+    """BFS from the root ordinal over adj. Returns (root_ordinal,
+    deepest_ordinal, deepest_distance, reached, undirected_deepest)."""
+    if not idx:
+        return None
+    hashes = idx.get("hashes") or []
+    root = hashes.index(ROOT_HASH) if ROOT_HASH in hashes else None
+    adj = idx.get("adj") or {}
+    fwd, und = {}, {}
+    for s, d in adj.items():
+        s = int(s)
+        for t in d:
+            t = int(t)
+            fwd.setdefault(s, set()).add(t)
+            und.setdefault(s, set()).add(t)
+            und.setdefault(t, set()).add(s)
+
+    def bfs(g, start):
+        if start is None:
+            return {}
+        dist = {start: 0}
+        q = deque([start])
+        while q:
+            u = q.popleft()
+            for v in g.get(u, ()):
+                if v not in dist:
+                    dist[v] = dist[u] + 1
+                    q.append(v)
+        return dist
+
+    df = bfs(fwd, root)
+    du = bfs(und, root)
+    best = max(df.items(), key=lambda kv: kv[1]) if df else (None, None)
+    bestu = max(du.values()) if du else None
+    return {"root_ordinal": root, "n_ordinals": len(hashes),
+            "reached_directed": len(df), "deepest_ordinal": best[0],
+            "depth_directed": best[1],
+            "deepest_room_hash": (hashes[best[0]] if best[0] is not None else None),
+            "reached_undirected": len(du), "depth_undirected": bestu}
+
+
+def hud_classes(idx):
+    """Distinct state_sig (HUD overlay) classes bucketed by --item-sig-report
+    across every recorded room edge, and the traversal count per class."""
+    hist = {}
+    for s, d in (idx.get("adj") or {}).items():
+        for t, e in d.items():
+            for k, v in (e.get("cap_hist") or {}).items():
+                hist[int(k)] = hist.get(int(k), 0) + int(v)
+    return hist
+
+
+for i in range(1, N + 1):
+    target = T0 + i * PERIOD
+    while time.time() < target:
+        time.sleep(min(10.0, max(0.5, target - time.time())))
+    rows = read_progress()
+    idx = read_index()
+    last = rows[-1] if rows else {}
+    av = archive_verdict(rows) if rows else {"verdict": "UNMEASURED"}
+    elapsed = last.get("elapsed_s")
+    sample = {
+        "sample": i,
+        "t_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "minute_mark": round(i * PERIOD / 60.0, 1),
+        "loadavg": os.getloadavg(),
+        "progress_rows": len(rows),
+        "last_row": last,
+        "cells": last.get("cells"),
+        "rooms_reported": last.get("rooms"),
+        "rooms_rederived_from_index": (len(idx.get("hashes") or []) if idx else None),
+        "index_mtime_utc": (time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ",
+            time.gmtime((OUT / "room_index.json").stat().st_mtime))
+            if (OUT / "room_index.json").exists() else None),
+        "graph": depths(idx),
+        "hud_overlay_class_hist": hud_classes(idx) if idx else None,
+        "stall_archive_verdict": av,
+        "stall_campaign_elapsed_floor_s": MIN_MEMBER_ELAPSED_S,
+        "stall_campaign_below_floor": (
+            None if not isinstance(elapsed, (int, float))
+            else bool(elapsed < MIN_MEMBER_ELAPSED_S)),
+    }
+    with open(DEST, "a") as f:
+        f.write(json.dumps(sample) + "\n")
+    print(f"sample {i} written at minute {sample['minute_mark']}", flush=True)

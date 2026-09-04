@@ -1,0 +1,228 @@
+{
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run-2026-09-04/run3/out",
+  "progress_rows": 120,
+  "first_row": {
+    "schema_version": 1,
+    "t": "2026-09-04T04:42:01",
+    "elapsed_s": 60,
+    "cells": 2019,
+    "max_area": 255,
+    "max_gx_in_max_area": 240,
+    "max_sect": 14,
+    "solutions": 0,
+    "best_sol_actions": null,
+    "steps": 92600,
+    "sps": 1543,
+    "stall_flat_windows": 0,
+    "c_local": 294,
+    "c_local_band": 294,
+    "c_local_delta": null,
+    "c_local_band_delta": null,
+    "c_local_elasticity": null,
+    "stasis_armed": false,
+    "door_macros_injected": 369,
+    "max_room": 255,
+    "rooms": 8,
+    "edges_pan": 0,
+    "edges_fade": 9,
+    "warps_vetoed": 187,
+    "aliased": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 70,
+    "artic": 0,
+    "router_picks": 0,
+    "route_macros_injected": 0,
+    "room_edges_committed": 306,
+    "room_edges_dropped": 0,
+    "room_restore_transits": 0,
+    "one_way_door_kills": 0
+  },
+  "last_row": {
+    "schema_version": 1,
+    "t": "2026-09-04T06:41:02",
+    "elapsed_s": 7201,
+    "cells": 40471,
+    "max_area": 255,
+    "max_gx_in_max_area": 240,
+    "max_sect": 16,
+    "solutions": 0,
+    "best_sol_actions": null,
+    "steps": 11059680,
+    "sps": 1536,
+    "stall_flat_windows": 0,
+    "c_local": 721,
+    "c_local_band": 721,
+    "c_local_delta": 1,
+    "c_local_band_delta": 1,
+    "c_local_elasticity": 0.2373,
+    "stasis_armed": false,
+    "door_macros_injected": 7861,
+    "max_room": 255,
+    "rooms": 19,
+    "edges_pan": 3,
+    "edges_fade": 24,
+    "warps_vetoed": 17435,
+    "aliased": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 22238,
+    "artic": 0,
+    "router_picks": 0,
+    "route_macros_injected": 0,
+    "room_edges_committed": 53441,
+    "room_edges_dropped": 0,
+    "room_restore_transits": 0,
+    "one_way_door_kills": 30
+  },
+  "archive_stats": {
+    "cells": 40471,
+    "frontier": 40437,
+    "best_score": 160240,
+    "records": 11059651,
+    "new_cells": 40471,
+    "improvements": 119294,
+    "key_schema": {},
+    "hw_provenance": {
+      "hw_flags": [],
+      "frame_skip": 4,
+      "nes_core": {
+        "dist_version": "0.1.0",
+        "module": "nes_core.abi3.so",
+        "sha256_16": "0860113700e3a8f4"
+      }
+    },
+    "key_config": {
+      "tb": 0,
+      "kk": 1,
+      "sig_arity": 4,
+      "sig_sha": "262c5006",
+      "gx_bucket": 16,
+      "y_band": 32,
+      "cell_fn": "GenericGame",
+      "smooth": "off",
+      "room_fp": "f2783324"
+    }
+  },
+  "room_index_sha256": "faf84310ca579d53a9989a7bb15f87249cfd2617834d98f55cb8e03bf741cee4",
+  "progress_sha256": "c10e4a207a2669b9bc0978fa339c38077cd9b64d457dd2bd6138e222bc26c6f7",
+  "roots_sha256": "efbb9943eeaed6a13905e3bf18c60a94287124882d035b58cea79d58cb656eaa",
+  "archive_pkl_sha256": "78d0f97cbadec026b5a93f6736c50d33e88bc0d06fdb5f344517cb7714b65fcf",
+  "section2": {
+    "rooms_reported_in_progress": 19,
+    "rooms_rederived_from_room_index": 19,
+    "room_index_config_sha": "f2783324",
+    "root_ordinal": 0,
+    "root_ordinal_hash": "2a04842fe82f81b7",
+    "depth_directed_from_root": 8,
+    "deepest_ordinal_directed": 18,
+    "deepest_ordinal_hash": "eb103ae1d7992601",
+    "ordinals_reached_directed": 14,
+    "ordinals_reached_undirected": 14,
+    "depth_undirected_from_root": 6,
+    "unreachable_ordinals_from_root_directed": [
+      5,
+      6,
+      7,
+      12,
+      13
+    ],
+    "edges_pan_rederived": 3,
+    "edges_fade_rederived": 24,
+    "edges_pan_reported": 3,
+    "edges_fade_reported": 24,
+    "warps_vetoed": 17435,
+    "warp_count_rederived": 17435,
+    "room_edges_committed": 53441,
+    "room_edges_dropped": 0,
+    "room_cap_hits": 0,
+    "settle_rejects": 22238,
+    "cells": 40471,
+    "distance_histogram_directed": {
+      "0": 1,
+      "1": 2,
+      "2": 2,
+      "3": 2,
+      "4": 3,
+      "5": 1,
+      "6": 1,
+      "7": 1,
+      "8": 1
+    }
+  },
+  "falsifiers": {
+    "F1": {
+      "longest_flat_rooms_run_of_60s_samples": 38,
+      "threshold_N": 15,
+      "fired": true,
+      "ended_at_elapsed_s": 6840,
+      "rooms_at_end": 19,
+      "final_rooms_first_reached_at_elapsed_s": 7020
+    },
+    "F2": {
+      "rooms": 19,
+      "room_cap_hits": 0,
+      "fired": false
+    },
+    "F3": {
+      "rooms_at_10min": 9,
+      "edges_at_10min": 10,
+      "fired": false
+    },
+    "F4": {
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        9,
+        11,
+        14,
+        15
+      ],
+      "checked_at_min": 30,
+      "fired": false
+    },
+    "F5": {
+      "solutions": 0,
+      "fired": false
+    }
+  },
+  "stall": {
+    "archive_verdict": {
+      "verdict": "ADVANCING",
+      "kind": "archive",
+      "wall_id": null,
+      "measure": "flat_windows<2",
+      "evidence": {
+        "flat_windows": 0,
+        "steps": 11059680
+      },
+      "threshold": {
+        "FROZEN_WINDOWS_MAX": 12,
+        "EFFORT_MIN_STEPS": 250000
+      },
+      "t": "2026-09-04T06:41:39"
+    },
+    "constants": {
+      "FROZEN_WINDOWS_MAX": 12,
+      "EFFORT_MIN_STEPS": 250000,
+      "MIN_TERMINAL": 3,
+      "MIN_MEMBER_ELAPSED_S": 3600
+    },
+    "campaign_member_reading": {
+      "parsed": true,
+      "best_seen": 160240,
+      "solutions": 0,
+      "steps": 11059680,
+      "root_id": "efbb9943eeaed6a13905e3bf18c60a94287124882d035b58cea79d58cb656eaa",
+      "elapsed_s": 7201,
+      "advance": true,
+      "unmeasured": false,
+      "below_elapsed_floor": false,
+      "terminal_no_advance": false
+    },
+    "last_row_elapsed_s": 7201,
+    "below_elapsed_floor": false
+  }
+}
