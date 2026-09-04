@@ -124,9 +124,16 @@ def test_near_is_expressed_in_gx_buckets(ra):
 #   tests/test_zelda_l1_roomgraph.py::
 #   test_the_run3_profile_differs_only_in_the_one_way_door_switch holds
 #   the two files to that one difference.
+# zelda_l1_roomgraph_run4.yaml - added 2026-09-04. Same profile again,
+#   with that key flipped and one block added
+#   (solve.room_fp.one_way_door.game_over, the second terminal arm
+#   registered in section 11); the gate itself, its pseudo-byte and its
+#   receipt are untouched, and tests/test_zelda_l1_roomgraph.py::
+#   test_the_run4_profile_differs_only_in_the_door_switch_and_the_arm
+#   holds the two files to those two differences.
 GATE_OPTED_IN = ["kirby.yaml", "metroid_roomfp.yaml", "zelda.yaml",
                  "zelda_l1_roomgraph.yaml", "zelda_l1_roomgraph_run3.yaml",
-                 "zelda_roomfp.yaml"]
+                 "zelda_l1_roomgraph_run4.yaml", "zelda_roomfp.yaml"]
 
 
 def test_every_other_shipped_profile_stays_inert():

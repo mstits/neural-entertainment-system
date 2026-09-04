@@ -212,6 +212,59 @@ being picked. Run 2's figures under the same two scripts were 2 and 3.
 Neither weapon slot ever filled. No inventory reading in this run shows an
 item in the B or A slot.
 
+> **FORWARD CORRECTION, 2026-09-04.** The sentence above is left as
+> written, and it is wrong about the A slot. The probe is right and the
+> conclusion drawn from it is not: **Link carries a sword from the root
+> state onward**, drawn on the SPRITE layer, and the nametable A-slot
+> probe cannot see sprites.
+>
+> The probe reads two nametable tiles, row 4 column 19 and row 5 column
+> 19 (`hud_inventory.py.txt`), and gets `0x24 0x24`, the blank tile, on
+> every ordinal in this run (`rooms_frame_test.json`: the distinct
+> `(a_slot, b_slot)` pair across all 15 read ordinals is `('2424',
+> '2424')`). Those tiles genuinely are blank, so nothing about the
+> nametable reading is in error.
+>
+> The committed frames of this run show the icon anyway. In the A box,
+> nametable tile columns 18 to 20, tile rows 3 to 6 (frame x 144..167,
+> y 24..55), **82 pixels are neither the black background nor the A
+> box's own blue border**: 31 orange `(228,92,16)`, 30 white, 15 green
+> `(184,248,24)` and 6 light orange `(252,160,68)`. The same 82-pixel
+> shape appears in the GAME OVER palette on ordinal 6, as 31 grey
+> `(124,124,124)`, 36 white and 15 light grey `(188,188,188)`.
+> Identical in all four of:
+>
+> * `frames/root_entrance.png`, sha256 `61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83`
+> * `frames/room_00_2a04842fe82f81b7.png`, sha256 `718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d`
+> * `frames/room_12_a2e05e5e4597c922.png`, sha256 `79a1f42957bd7c7dd22ee119d8e7b62f7c87c9ae9fe232d3784f03b7ae5c1d98`
+> * `frames/room_06_f0aa41eda0251f7e.png`, sha256 `3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2`
+>
+> all four matching this directory's `SHA256SUMS`.
+>
+> Source of the finding: finding 4 (section 3.4) of the read-only
+> diagnosis of this run,
+> `reports/macos-emulation-and-training/2026-09-03-resolve/zelda-run/PLATEAU_DIAGNOSIS_2026-09-04.md`
+> in the personal_os repo, which reports 192 non-background pixels over
+> the pixel box x 147..164, y 27..52. The 82 above is the same icon
+> re-counted over the whole tile box with the A box's blue border
+> excluded; the boxes and the background definition differ, the icon
+> does not.
+>
+> **What this changes:** any future reading of "the search is unarmed"
+> is wrong. It does not move a number in this run: `a_slot` is not in
+> the cell key, not in room identity and not in any falsifier, and the
+> B slot really is empty on both readings.
+>
+> **What this banner does to this file's own hash.** This README before
+> the banner is sha256
+> `c499b5d00e10562ab174931d73efce6051e91a23ebe68bb51915470c54cfd6bf`,
+> the value `SHA256SUMS` in this directory carried when run 3 was
+> committed. `SHA256SUMS` is updated in the same commit as this banner
+> to the post-banner digest; the pre-banner digest is stated here so the
+> two versions of the file remain tellable apart from the receipts
+> alone. No other line of this README, and no other file in this
+> directory, is touched.
+
 ## The falsifiers, with margins
 
 | | threshold | measured | margin | fired |

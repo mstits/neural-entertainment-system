@@ -54,12 +54,14 @@ from scripts.go_explore_solve import (
     hud_signature,
     nt_fingerprint,
     nt_panel_signature,
+    nt_play_area_text,
     nt_tile_row_text,
     outside_target_area,
     room_fp_config_sha,
     room_fp_keep_mask,
     room_fp_mask,
     room_identity_mask,
+    settled_on_game_over,
 )
 from scripts.room_fp_calibrate import load_capture, replay_room_stream
 
@@ -590,11 +592,13 @@ def _door_solver(cfg: dict, door: dict | None):
         _room_edges_dropped=0, _room_restore_transits=0,
         _room_adoptions=0,
         _one_way_door=door, _one_way_kills=0,
+        _death_arm=(door or {}).get("game_over"), _death_kills=0,
         _odo_now=[(0, 0)], _odo_scene=[0],
         pool=_DoorPool(), frame_skip=4)
     s._room_seed = MethodType(Solver._room_seed, s)
     s._room_step = MethodType(Solver._room_step, s)
     s._one_way_door_terminal = MethodType(Solver._one_way_door_terminal, s)
+    s._death_terminal = MethodType(Solver._death_terminal, s)
     return s
 
 
@@ -754,3 +758,296 @@ def test_a_door_that_could_never_mean_what_it_says_fails_at_construction(
     with pytest.raises(SystemExit) as e:
         GenericGame(p)
     assert why in str(e.value)
+
+
+# ---------------------------------------------------------------------
+# 9. the one-way door's SECOND terminal arm: GAME OVER
+#    (registered 2026-09-04, section 11 of
+#    reports/macos-emulation-and-training/2026-09-03-resolve/
+#    ZELDA_L1_PREREG_2026-09-03.md; repo copy at
+#    docs/receipts/zelda_l1/run4/PREREG_AMENDMENT_2026-09-04.md)
+#
+# THE MEASUREMENT THIS ARM ANSWERS. Run 3 ran the first arm for 120
+# minutes and banked 34,840 room visits, 23.63% of its 147,457, on its
+# two GAME OVER ordinals and the out-degree-0 screen after them
+# (`meta.visits` for ordinals 6, 13 and 7 in
+# docs/receipts/zelda_l1/run3/room_index.json). Adding the two dying
+# frames the death chain is 55,440 visits, 37.60%. The frontier room at
+# coordinate reading (0,-905) received 375, 0.25%.
+#
+# WHY THE FIRST ARM CANNOT SEE IT. A death does not leave the target
+# area: run 3's ordinals 6 and 13 print the room's own LEVEL-1 label
+# with the dungeon map panel 5152, which is what the first arm reads,
+# and it correctly reads them as inside. The play area is where a death
+# is legible, and it is the same 2 KB nametable surface.
+#
+# THE ARM. A settle whose play area (nametable rows 8 to 29 of BOTH
+# nametables, decoded with the committed tile table) prints GAME OVER
+# ends that lineage at that settle and banks no cell for it. The ordinal
+# is still adopted and the edge still commits.
+# ---------------------------------------------------------------------
+
+PROFILE_RUN4 = REPO / "configs" / "zelda_l1_roomgraph_run4.yaml"
+
+#: A real captured death stream. 24 of its settled frames print GAME
+#: OVER in the play area; it was captured on the overworld, so those
+#: frames also read as outside the target area, which is why the
+#: in-dungeon fixture below is built rather than taken from it.
+DEATH_FIX = "zelda_death_full_fs4.npz"
+
+#: The frontier room's health reading, verbatim from run 3's frame test
+#: (`rooms_frame_test.json` per_ordinal["10"].inventory.hearts_row): one
+#: full heart and two empty, out of three containers.
+ONE_HEART_ROW = [0xF2, 0x66, 0x66, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24,
+                 0x24]
+
+
+@pytest.fixture(scope="module")
+def run4_profile() -> dict:
+    return yaml.safe_load(PROFILE_RUN4.read_text())
+
+
+@pytest.fixture(scope="module")
+def run4_door_cfg(run4_profile) -> dict:
+    d = GenericGame(run4_profile).room_fp["one_way_door"]
+    assert d["enabled"] is True
+    assert d["game_over"] == {"enabled": True, "play_rows": [8, 30],
+                              "text": "GAME OVER"}
+    return d
+
+
+def _captured_game_over_nt() -> np.ndarray:
+    """One REAL captured GAME OVER nametable, chosen by the same reading
+    the arm uses rather than by index, so a re-mint of the fixture that
+    moved the frames cannot silently hand this suite a live screen."""
+    nt, _, _, lines, _ = load_capture(FIX / DEATH_FIX)
+    hits = [f for f in nt[lines >= 200]
+            if "GAME OVER" in nt_play_area_text(f)]
+    assert hits, "the GAME OVER frames are gone from the fixture"
+    return np.array(hits[0], dtype=np.uint8)
+
+
+def _game_over_inside_level_1() -> np.ndarray:
+    """A GAME OVER screen INSIDE Level 1, which is the case the arm
+    exists for and the one no committed fixture holds on its own.
+
+    Built, and built out of two captured hardware surfaces only: the
+    status band (nametable rows 0 to 7, both tables) is the captured
+    Level 1 entrance frame's own bytes, and the play area (rows 8 to 29,
+    both tables) is a captured GAME OVER frame's own bytes. Nothing is
+    typed in. The result is what run 3's ordinals 6 and 13 are: the
+    dungeon's LEVEL-1 label and map panel over a play area that prints
+    GAME OVER. Every one of those four readings is asserted below rather
+    than assumed."""
+    nt = _nt_of(DUNGEON_FIX).copy()
+    go = _captured_game_over_nt()
+    for base in (0, 1024):
+        nt[base + 32 * 8: base + 32 * 30] = go[base + 32 * 8: base + 32 * 30]
+    return nt
+
+
+def _lit_room_with_one_heart() -> np.ndarray:
+    """A second lit LEVEL-1 room at one heart of three. The play field
+    change is what makes it a different room (the arm must be given a
+    transition to fire on at all); the hearts row is run 3's frontier
+    reading, and it sits in the HUD band, which room identity masks
+    out."""
+    nt = _second_dungeon_room(_nt_of(DUNGEON_FIX))
+    for i, b in enumerate(ONE_HEART_ROW):
+        nt[32 * 6 + 22 + i] = b
+    return nt
+
+
+def test_the_arm_reads_a_real_captured_game_over_screen(run4_door_cfg):
+    """The predicate, on hardware-captured bytes and nothing else,
+    before any of the constructed frames below are trusted."""
+    assert settled_on_game_over(_captured_game_over_nt(),
+                                run4_door_cfg) is True
+    assert settled_on_game_over(_nt_of(DUNGEON_FIX),
+                                run4_door_cfg) is False
+    assert settled_on_game_over(_nt_of(OVERWORLD_FIX),
+                                run4_door_cfg) is False
+
+
+def test_a_lineage_that_settles_on_game_over_is_dropped(cfg,
+                                                        run4_door_cfg):
+    """THE ARM. The destination is a GAME OVER screen inside Level 1,
+    the case run 3 banked 34,840 visits on; the lineage ends there and
+    no cell is banked for it."""
+    over = _game_over_inside_level_1()
+    # The frame readings, re-derived on this frame rather than quoted.
+    assert nt_tile_row_text(over, run4_door_cfg["label_row"]) == "LEVEL.1"
+    assert nt_panel_signature(over, run4_door_cfg["panel_rows"],
+                              run4_door_cfg["panel_cols"]) == "5152"
+    assert "GAME OVER" in nt_play_area_text(over)
+    # The FIRST arm reads it as inside the target area, correctly, which
+    # is exactly why a second arm was registered rather than a wider one.
+    assert outside_target_area(over, run4_door_cfg) is False
+    assert settled_on_game_over(over, run4_door_cfg) is True
+
+    s = _door_solver(cfg, run4_door_cfg)
+    c = _lineage_into(s, over)
+
+    assert c.get("_death_exit") is True
+    assert "_one_way_exit" not in c, (
+        "the death was counted as an exit from the target area")
+    assert s._death_terminal(c) is True, (
+        "the lineage settled on GAME OVER and was not ended")
+    assert s._death_kills == 1 and s._one_way_kills == 0
+    # Popped, not read: one settle, one kill.
+    assert s._death_terminal(c) is False and s._death_kills == 1
+
+    # What the arm does NOT touch: the ordinal is still adopted and the
+    # edge is still staged, so the room graph keeps recording that the
+    # death is there.
+    assert int(s._room_ord[0]) == 1
+    assert c["fp_edge"] is not None and c["fp_edge"][:2] == (0, 1)
+
+
+def test_a_lineage_on_a_lit_level_1_room_with_one_heart_is_kept(
+        cfg, run4_door_cfg):
+    """The other side of the same arm, and the line it must not cross:
+    one heart is not a death. The destination is a lit LEVEL-1 room
+    reading run 3's frontier hearts row, and nothing ends."""
+    inside = _lit_room_with_one_heart()
+    assert nt_tile_row_text(inside, run4_door_cfg["label_row"]) == "LEVEL.1"
+    assert nt_panel_signature(inside, run4_door_cfg["panel_rows"],
+                              run4_door_cfg["panel_cols"]) == "5152"
+    hearts = "".join("%02x" % inside[32 * 6 + c] for c in range(22, 32))
+    assert hearts == "f2666624242424242424"
+    assert "GAME OVER" not in nt_play_area_text(inside)
+    assert outside_target_area(inside, run4_door_cfg) is False
+    assert settled_on_game_over(inside, run4_door_cfg) is False
+
+    s = _door_solver(cfg, run4_door_cfg)
+    c = _lineage_into(s, inside)
+
+    assert "_death_exit" not in c and "_one_way_exit" not in c
+    assert s._death_terminal(c) is False, (
+        "a lineage was ended on a lit LEVEL-1 room at one heart")
+    assert s._death_kills == 0 and s._one_way_kills == 0
+    assert int(s._room_ord[0]) == 1
+    assert c["fp_edge"] is not None and c["fp_edge"][:2] == (0, 1)
+
+
+def test_the_arm_is_off_on_run_3s_profile_and_on_the_base_profile(
+        cfg, door_cfg):
+    """DEFAULT OFF BY ABSENCE, on the exact frame that fires it when it
+    is on. Neither configs/zelda_l1_roomgraph.yaml nor run 3's profile
+    declares the block, so this commit cannot move run 3's numbers and
+    its committed profile did not have to be edited to say so."""
+    assert "game_over" not in door_cfg
+    assert settled_on_game_over(_game_over_inside_level_1(),
+                                door_cfg) is False
+    s = _door_solver(cfg, door_cfg)
+    c = _lineage_into(s, _game_over_inside_level_1())
+    assert "_death_exit" not in c
+    assert s._death_terminal(c) is False and s._death_kills == 0
+    assert s._one_way_door_terminal(c) is False and s._one_way_kills == 0
+    assert int(s._room_ord[0]) == 1
+
+
+def test_the_arm_is_resolved_before_a_cell_can_be_banked():
+    """"Its cell is not archived" is an ORDER property of explore(), for
+    the second arm exactly as for the first: the branch has to sit ahead
+    of the observe() call that banks. Read off the shipped source."""
+    src = inspect.getsource(Solver.explore)
+    arm = src.index("_death_terminal")
+    assert 'c["_dead_cause"] = "game_over"' in src
+    assert arm < src.index("status = self.observe(")
+
+
+def test_an_overworld_game_over_is_one_kill_and_it_is_the_door(
+        cfg, run4_door_cfg):
+    """The two arms never double-count. The captured GAME OVER screen is
+    an overworld one, so both readings are true of it; the door arm is
+    the one that fires, because it is the arm registered first."""
+    over = _captured_game_over_nt()
+    assert outside_target_area(over, run4_door_cfg) is True
+    assert settled_on_game_over(over, run4_door_cfg) is True
+
+    s = _door_solver(cfg, run4_door_cfg)
+    c = _lineage_into(s, over)
+    assert c.get("_one_way_exit") is True and "_death_exit" not in c
+    assert s._one_way_door_terminal(c) is True
+    assert s._death_terminal(c) is False
+    assert s._one_way_kills == 1 and s._death_kills == 0
+
+
+def test_the_arm_is_not_an_identity_knob(profile, run3_profile,
+                                         run4_profile):
+    """The registered room_fp config_sha is f2783324 and this commit
+    must not move it either: run 4's ordinals have to mean what run 2's
+    and run 3's ordinals meant, or the three cannot be compared."""
+    assert GenericGame(profile).room_fp_sha == "f2783324"
+    assert GenericGame(run3_profile).room_fp_sha == "f2783324"
+    assert GenericGame(run4_profile).room_fp_sha == "f2783324"
+
+
+def test_the_run4_profile_differs_only_in_the_door_switch_and_the_arm(
+        profile, run4_profile):
+    """Run 4's profile is the registered profile with the run 3 switch
+    flipped and ONE block added. Parsed, not diffed as text."""
+    base = yaml.safe_load(yaml.safe_dump(profile))
+    base["solve"]["room_fp"]["one_way_door"]["enabled"] = True
+    base["solve"]["room_fp"]["one_way_door"]["game_over"] = {
+        "enabled": True, "play_rows": [8, 30], "text": "GAME OVER"}
+    assert run4_profile == base
+    assert "game_over" not in profile["solve"]["room_fp"]["one_way_door"]
+
+
+def test_run_3s_committed_profile_is_untouched_by_this_commit(
+        run3_profile, profile):
+    """Receipts are immutable. Run 3's profile is the record of what ran
+    and section 10 registers its sha256; it still differs from the base
+    profile in exactly the one key it did, and it declares no arm."""
+    base = yaml.safe_load(yaml.safe_dump(profile))
+    base["solve"]["room_fp"]["one_way_door"]["enabled"] = True
+    assert run3_profile == base
+    assert "game_over" not in run3_profile["solve"]["room_fp"][
+        "one_way_door"]
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({"enabled": True}, "text"),
+    ({"enabled": True, "text": "GAME OVER", "play_rows": [30, 8]},
+     "play_rows"),
+    ({"enabled": True, "text": "GAME OVER", "play_rows": [8, 99]},
+     "play_rows"),
+])
+def test_an_arm_that_could_never_mean_what_it_says_fails_at_construction(
+        profile, bad, why):
+    """Loud and at construction, like every other room_fp knob. An
+    enabled arm with no text is not a conservative arm: the empty string
+    is in every play area, so it would end every lineage at its first
+    settle."""
+    p = yaml.safe_load(yaml.safe_dump(profile))
+    p["solve"]["room_fp"]["one_way_door"]["enabled"] = True
+    p["solve"]["room_fp"]["one_way_door"]["game_over"] = bad
+    with pytest.raises(SystemExit) as e:
+        GenericGame(p)
+    assert why in str(e.value)
+
+
+def test_an_arm_armed_on_a_disarmed_door_fails_at_construction(profile):
+    """The arm is read only while the predicate it belongs to is armed,
+    so declaring it on a disarmed door is a rule that can never fire and
+    it fails loudly rather than silently doing nothing."""
+    p = yaml.safe_load(yaml.safe_dump(profile))
+    p["solve"]["room_fp"]["one_way_door"]["enabled"] = False
+    p["solve"]["room_fp"]["one_way_door"]["game_over"] = {
+        "enabled": True, "text": "GAME OVER"}
+    with pytest.raises(SystemExit) as e:
+        GenericGame(p)
+    assert "can never fire" in str(e.value)
+
+
+def test_death_kills_is_written_on_every_progress_row_including_zero():
+    """TELEMETRY. `death_kills` rides every progress row while the arm
+    is armed, at 0 as well, so "armed and never fired" and "never armed"
+    cannot look the same - the same contract `one_way_door_kills` is
+    held to. Read off the shipped source."""
+    src = inspect.getsource(Solver.progress_line)
+    assert 'line["death_kills"]' in src
+    guard = src.index('getattr(self, "_death_arm", None) is not None')
+    assert guard < src.index('line["death_kills"]')

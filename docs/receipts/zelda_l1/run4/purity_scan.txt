@@ -1,0 +1,102 @@
+# purity engine scan at 2026-09-04T14:34:01Z, repo 3b1227d163ad88934c40378e95e0440617f2074c plus the run 4 amendment
+reported  docs/receipts/games/zelda_hp_ladder_probe.py:37  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+ENFORCED  docs/receipts/games/zelda_hp_ladder_probe.py:58,69  python       0x066F  ram[0x66F]             <- configs/zelda.yaml:q_current_hearts; configs/zelda.yaml:q_max_hearts; configs/zelda_gui_tuned.yaml:q_current_hearts; configs/zelda_gui_tuned.yaml:q_max_hearts
+ENFORCED  nes_core/src/rewards.rs:507  rust-const   0x0070  RAM_LINK_X             <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+ENFORCED  nes_core/src/rewards.rs:508  rust-const   0x0084  RAM_LINK_Y             <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+ENFORCED  nes_core/src/rewards.rs:509  rust-const   0x00EB  RAM_MAP_X              <- configs/zelda.yaml:q_world_map_x; configs/zelda_gui_tuned.yaml:q_world_map_x
+ENFORCED  nes_core/src/rewards.rs:510  rust-const   0x00EC  RAM_MAP_Y              <- configs/zelda.yaml:q_world_map_y; configs/zelda_gui_tuned.yaml:q_world_map_y
+ENFORCED  nes_core/src/rewards.rs:511  rust-const   0x066F  RAM_HEARTS             <- configs/zelda.yaml:q_current_hearts; configs/zelda.yaml:q_max_hearts; configs/zelda_gui_tuned.yaml:q_current_hearts; configs/zelda_gui_tuned.yaml:q_max_hearts
+ENFORCED  nes_core/src/rewards.rs:516  rust-const   0x066D  RAM_RUPEES             <- configs/zelda.yaml:q_rupees; configs/zelda_gui_tuned.yaml:q_rupees
+ENFORCED  nes_core/src/rewards.rs:517  rust-const   0x0671  RAM_TRIFORCE           <- configs/zelda.yaml:q_triforce_pieces; configs/zelda_gui_tuned.yaml:q_triforce_pieces
+ENFORCED  nes_core/src/rewards.rs:530  rust-const   0x0010  RAM_DUNGEON_LEVEL      <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+ENFORCED  nes_core/src/rewards.rs:573  rust-const   0x0672  RAM_GANON_DEFEATED     <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+ENFORCED  nes_core/src/rewards.rs:574  rust-const   0x0609  RAM_SONG               <- configs/zelda.yaml:q_song; configs/zelda_gui_tuned.yaml:q_song
+ENFORCED  nes_core/src/rewards.rs:581  rust-const   0x0658  RAM_BOMBS              <- configs/zelda.yaml:q_bombs; configs/zelda_gui_tuned.yaml:q_bombs
+ENFORCED  nes_core/src/rewards.rs:584  rust-const   0x066E  RAM_KEYS               <- configs/zelda.yaml:q_keys; configs/zelda_gui_tuned.yaml:q_keys
+ENFORCED  nes_core/src/rewards.rs:1958  rust-const   0x06C1  RAM_BOSS_HEALTH        <- configs/megaman.yaml:q_boss_health
+ENFORCED  nes_core/src/rewards.rs:3055  rust-const   0x0001  RAM_MATCH_ID           <- configs/punchout.yaml:q_match_id
+reported  runs/clear_census/zelda_roomfp/s0_peek_zelda_roomfp.py:66  python-literal 0x066F  literal 0x066F         <- configs/zelda.yaml:q_current_hearts; configs/zelda.yaml:q_max_hearts; configs/zelda_gui_tuned.yaml:q_current_hearts; configs/zelda_gui_tuned.yaml:q_max_hearts
+ENFORCED  runs/clear_recensus/contra/probe_live_stage_bytes.py:28  python       0x0030  CURRENT_LEVEL          <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+ENFORCED  runs/clear_recensus/contra/probe_live_stage_bytes.py:29  python       0x003B  BOSS_DEFEATED          <- configs/contra.yaml:q_boss_defeated; configs/contra_blank.yaml:q_boss_defeated
+ENFORCED  runs/clear_recensus/contra/probe_stage_bytes.py:39  python       0x0030  CURRENT_LEVEL          <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+ENFORCED  runs/clear_recensus/contra/probe_stage_bytes.py:40  python       0x003B  BOSS_DEFEATED          <- configs/contra.yaml:q_boss_defeated; configs/contra_blank.yaml:q_boss_defeated
+reported  runs/item_semantics/is1a/run_is1a_stage12_3a.py:44  python-literal 0x0070  literal 0x0070         <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  runs/item_semantics/is1a/run_is1a_stage12_3a.py:44  python-literal 0x0084  literal 0x0084         <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  runs/item_semantics/is1a/run_is1a_stage12_3a.py:230  python-literal 0x066D  literal 0x066D         <- configs/zelda.yaml:q_rupees; configs/zelda_gui_tuned.yaml:q_rupees
+reported  runs/item_semantics/is1a/run_is1a_stage12_3a.py:232  python-literal 0x066E  literal 0x066E         <- configs/zelda.yaml:q_keys; configs/zelda_gui_tuned.yaml:q_keys
+reported  runs/play_one_well/zelda/corpse_probe.py:41  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  runs/play_one_well/zelda/death_probe.py:43  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  runs/play_one_well/zelda/interior_probe.py:34  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  runs/play_one_well/zelda/preflight.py:35  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  runs/play_one_well/zelda/progress_probe.py:37  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  scripts/discover_observables.py:109  python-literal 0x0001  literal 0x01           <- configs/punchout.yaml:q_match_id
+reported  scripts/probe_unwitnessed_bytes.py:70  python-literal 0x0672  literal 0x0672         <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  scripts/probe_unwitnessed_bytes.py:70  python-literal 0x0609  literal 0x0609         <- configs/zelda.yaml:q_song; configs/zelda_gui_tuned.yaml:q_song
+reported  scripts/probe_unwitnessed_bytes.py:86  python-literal 0x0001  literal 0x0001         <- configs/punchout.yaml:q_match_id
+reported  scripts/probe_unwitnessed_bytes.py:95  python-literal 0x06C1  literal 0x06C1         <- configs/megaman.yaml:q_boss_health
+reported  scripts/room_fp_calibrate.py:67  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  scripts/test_ncst_pool.py:24  python-test  0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+ENFORCED  scripts/tracing/nes_core_nmi_trace.py:58  python       0x0070  ram[0x70]              <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+ENFORCED  scripts/tracing/nes_core_nmi_trace.py:58  python       0x0084  ram[0x84]              <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  scripts/watch_asm.py:51  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  scripts/zelda_cave_entry_repro.py:47  python-literal 0x0070  literal 0x70           <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  scripts/zelda_cave_entry_repro.py:47  python-literal 0x0084  literal 0x84           <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+ENFORCED  src/gui/play_window.py:246,260  python       0x0070  r[0x70]                <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+ENFORCED  src/gui/play_window.py:246,260  python       0x0084  r[0x84]                <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+ENFORCED  src/gui/play_window.py:246,259  python       0x0010  r[0x10]                <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  src/training/dreamer.py:236  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  src/training/profile_utils.py:35  python-literal 0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/parity/zelda_cave_diagnostic.py:21  python-test  0x0070  ram[0x70]              <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/parity/zelda_cave_diagnostic.py:21  python-test  0x00EB  ram[0xEB]              <- configs/zelda.yaml:q_world_map_x; configs/zelda_gui_tuned.yaml:q_world_map_x
+reported  tests/parity/zelda_cave_diagnostic.py:33  python-test  0x0070  literal 0x70           <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/parity/zelda_cave_north_star.py:39  python-test  0x0010  ram[0x10]              <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/parity/zelda_cave_north_star.py:43  python-test  0x0070  ram[0x70]              <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/parity/zelda_cave_north_star.py:43  python-test  0x00EB  ram[0xEB]              <- configs/zelda.yaml:q_world_map_x; configs/zelda_gui_tuned.yaml:q_world_map_x
+reported  tests/parity/zelda_cave_north_star_v2.py:12  python-test  0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/parity/zelda_cave_north_star_v2.py:20,72  python-test  0x0084  ram[0x84]              <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  tests/parity/zelda_cave_ramdump.py:31  python-test  0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_clear_reachability.py:144  python-test  0x0070  literal 0x0070         <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/test_confluence_v2.py:49  python-test  0x0030  A_Y                    <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+reported  tests/test_depth_tracker.py:21  python-test  0x0010  buf[0x10]              <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_depth_tracker.py:22  python-test  0x00EB  buf[0xEB]              <- configs/zelda.yaml:q_world_map_x; configs/zelda_gui_tuned.yaml:q_world_map_x
+reported  tests/test_depth_tracker.py:23  python-test  0x00EC  buf[0xEC]              <- configs/zelda.yaml:q_world_map_y; configs/zelda_gui_tuned.yaml:q_world_map_y
+reported  tests/test_depth_tracker.py:69  python-test  0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_depth_tracker.py:88,114  python-test  0x0010  ram[0x10]              <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_depth_tracker.py:89  python-test  0x00EB  ram[0xEB]              <- configs/zelda.yaml:q_world_map_x; configs/zelda_gui_tuned.yaml:q_world_map_x
+reported  tests/test_depth_tracker.py:90  python-test  0x00EC  ram[0xEC]              <- configs/zelda.yaml:q_world_map_y; configs/zelda_gui_tuned.yaml:q_world_map_y
+reported  tests/test_detector_v3.py:285  python-test  0x0030  literal 0x30           <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+reported  tests/test_fight_gate.py:846  python-test  0x0001  literal 0x01           <- configs/punchout.yaml:q_match_id
+reported  tests/test_gate_k0_reforge.py:180  python-test  0x0030  ranked[0x30]           <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+reported  tests/test_observatory_exclusions.py:42  python-test  0x0672  GANON                  <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_observatory_exclusions.py:43  python-test  0x0609  SONG                   <- configs/zelda.yaml:q_song; configs/zelda_gui_tuned.yaml:q_song
+reported  tests/test_observatory_exclusions.py:49,117,141,155  python-test  0x0070  literal 0x0070         <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/test_observatory_exclusions.py:50,141,155  python-test  0x0084  literal 0x0084         <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  tests/test_profile_utils.py:111  python-test  0x0010  literal 0x10           <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_purity_engine_sweep.py:46  python-test  0x0001  prg[0x0001]            <- configs/punchout.yaml:q_match_id
+reported  tests/test_purity_engine_sweep.py:52  python-test  0x0672  ram[0x0672]            <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_purity_engine_sweep.py:160  python-test  0x04A0  literal 0x04A0         <- configs/castlevania.yaml:q_boss_health
+reported  tests/test_purity_engine_sweep.py:160  python-test  0x0030  literal 0x0030         <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+reported  tests/test_purity_engine_sweep.py:160  python-test  0x003B  literal 0x003B         <- configs/contra.yaml:q_boss_defeated; configs/contra_blank.yaml:q_boss_defeated
+reported  tests/test_purity_engine_sweep.py:160  python-test  0x0001  literal 0x0001         <- configs/punchout.yaml:q_match_id
+reported  tests/test_purity_engine_sweep.py:160  python-test  0x0672  literal 0x0672         <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_purity_engine_sweep.py:261,262  python-test  0x0070  r[0x70]                <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/test_purity_quarantine_sweep.py:253  python-test  0x0672  literal 0x0672         <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_purity_quarantine_sweep.py:460  python-test  0x0010  collision              <- configs/zelda.yaml:q_dungeon_level; configs/zelda_gui_tuned.yaml:q_dungeon_level
+reported  tests/test_purity_quarantine_sweep.py:514,518  python-test  0x0030  literal 0x0030         <- configs/contra.yaml:q_current_level; configs/contra_blank.yaml:q_current_level
+reported  tests/test_purity_quarantine_sweep.py:516,520  python-test  0x003B  literal 0x003B         <- configs/contra.yaml:q_boss_defeated; configs/contra_blank.yaml:q_boss_defeated
+reported  tests/test_purity_quarantine_sweep.py:523  python-test  0x0001  literal 0x0001         <- configs/punchout.yaml:q_match_id
+reported  tests/test_purity_quarantine_sweep.py:524  python-test  0x06C1  literal 0x06C1         <- configs/megaman.yaml:q_boss_health
+reported  tests/test_purity_quarantine_sweep.py:526  python-test  0x04A0  literal 0x04A0         <- configs/castlevania.yaml:q_boss_health
+reported  tests/test_reward_dispatch_contract.py:79,82  python-test  0x0672  ram[0x0672]            <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_reward_dispatch_is_explicit.py:109  python-test  0x0672  QUARANTINED_GANON_BYTE <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+reported  tests/test_reward_exploits.py:182,186  python-test  0x06C1  ram[0x06C1]            <- configs/megaman.yaml:q_boss_health
+reported  tests/test_reward_exploits.py:445  python-test  0x0671  ram[0x0671]            <- configs/zelda.yaml:q_triforce_pieces; configs/zelda_gui_tuned.yaml:q_triforce_pieces
+reported  tests/test_room_fp.py:533  python-test  0x0070  literal 0x0070         <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/test_room_fp.py:533  python-test  0x0084  literal 0x0084         <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  tests/test_rust_unwitnessed_semantics.py:786  python-test  0x0001  ram[0x0001]            <- configs/punchout.yaml:q_match_id
+reported  tests/test_rust_unwitnessed_semantics.py:830,832  python-test  0x06C1  ram[0x06C1]            <- configs/megaman.yaml:q_boss_health
+reported  tests/test_zelda_l1_roomgraph.py:81  python-test  0x0070  literal 0x0070         <- configs/zelda.yaml:q_link_x; configs/zelda_gui_tuned.yaml:q_link_x
+reported  tests/test_zelda_l1_roomgraph.py:81  python-test  0x0084  literal 0x0084         <- configs/zelda.yaml:q_link_y; configs/zelda_gui_tuned.yaml:q_link_y
+reported  tests/test_zelda_purity_quarantine.py:25,130  python-test  0x0672  ram[0x0672]            <- configs/zelda.yaml:q_ganon_defeated; configs/zelda_gui_tuned.yaml:q_ganon_defeated
+
+99 site(s): 24 ENFORCED, 75 reported-only.

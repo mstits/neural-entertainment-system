@@ -1104,6 +1104,51 @@ def outside_target_area(nt, cfg) -> bool:
     return sig in set(cfg.get("outside_panel_sigs") or ())
 
 
+def nt_play_area_text(nt, rows=(8, 30), width: int = 32) -> str:
+    """Everything BOTH nametables print below the status band, decoded
+    with the same tile table and with runs of blanks collapsed to one
+    space. Verbatim the `play_text` of the run receipts' own frame test
+    (`docs/receipts/zelda_l1/run3/rooms_frame_test.py.txt`), which is
+    what makes that file's `game_over` field and the predicate below the
+    same reading. Pure: plain bytes in, str out, no emulator, no RAM."""
+    a = (np.frombuffer(nt, dtype=np.uint8)
+         if isinstance(nt, (bytes, bytearray)) else np.asarray(nt))
+    r0, r1 = int(rows[0]), int(rows[1])
+    out = []
+    for base in (0, 1024):
+        for r in range(r0, r1):
+            out.append("".join(nt_tile_char(a[base + 32 * r + c])
+                               for c in range(int(width))))
+    return " ".join(" ".join(out).split())
+
+
+def settled_on_game_over(nt, cfg) -> bool:
+    """The SECOND terminal arm of the one-way-door predicate, registered
+    2026-09-04 in section 11 of the pre-registration (repo copy
+    `docs/receipts/zelda_l1/run4/PREREG_AMENDMENT_2026-09-04.md`). True
+    when this settled nametable's PLAY AREA prints the terminal text.
+
+    Absent or disabled => False on every frame, which is what keeps runs
+    1 to 3 byte-identical under this commit.
+
+    WHY A SECOND ARM AND NOT A WIDER FIRST ONE. The first arm reads the
+    status band and fires on "this lineage has left the target area". A
+    death does not leave it: run 3's two GAME OVER ordinals keep the
+    room's own `LEVEL-1` label and the dungeon map panel `5152`, so the
+    status band cannot see them, and the run banked 34,840 room visits,
+    23.63% of its total, on the two GAME OVER ordinals and the
+    out-degree-0 screen after them (`meta.visits` for ordinals 6, 13 and
+    7 in `docs/receipts/zelda_l1/run3/room_index.json`). The play area
+    is where a death is legible, and it is the same 2 KB surface.
+
+    PURITY. Tiles decoded from the physical nametable VRAM and nothing
+    else, so this arm is admissible on the ruling the first one is."""
+    g = (cfg or {}).get("game_over")
+    if not g or not g.get("enabled"):
+        return False
+    return g["text"] in nt_play_area_text(nt, g["play_rows"])
+
+
 def room_fp_config_sha(cfg: dict) -> str:
     """Stable 8-hex digest of the identity-bearing room_fp knobs — the
     lineage axis (`key_config["room_fp"]`) and room_index.json's
@@ -2554,6 +2599,42 @@ class GenericGame:
                         "enabled with no outside_panel_sigs: no frame "
                         "could ever read as outside the target area and "
                         "the rule could never fire.")
+                # SECOND TERMINAL ARM (`game_over`), registered
+                # 2026-09-04, section 11. Optional and ABSENT on every
+                # earlier profile => the arm is off there by absence,
+                # not by a flag they would have had to grow, so runs 1
+                # to 3 and their committed profiles are untouched.
+                go = owd.get("game_over")
+                if go:
+                    g = {
+                        "enabled": bool(go.get("enabled", False)),
+                        "play_rows": [int(v) for v
+                                      in go.get("play_rows", (8, 30))],
+                        "text": str(go.get("text", "")),
+                    }
+                    lo, hi = g["play_rows"]
+                    if not 0 <= lo < hi <= 64:
+                        raise SystemExit(
+                            f"[go_explore_solve] room_fp.one_way_door."
+                            f"game_over.play_rows must be [lo, hi) with "
+                            f"0 <= lo < hi <= 64, got {g['play_rows']}.")
+                    if g["enabled"] and not g["text"]:
+                        raise SystemExit(
+                            "[go_explore_solve] room_fp.one_way_door."
+                            "game_over is enabled with no text: an "
+                            "empty needle is in every play area, so the "
+                            "arm would end every lineage at its first "
+                            "settle.")
+                    if g["enabled"] and not d["enabled"]:
+                        raise SystemExit(
+                            "[go_explore_solve] room_fp.one_way_door."
+                            "game_over is enabled while "
+                            "room_fp.one_way_door.enabled is false: the "
+                            "arm is part of that predicate and is read "
+                            "only when the predicate is armed, so this "
+                            "profile declares a rule that can never "
+                            "fire.")
+                    d["game_over"] = g
                 cfg["one_way_door"] = d
             self.room_fp = cfg
             self.room_fp_sha = room_fp_config_sha(cfg)
@@ -4466,6 +4547,10 @@ class Solver:
         # profile pays one `is None` test per settle and nothing else.
         self._one_way_door = None
         self._one_way_kills = 0           # lineages ended at a door
+        # Its SECOND terminal arm (section 11, 2026-09-04): armed only
+        # when the door block declares `game_over` AND enables it.
+        self._death_arm = None
+        self._death_kills = 0             # lineages ended at a GAME OVER
         # Where the ordinal bytes sit in a threaded psig tail (negative
         # offsets from the end + the room_sig arity), so _assign can
         # seed _room_ord from the restored cell's lineage (§2 lockstep
@@ -4510,6 +4595,17 @@ class Solver:
                       f"lineage and banks no cell. Room identity, the "
                       f"mask and the settle are untouched "
                       f"(room_fp config_sha unchanged).", flush=True)
+                _go = _owd.get("game_over")
+                if _go and _go["enabled"]:
+                    self._death_arm = _go
+                    print(f"[go_explore_solve] one-way door SECOND ARM "
+                          f"ARMED: a settle whose play area (nametable "
+                          f"rows {_go['play_rows'][0]} to "
+                          f"{_go['play_rows'][1] - 1} of both "
+                          f"nametables) prints "
+                          f"'{_go['text']}' ends that lineage and banks "
+                          f"no cell. The ordinal is still adopted and "
+                          f"the edge still commits.", flush=True)
             self.room_index = RoomIndex(cap=self.room_fp["max_rooms"],
                                         config_sha=self.game.room_fp_sha)
             # Route-follow macros (§3 row 9): structural, from the
@@ -5050,9 +5146,17 @@ class Solver:
         # makes the landing state un-banked rather than banked and then
         # abandoned. Identity adoption and the staged edge below run
         # unchanged, so the exit edge is still recorded.
-        if (getattr(self, "_one_way_door", None) is not None
-                and outside_target_area(nt, self._one_way_door)):
-            c["_one_way_exit"] = True
+        #
+        # The SECOND ARM (`game_over`) reads the same snapshot and sets
+        # its own flag. `elif`, so exactly ONE flag is set per settle
+        # and the two arms cannot both count the same kill: a GAME OVER
+        # printed on a screen that is also outside the target area is a
+        # door kill, which is the arm that was registered first.
+        if getattr(self, "_one_way_door", None) is not None:
+            if outside_target_area(nt, self._one_way_door):
+                c["_one_way_exit"] = True
+            elif settled_on_game_over(nt, self._one_way_door):
+                c["_death_exit"] = True
         prev_ord = int(self._room_ord[wid])
         o = self.room_index.intern(h2, self._odo_now[wid])
         if o is None:
@@ -6344,6 +6448,21 @@ class Solver:
         if not c.pop("_one_way_exit", False):
             return False
         self._one_way_kills += 1
+        return True
+
+    def _death_terminal(self, c: dict) -> bool:
+        """The one-way-door predicate's SECOND arm, consumed exactly the
+        way the first one is: pop the flag `_room_step` set for this
+        settle, count a lineage ended, and return True so explore()
+        retires the burst BEFORE observe() and the GAME OVER state is
+        never banked as a cell.
+
+        Popped, not read, for the same reason: the flag describes ONE
+        settle. Counted here rather than at the settle so `death_kills`
+        reports lineages ended, not frames that read as GAME OVER."""
+        if not c.pop("_death_exit", False):
+            return False
+        self._death_kills += 1
         return True
 
     def _stasis_terminal(self, wid: int, c: dict, ram) -> bool:
@@ -8721,6 +8840,15 @@ class Solver:
                         and self._one_way_door_terminal(c)):
                     c["_dead_cause"] = "one_way_door"
                     status = "dead"
+                elif (self._death_arm is not None
+                        and self._death_terminal(c)):
+                    # The SECOND ARM, in the same slot and ahead of the
+                    # same observe() call, for the same reason: a
+                    # lineage that has died is ended AT that settle and
+                    # the GAME OVER state must not first be banked. Run
+                    # 3 banked it 34,840 times.
+                    c["_dead_cause"] = "game_over"
+                    status = "dead"
                 elif self._stasis_terminal(i, c, results[i][2]):
                     c["_dead_cause"] = "stasis"
                     status = "dead"
@@ -8983,6 +9111,11 @@ class Solver:
             if getattr(self, "_one_way_door", None) is not None:
                 line["one_way_door_kills"] = getattr(
                     self, "_one_way_kills", 0)
+            # The second arm reports on the same terms, and separately:
+            # one counter that moved and one that did not is a reading,
+            # a single merged counter is not.
+            if getattr(self, "_death_arm", None) is not None:
+                line["death_kills"] = getattr(self, "_death_kills", 0)
         # Fabricated-clear telemetry: silent while nothing has been rejected
         # (so ordinary runs' progress lines are unchanged), loud the moment a
         # candidate fails to reproduce — the four-game detector gate reads

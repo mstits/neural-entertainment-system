@@ -1,0 +1,21 @@
+# revert-verify, 2026-09-04T14:28:39Z
+
+## restored (the arm as shipped)
+..                                                                       [100%]
+2 passed in 0.31s
+
+## revert A: the arm absent -- settled_on_game_over() returns False always
+tests/test_zelda_l1_roomgraph.py:886: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_zelda_l1_roomgraph.py::test_a_lineage_that_settles_on_game_over_is_dropped
+1 failed, 1 passed in 1.10s
+
+## revert B: the arm with no needle -- fires on every settle while armed
+tests/test_zelda_l1_roomgraph.py:920: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_zelda_l1_roomgraph.py::test_a_lineage_on_a_lit_level_1_room_with_one_heart_is_kept
+1 failed, 1 passed in 0.26s
+
+## restored again
+..                                                                       [100%]
+2 passed in 0.28s
