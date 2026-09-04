@@ -114,6 +114,7 @@ skipping that ten-second check produced a wrong divergence verdict on
 | ROM | Tape | Gameplay-state parity | Receipt |
 |---|---|---|---|
 | Super Mario Bros. (World) | 12,000 frames of the banked flagship tape (9.6% of it) | HELD: lives, area, mode and every level-transition frame agree; RAM differs by median 17 / p90 27 / max 37 bytes per frame under a one-frame tolerance | `docs/receipts/parity/smb_mesen_2026-09-01/MANIFEST.md` |
+| Super Mario Bros. (World) | all 124,808 frames of the banked flagship tape | NOT HELD end to end. Verified through 4-3: world, level, mode and lives agree at 15 of 32 level boundaries, 54,536 frames. Divergent from 4-4: first sustained lives disagreement at frame 58,166, never rejoins. Cause not yet attributed to either emulator | `docs/receipts/parity/smb_full_2026-09-03/parity_receipt.json` |
 
 Everything not in this table is idle-only (33 ROMs,
 `tests/parity/test_mesen_lockstep.py`) or unchecked. CPU RAM only: no row

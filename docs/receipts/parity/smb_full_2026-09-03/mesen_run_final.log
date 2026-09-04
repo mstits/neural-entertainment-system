@@ -1,0 +1,14 @@
+$ /Applications/Mesen.app/Contents/MacOS/Mesen --testRunner --noaudio --novideo --noinput <out>/mesen_tape_dump.lua <repo>/roms/Super Mario Bros. (World).nes --timeout=1058
+exit 0  wall 327.72s
+--- stdout ---
+[CPU] Uninitialized memory read: $07DC
+[CPU] Uninitialized memory read: $07DB
+[CPU] Uninitialized memory read: $07DA
+[CPU] Uninitialized memory read: $07D9
+[CPU] Uninitialized memory read: $07D8
+[CPU] Uninitialized memory read: $07D7
+[CPU] Uninitialized memory read: $07FF
+[CPU] Uninitialized memory read: $01A9
+
+--- stderr ---
+

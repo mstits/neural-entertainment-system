@@ -122,7 +122,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from src.utils import run_lock
+from src.utils import parity_gate, run_lock
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -632,7 +632,9 @@ def _quarantine_solutions(child_out: Path, stamp: str) -> Optional[str]:
 
 
 def _bank_solutions(child_out: Path, repo: Path,
-                    since: Optional[float] = None) -> list:
+                    since: Optional[float] = None,
+                    frame_skip: int = 1,
+                    parity_roots: Optional[list] = None) -> list:
     """Copies every file under ``<child_out>/solutions/`` that this block
     itself produced into ``<child_out>/sandbox/`` and returns the copies'
     repo-relative paths. Called only after a clean stop with
@@ -647,13 +649,25 @@ def _bank_solutions(child_out: Path, repo: Path,
     were left behind (by a crash between the abort and the quarantine,
     or by anything else that wrote into the directory) is excluded here
     on the artifact's own timestamp, without depending on that earlier
-    block having run its own cleanup."""
+    block having run its own cleanup.
+
+    THE PARITY GATE RUNS BEFORE ANYTHING IS COPIED. Every ``.npy`` tape
+    in the eligible set must have a full-length Mesen parity receipt for
+    its own sha256 (``src/utils/parity_gate.py``); without one this
+    raises ``ParityReceiptError`` naming that hash and NOTHING is
+    copied. Gating before the copy rather than after it matters: a
+    half-filled ``sandbox/`` is itself a bank, and a later reader cannot
+    tell a refused block from a crashed one.
+
+    ``frame_skip`` turns a solver tape's action count into real frames.
+    It is a FLOOR, not an assertion: a caller that does not know its
+    profile's frame_skip passes 1 and a receipt then has to cover at
+    least the action count. ``scripts/mesen_parity.py`` always records
+    ``actions x frame_skip``, so a genuine receipt over-covers."""
     src_dir = Path(child_out) / "solutions"
     if not src_dir.is_dir():
         return []
-    dest_dir = Path(child_out) / "sandbox"
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    banked = []
+    eligible = []
     for f in sorted(src_dir.iterdir()):
         if not f.is_file():
             continue
@@ -663,6 +677,15 @@ def _bank_solutions(child_out: Path, repo: Path,
                     continue
             except OSError:
                 continue
+        eligible.append(f)
+    # Refuses by raising, before the first copy2 below.
+    parity_gate.gate_bank_files(eligible, frame_skip=frame_skip,
+                                label="forge solution",
+                                extra_roots=parity_roots)
+    dest_dir = Path(child_out) / "sandbox"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    banked = []
+    for f in eligible:
         dest = dest_dir / f.name
         shutil.copy2(f, dest)
         try:
@@ -1004,7 +1027,16 @@ def run_block(
             _hard_abort(child_pid, term_grace_s=term_grace_s,
                        kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
                        wall_clock_fn=wall_clock_fn)
-        receipt["banked"] = _bank_solutions(child_out, repo, since=bank_floor)
+        # A parity refusal is a RESULT of the block, not a crash of it:
+        # recorded in this block's own receipt, with the tape sha in the
+        # message, so a reader can tell "refused for want of a
+        # full-length Mesen receipt" from "died before banking".
+        try:
+            receipt["banked"] = _bank_solutions(child_out, repo,
+                                                since=bank_floor)
+        except parity_gate.ParityReceiptError as exc:
+            receipt["banked"] = []
+            receipt["bank_refused"] = str(exc)
 
     # The positive control is settled once, on every exit path, from
     # what the block DID -- never inside the abort branch, where the

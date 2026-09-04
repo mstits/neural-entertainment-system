@@ -187,10 +187,26 @@ Cross-checked against Mesen 2 under real input on two banked tapes
 Bubble Bobble rounds 1-3 chain. On both, nes_core and Mesen agree on lives and
 on every level or round transition frame to within one frame; scratch bytes
 differ by a median of 17 (SMB) and 24 (Bubble Bobble) per frame under a
-one-frame tolerance. The core is
-never claimed byte-identical to Mesen. The honest gap (the full public blargg
-gauntlet is not yet run end-to-end as a gate) is stated in *Accuracy status*
-below.
+one-frame tolerance.
+
+**Scope of the SMB cross-check, corrected 2026-09-03.** The whole 124,808-frame
+flagship tape has now been replayed on Mesen 2, and it does not hold end to end.
+The two emulators agree on world, level, mode and lives at 15 of 32 level
+boundaries: every boundary from 1-1 through 4-3, 54,536 frames of agreement.
+They diverge inside 4-4, first on lives at frame 58,166, and never rejoin. The
+cause is not yet attributed to either emulator: the tape is open loop, so a
+replay drift and a core fidelity gap both produce this signature and nothing in
+the receipt separates them. So the honest claim is **parity verified through
+4-3, divergent from 4-4, cause unattributed**, not parity over the whole run.
+Receipt, including the phase sweep, the offset scan and the per-boundary RAM
+hashes from both sides: `docs/receipts/parity/smb_full_2026-09-03/`
+(`parity_receipt.json`, `parity_held: false`). The earlier 12,000-frame result
+above is unchanged and still stands on its own receipt; it covers 9.6% of the
+tape, which is why it did not see this.
+
+The core is never claimed byte-identical to Mesen. The honest gap (the full
+public blargg gauntlet is not yet run end-to-end as a gate) is stated in
+*Accuracy status* below.
 
 The emulator and the honest-evaluation harness are the mature layers; a
 single generalist agent does not exist yet.

@@ -1,0 +1,38 @@
+[mesen_parity] tape <scratch>/repo/docs/receipts/full_run/full_tape.npy sha256 38ae326e65104381 (31202 actions -> 124808 frames)
+[mesen_parity] proving the expanded tape reproduces its own frame_skip=4 lineage...
+[mesen_parity] lineage byte_exact=True over 32 boundaries
+[mesen_parity] nes_core side: 124809 rows
+[mesen_parity] nes_core done in 134.61s
+[mesen_parity] sweep phase=0 offset=-2 median=125.0 p90=194.0 max=651 exact=0
+[mesen_parity] sweep phase=0 offset=-1 median=109.5 p90=150.0 max=631 exact=0
+[mesen_parity] sweep phase=0 offset=+0 median=99.0 p90=145.0 max=238 exact=2
+[mesen_parity] sweep phase=0 offset=+1 median=116.0 p90=188.0 max=518 exact=142
+[mesen_parity] sweep phase=0 offset=+2 median=137.0 p90=221.0 max=618 exact=0
+[mesen_parity] sweep phase=1 offset=-2 median=83.0 p90=170.0 max=653 exact=0
+[mesen_parity] sweep phase=1 offset=-1 median=79.0 p90=140.0 max=631 exact=0
+[mesen_parity] sweep phase=1 offset=+0 median=36.0 p90=51.0 max=183 exact=2
+[mesen_parity] sweep phase=1 offset=+1 median=60.0 p90=124.0 max=509 exact=277
+[mesen_parity] sweep phase=1 offset=+2 median=83.0 p90=168.0 max=618 exact=0
+[mesen_parity] sweep phase=2 offset=-2 median=138.0 p90=233.0 max=654 exact=0
+[mesen_parity] sweep phase=2 offset=-1 median=133.0 p90=215.0 max=635 exact=0
+[mesen_parity] sweep phase=2 offset=+0 median=106.0 p90=172.0 max=233 exact=2
+[mesen_parity] sweep phase=2 offset=+1 median=99.0 p90=165.0 max=522 exact=2
+[mesen_parity] sweep phase=2 offset=+2 median=126.0 p90=203.0 max=620 exact=0
+[mesen_parity] sweep phase=3 offset=-2 median=154.0 p90=248.0 max=655 exact=0
+[mesen_parity] sweep phase=3 offset=-1 median=150.0 p90=240.0 max=655 exact=0
+[mesen_parity] sweep phase=3 offset=+0 median=120.0 p90=187.0 max=647 exact=2
+[mesen_parity] sweep phase=3 offset=+1 median=122.0 p90=199.0 max=653 exact=2
+[mesen_parity] sweep phase=3 offset=+2 median=119.0 p90=181.0 max=652 exact=0
+[mesen_parity] alignment swept: phase=1 row_offset=+0
+[mesen_parity] Mesen full run: 124810 frames, --timeout=1058
+[mesen_parity] Mesen full run done in 327.72s
+[mesen_parity] full-length offset -2: median=470.0 p90=682.0
+[mesen_parity] full-length offset -1: median=467.0 p90=673.0
+[mesen_parity] full-length offset +0: median=476.0 p90=678.0
+[mesen_parity] full-length offset +1: median=468.0 p90=682.0
+[mesen_parity] full-length offset +2: median=465.0 p90=672.0
+[mesen_parity] divergence world: {'first_differing_frame': 13871, 'sustained_from_frame': 59673, 'nes_core': 3, 'mesen': 0}
+[mesen_parity] divergence level: {'first_differing_frame': 13871, 'sustained_from_frame': 59673, 'nes_core': 3, 'mesen': 0}
+[mesen_parity] divergence opermode: {'first_differing_frame': 13188, 'sustained_from_frame': 59302, 'nes_core': 1, 'mesen': 3}
+[mesen_parity] divergence lives: {'first_differing_frame': 58166, 'sustained_from_frame': 58166, 'nes_core': 2, 'mesen': 1}
+[mesen_parity] NOT HELD: 15/32 boundaries agree, 124808 frames compared -> <out>/parity_receipt.json

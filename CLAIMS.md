@@ -4731,3 +4731,62 @@ byte-exact fs=1-vs-lineage check are `nescore_fs1_corrected.log`.
 This is the second input-driven Mesen receipt and the first on a bank-switched
 mapper. It does not license a byte-identical claim, and it says nothing about
 pixels: every comparison here is CPU RAM.
+
+## SMB FULL-LENGTH MESEN CROSS-CHECK 2026-09-03: NOT HELD, and where it breaks
+
+The banked flagship tape (`full_tape.npy`, sha256
+`38ae326e65104381794726acc6edb5939c9e92169f3db3435dddda3496a75464`, 124,808
+frames, the cold-boot-to-princess Super Mario Bros run) has now been replayed
+on Mesen 2 in full. Until today the longest Mesen replay of it was 12,000
+frames, 9.6% of the tape, and that prefix HELD (receipt
+`docs/receipts/parity/smb_mesen_2026-09-01/MANIFEST.md`, quoted in the README's
+FIDELITY paragraph and in `docs/proposals/parity_coverage_map.md`). The full
+length does not.
+
+nes_core and Mesen agree on world, level, opermode and lives at **15 of 32
+level boundaries**: every boundary from 1-1 through 4-3, 54,536 frames of
+agreement, 8 to 10 differing RAM bytes at those boundary rows. They then fork
+inside 4-4 and never rejoin. First sustained lives disagreement frame 58,166
+(nes_core 2, Mesen 1); first sustained opermode disagreement frame 59,302
+(nes_core playing, Mesen game over); first sustained world/level disagreement
+frame 59,673 (Mesen back at the title screen). At the end of the tape nes_core
+reaches the ending and Mesen is at the title screen. Mario dies on Mesen inside
+4-4 on a frame he survives on nes_core.
+
+**The scope of the standing claim is therefore narrowed: parity verified
+through 4-3, divergent from 4-4, cause not yet attributed to either emulator.**
+The README's FIDELITY paragraph carries the same qualifier.
+
+The cause is deliberately not attributed. The tape is open loop: 31,202 masks
+found by search against nes_core's own timing, replayed with nothing anchoring
+them, and the repo already names that brittleness for Castlevania
+(`scripts/tracing/nes_core_cv_ram_dump.py`). A replay drift on either side and
+a core fidelity gap produce the same signature here, and nothing in this
+receipt separates them. What is new is where it bites for SMB: 16 minutes in,
+not at a transition, on a death.
+
+This is not the withdrawn 2026-09-01 Bubble Bobble NOT HELD, which was wrong
+because the tape went to Mesen at the wrong input phase and without the
+materialize block. Four things in the receipt rule that class out: the input
+phase was swept over 4 phases x 5 row offsets rather than assumed (phase 1
+offset 0 wins by nearly 3x on median differing bytes, and the sweep is
+deterministic across three runs); a wrong phase breaks at frame 1, whereas
+these two sides agree on every gameplay byte at 15 consecutive boundaries
+first; re-scoring row offsets -2 to +2 over all 124,809 rows finds no offset
+that rescues it; and the tape reproduces its own lineage byte-exact at
+`frame_skip=1` against the native `frame_skip=4` replay at all 32 boundaries
+before any Mesen time is spent.
+
+Receipt: `docs/receipts/parity/smb_full_2026-09-03/` (`parity_receipt.json`
+with `parity_held: false`, `MANIFEST.md`, `SHA256SUMS`, the instantiated Lua
+and both run logs). Tooling: `scripts/mesen_parity.py`, one command, which
+records `input_phase_source` as swept or pinned so a reader can tell a
+measurement from a declaration.
+
+Consequence for banking: `src/utils/parity_gate.py` now refuses to bank any
+tape without a full-length receipt whose `parity_held` is true, and under that
+gate the flagship tape does not qualify today. `scripts/assemble_full_run.py`
+would refuse to write `receipts.json` for it and would leave
+`PARITY_REQUIRED.json` instead. That is the gate working, not a regression in
+the solve: the 124,808-frame run itself is unchanged and still receipted at
+`docs/receipts/full_run/`.

@@ -1,0 +1,1592 @@
+{
+  "schema": "mesen_parity_receipt/1",
+  "produced_by": "scripts/mesen_parity.py",
+  "produced_at_utc": "2026-09-04T01:43:21Z",
+  "tape": "<repo>/docs/receipts/full_run/full_tape.npy",
+  "tape_sha256": "38ae326e65104381794726acc6edb5939c9e92169f3db3435dddda3496a75464",
+  "tape_sha256_domain": "raw uint8 action bytes (arr.tobytes()), not the .npy file",
+  "tape_actions": 31202,
+  "rom": "<repo>/roms/Super Mario Bros. (World).nes",
+  "rom_sha256": "f61548fdf1670cffefcc4f0b7bdcdd9eaba0c226e3b74f8666071496988248de",
+  "frame_skip": 4,
+  "one_byte_per_action": true,
+  "frames_compared": 124808,
+  "rows_compared": 124809,
+  "materialize": 0,
+  "materialize_at": 1,
+  "hw_flags": [],
+  "load_state": null,
+  "input_phase": 1,
+  "input_phase_source": "swept",
+  "row_offset": 0,
+  "phase_sweep": [
+    {
+      "offset": -2,
+      "rows": 4000,
+      "median": 125.0,
+      "p90": 194.0,
+      "max": 651,
+      "exact_rows": 0,
+      "phase": 0,
+      "mesen_wall_s": 10.68
+    },
+    {
+      "offset": -1,
+      "rows": 4000,
+      "median": 109.5,
+      "p90": 150.0,
+      "max": 631,
+      "exact_rows": 0,
+      "phase": 0,
+      "mesen_wall_s": 10.68
+    },
+    {
+      "offset": 0,
+      "rows": 4000,
+      "median": 99.0,
+      "p90": 145.0,
+      "max": 238,
+      "exact_rows": 2,
+      "phase": 0,
+      "mesen_wall_s": 10.68
+    },
+    {
+      "offset": 1,
+      "rows": 4000,
+      "median": 116.0,
+      "p90": 188.0,
+      "max": 518,
+      "exact_rows": 142,
+      "phase": 0,
+      "mesen_wall_s": 10.68
+    },
+    {
+      "offset": 2,
+      "rows": 3999,
+      "median": 137.0,
+      "p90": 221.0,
+      "max": 618,
+      "exact_rows": 0,
+      "phase": 0,
+      "mesen_wall_s": 10.68
+    },
+    {
+      "offset": -2,
+      "rows": 4000,
+      "median": 83.0,
+      "p90": 170.0,
+      "max": 653,
+      "exact_rows": 0,
+      "phase": 1,
+      "mesen_wall_s": 10.93
+    },
+    {
+      "offset": -1,
+      "rows": 4000,
+      "median": 79.0,
+      "p90": 140.0,
+      "max": 631,
+      "exact_rows": 0,
+      "phase": 1,
+      "mesen_wall_s": 10.93
+    },
+    {
+      "offset": 0,
+      "rows": 4000,
+      "median": 36.0,
+      "p90": 51.0,
+      "max": 183,
+      "exact_rows": 2,
+      "phase": 1,
+      "mesen_wall_s": 10.93
+    },
+    {
+      "offset": 1,
+      "rows": 4000,
+      "median": 60.0,
+      "p90": 124.0,
+      "max": 509,
+      "exact_rows": 277,
+      "phase": 1,
+      "mesen_wall_s": 10.93
+    },
+    {
+      "offset": 2,
+      "rows": 4000,
+      "median": 83.0,
+      "p90": 168.0,
+      "max": 618,
+      "exact_rows": 0,
+      "phase": 1,
+      "mesen_wall_s": 10.93
+    },
+    {
+      "offset": -2,
+      "rows": 4000,
+      "median": 138.0,
+      "p90": 233.0,
+      "max": 654,
+      "exact_rows": 0,
+      "phase": 2,
+      "mesen_wall_s": 10.85
+    },
+    {
+      "offset": -1,
+      "rows": 4000,
+      "median": 133.0,
+      "p90": 215.0,
+      "max": 635,
+      "exact_rows": 0,
+      "phase": 2,
+      "mesen_wall_s": 10.85
+    },
+    {
+      "offset": 0,
+      "rows": 4000,
+      "median": 106.0,
+      "p90": 172.0,
+      "max": 233,
+      "exact_rows": 2,
+      "phase": 2,
+      "mesen_wall_s": 10.85
+    },
+    {
+      "offset": 1,
+      "rows": 4000,
+      "median": 99.0,
+      "p90": 165.0,
+      "max": 522,
+      "exact_rows": 2,
+      "phase": 2,
+      "mesen_wall_s": 10.85
+    },
+    {
+      "offset": 2,
+      "rows": 4000,
+      "median": 126.0,
+      "p90": 203.0,
+      "max": 620,
+      "exact_rows": 0,
+      "phase": 2,
+      "mesen_wall_s": 10.85
+    },
+    {
+      "offset": -2,
+      "rows": 4000,
+      "median": 154.0,
+      "p90": 248.0,
+      "max": 655,
+      "exact_rows": 0,
+      "phase": 3,
+      "mesen_wall_s": 10.86
+    },
+    {
+      "offset": -1,
+      "rows": 4000,
+      "median": 150.0,
+      "p90": 240.0,
+      "max": 655,
+      "exact_rows": 0,
+      "phase": 3,
+      "mesen_wall_s": 10.86
+    },
+    {
+      "offset": 0,
+      "rows": 4000,
+      "median": 120.0,
+      "p90": 187.0,
+      "max": 647,
+      "exact_rows": 2,
+      "phase": 3,
+      "mesen_wall_s": 10.86
+    },
+    {
+      "offset": 1,
+      "rows": 4000,
+      "median": 122.0,
+      "p90": 199.0,
+      "max": 653,
+      "exact_rows": 2,
+      "phase": 3,
+      "mesen_wall_s": 10.86
+    },
+    {
+      "offset": 2,
+      "rows": 4000,
+      "median": 119.0,
+      "p90": 181.0,
+      "max": 652,
+      "exact_rows": 0,
+      "phase": 3,
+      "mesen_wall_s": 10.86
+    }
+  ],
+  "lineage_check": {
+    "boundaries_checked": 32,
+    "byte_exact": true,
+    "rows": [
+      {
+        "step": 871,
+        "frame": 3484,
+        "diff_bytes": 0,
+        "sha256_fs4": "7b3320cefe5468890801c8c865919689cecf2547fb77d2b41147f1ab4302e196",
+        "sha256_fs1": "7b3320cefe5468890801c8c865919689cecf2547fb77d2b41147f1ab4302e196"
+      },
+      {
+        "step": 2085,
+        "frame": 8340,
+        "diff_bytes": 0,
+        "sha256_fs4": "39ad87d40ecc4aa45783be4d369cfaa8826063ae1d858fc278e8db4cd9ae6d8a",
+        "sha256_fs1": "39ad87d40ecc4aa45783be4d369cfaa8826063ae1d858fc278e8db4cd9ae6d8a"
+      },
+      {
+        "step": 2736,
+        "frame": 10944,
+        "diff_bytes": 0,
+        "sha256_fs4": "9e83d7a3c3b1d0ed9ec75240095d470904bbcaa3bb39e91be515539c29fb8c66",
+        "sha256_fs1": "9e83d7a3c3b1d0ed9ec75240095d470904bbcaa3bb39e91be515539c29fb8c66"
+      },
+      {
+        "step": 3476,
+        "frame": 13904,
+        "diff_bytes": 0,
+        "sha256_fs4": "ad7fa50b2215be276d74ccb4d9c14b6e2ccffe10ec1cd70b8e5f8908e857be8e",
+        "sha256_fs1": "ad7fa50b2215be276d74ccb4d9c14b6e2ccffe10ec1cd70b8e5f8908e857be8e"
+      },
+      {
+        "step": 4448,
+        "frame": 17792,
+        "diff_bytes": 0,
+        "sha256_fs4": "3099345267bda3c4d321ad5269ca414d4bb7a3f8dedbb0624b432533c9713273",
+        "sha256_fs1": "3099345267bda3c4d321ad5269ca414d4bb7a3f8dedbb0624b432533c9713273"
+      },
+      {
+        "step": 5730,
+        "frame": 22920,
+        "diff_bytes": 0,
+        "sha256_fs4": "0ec4fc476ba88c212e9b4ac7133d25496192459315084f59801562b693ac99d0",
+        "sha256_fs1": "0ec4fc476ba88c212e9b4ac7133d25496192459315084f59801562b693ac99d0"
+      },
+      {
+        "step": 6517,
+        "frame": 26068,
+        "diff_bytes": 0,
+        "sha256_fs4": "54dd0c82768ca4a20ca4ac9535caa0bf323ead2b4b4ca37589cc7e323bafe224",
+        "sha256_fs1": "54dd0c82768ca4a20ca4ac9535caa0bf323ead2b4b4ca37589cc7e323bafe224"
+      },
+      {
+        "step": 7294,
+        "frame": 29176,
+        "diff_bytes": 0,
+        "sha256_fs4": "1922368034c0df07f204f61f03f4d97d6a5fe2477a77b1137e3da14c186da7a7",
+        "sha256_fs1": "1922368034c0df07f204f61f03f4d97d6a5fe2477a77b1137e3da14c186da7a7"
+      },
+      {
+        "step": 8240,
+        "frame": 32960,
+        "diff_bytes": 0,
+        "sha256_fs4": "5d8017bc09fbfcc0815950671908cf308c97a6081870faa0cf33075d27558935",
+        "sha256_fs1": "5d8017bc09fbfcc0815950671908cf308c97a6081870faa0cf33075d27558935"
+      },
+      {
+        "step": 9043,
+        "frame": 36172,
+        "diff_bytes": 0,
+        "sha256_fs4": "1d6398e4a86f4cecf7ca750c54a8653b89d58ef6103430701eadb95ce4a85d94",
+        "sha256_fs1": "1d6398e4a86f4cecf7ca750c54a8653b89d58ef6103430701eadb95ce4a85d94"
+      },
+      {
+        "step": 9700,
+        "frame": 38800,
+        "diff_bytes": 0,
+        "sha256_fs4": "fec161f773e733dd633aeb73794b95cf79fc2b8e52b18c1f83cdf95489b40989",
+        "sha256_fs1": "fec161f773e733dd633aeb73794b95cf79fc2b8e52b18c1f83cdf95489b40989"
+      },
+      {
+        "step": 10419,
+        "frame": 41676,
+        "diff_bytes": 0,
+        "sha256_fs4": "135cf746da3892929c883148a8f81d468f651390d914b6308d09e86df65aabb2",
+        "sha256_fs1": "135cf746da3892929c883148a8f81d468f651390d914b6308d09e86df65aabb2"
+      },
+      {
+        "step": 11465,
+        "frame": 45860,
+        "diff_bytes": 0,
+        "sha256_fs4": "d84a931b158aae1f1f99e2406c806a742f6c3d066ed4875c719c1c68150f8ebb",
+        "sha256_fs1": "d84a931b158aae1f1f99e2406c806a742f6c3d066ed4875c719c1c68150f8ebb"
+      },
+      {
+        "step": 13025,
+        "frame": 52100,
+        "diff_bytes": 0,
+        "sha256_fs4": "4a5d025c7483d930fb75b7224cbc26f0aa7696052705f202151898221da9df27",
+        "sha256_fs1": "4a5d025c7483d930fb75b7224cbc26f0aa7696052705f202151898221da9df27"
+      },
+      {
+        "step": 13634,
+        "frame": 54536,
+        "diff_bytes": 0,
+        "sha256_fs4": "369331dc89229b10c0e1fff8ed0f9c06910c3ecca97bb108e40445460439dd32",
+        "sha256_fs1": "369331dc89229b10c0e1fff8ed0f9c06910c3ecca97bb108e40445460439dd32"
+      },
+      {
+        "step": 15109,
+        "frame": 60436,
+        "diff_bytes": 0,
+        "sha256_fs4": "a0745f689af252354b1606bfc3619cfe0ed220cd1c5fac494ad5bee94afadc7d",
+        "sha256_fs1": "a0745f689af252354b1606bfc3619cfe0ed220cd1c5fac494ad5bee94afadc7d"
+      },
+      {
+        "step": 15913,
+        "frame": 63652,
+        "diff_bytes": 0,
+        "sha256_fs4": "46946219eb788a6753fb3a62a1104c917e2bd777ea1a1d0865c0b7ca2e147cda",
+        "sha256_fs1": "46946219eb788a6753fb3a62a1104c917e2bd777ea1a1d0865c0b7ca2e147cda"
+      },
+      {
+        "step": 16837,
+        "frame": 67348,
+        "diff_bytes": 0,
+        "sha256_fs4": "d6df8606746ec449670397385b0211d79e7d05a11b428457b9a5b8e84e409283",
+        "sha256_fs1": "d6df8606746ec449670397385b0211d79e7d05a11b428457b9a5b8e84e409283"
+      },
+      {
+        "step": 17473,
+        "frame": 69892,
+        "diff_bytes": 0,
+        "sha256_fs4": "b856ad2a2910cde652aa93955d6842e97e3bc114a4e5827b3bdd2b7011685821",
+        "sha256_fs1": "b856ad2a2910cde652aa93955d6842e97e3bc114a4e5827b3bdd2b7011685821"
+      },
+      {
+        "step": 18076,
+        "frame": 72304,
+        "diff_bytes": 0,
+        "sha256_fs4": "bb2dadee2e3eb06bc11917c49a3d49aaf9fa5f33356f25253394f89778515447",
+        "sha256_fs1": "bb2dadee2e3eb06bc11917c49a3d49aaf9fa5f33356f25253394f89778515447"
+      },
+      {
+        "step": 18864,
+        "frame": 75456,
+        "diff_bytes": 0,
+        "sha256_fs4": "c0f8113a7564fe649bdb3d024c43a1a6b4eb8f0a91aad0884436f9e2d79830e3",
+        "sha256_fs1": "c0f8113a7564fe649bdb3d024c43a1a6b4eb8f0a91aad0884436f9e2d79830e3"
+      },
+      {
+        "step": 20476,
+        "frame": 81904,
+        "diff_bytes": 0,
+        "sha256_fs4": "bd54069e4b42d63a585d947295112fe5381e69c13377b54ec88369c7ac88d526",
+        "sha256_fs1": "bd54069e4b42d63a585d947295112fe5381e69c13377b54ec88369c7ac88d526"
+      },
+      {
+        "step": 21254,
+        "frame": 85016,
+        "diff_bytes": 0,
+        "sha256_fs4": "5eca1f8b072821022fc365d124bc10ac049e513dc36c499853b1887f807adda2",
+        "sha256_fs1": "5eca1f8b072821022fc365d124bc10ac049e513dc36c499853b1887f807adda2"
+      },
+      {
+        "step": 21852,
+        "frame": 87408,
+        "diff_bytes": 0,
+        "sha256_fs4": "0f0afbfd377628c1e77d45f98cc31906829ae60c736475c07e4cba0adcc470c4",
+        "sha256_fs1": "0f0afbfd377628c1e77d45f98cc31906829ae60c736475c07e4cba0adcc470c4"
+      },
+      {
+        "step": 22756,
+        "frame": 91024,
+        "diff_bytes": 0,
+        "sha256_fs4": "787352522f90be4d244729386e88a6af01442b6b00ccf75d4dc4cdff8ff13249",
+        "sha256_fs1": "787352522f90be4d244729386e88a6af01442b6b00ccf75d4dc4cdff8ff13249"
+      },
+      {
+        "step": 24011,
+        "frame": 96044,
+        "diff_bytes": 0,
+        "sha256_fs4": "9540c6c6a94b832b5649ca9273c2ae393ad274f20ceb97ec8e1b1a6922c69498",
+        "sha256_fs1": "9540c6c6a94b832b5649ca9273c2ae393ad274f20ceb97ec8e1b1a6922c69498"
+      },
+      {
+        "step": 24783,
+        "frame": 99132,
+        "diff_bytes": 0,
+        "sha256_fs4": "af1cc34b0c9bcda67bc5b86af8fdb6e87bfce2bba37467cd64c3f4c1a45f97df",
+        "sha256_fs1": "af1cc34b0c9bcda67bc5b86af8fdb6e87bfce2bba37467cd64c3f4c1a45f97df"
+      },
+      {
+        "step": 26085,
+        "frame": 104340,
+        "diff_bytes": 0,
+        "sha256_fs4": "53f39f63e9ff13eb525ed38862dcab99f7bd319b4e9a539a88f1b3f80740ca61",
+        "sha256_fs1": "53f39f63e9ff13eb525ed38862dcab99f7bd319b4e9a539a88f1b3f80740ca61"
+      },
+      {
+        "step": 27569,
+        "frame": 110276,
+        "diff_bytes": 0,
+        "sha256_fs4": "fd454adc95cea99ddca756b1d1a943991d08a7c2f49091156525ac8a65d507a8",
+        "sha256_fs1": "fd454adc95cea99ddca756b1d1a943991d08a7c2f49091156525ac8a65d507a8"
+      },
+      {
+        "step": 28569,
+        "frame": 114276,
+        "diff_bytes": 0,
+        "sha256_fs4": "ca8b8e90817b87aa1100f3cb2a6c92a18fbf73ef71d95f33fff623531832d026",
+        "sha256_fs1": "ca8b8e90817b87aa1100f3cb2a6c92a18fbf73ef71d95f33fff623531832d026"
+      },
+      {
+        "step": 29430,
+        "frame": 117720,
+        "diff_bytes": 0,
+        "sha256_fs4": "c7aa691d4e6aa61724ac42444f034e36bc3b467a01361a222b48658d5e8f6c3a",
+        "sha256_fs1": "c7aa691d4e6aa61724ac42444f034e36bc3b467a01361a222b48658d5e8f6c3a"
+      },
+      {
+        "step": 31202,
+        "frame": 124808,
+        "diff_bytes": 0,
+        "sha256_fs4": "a0ac9615e437ae7de0351608d7653b29769114e33e6b34c37675668b893a51c8",
+        "sha256_fs1": "a0ac9615e437ae7de0351608d7653b29769114e33e6b34c37675668b893a51c8"
+      }
+    ]
+  },
+  "nes_core": {
+    "rows": 124809,
+    "out": "<out>/nes_core_ram.bin",
+    "wall_s": 134.61,
+    "frame_skip": 1,
+    "hw_flags": [],
+    "sha256": "8325449aa454ad650b580fffca98f426db0f24553cb38c3a9a8c7cf8f2a55509"
+  },
+  "mesen_cmd": [
+    "/Applications/Mesen.app/Contents/MacOS/Mesen",
+    "--testRunner",
+    "--noaudio",
+    "--novideo",
+    "--noinput",
+    "<out>/mesen_tape_dump.lua",
+    "<repo>/roms/Super Mario Bros. (World).nes",
+    "--timeout=1058"
+  ],
+  "mesen_cmd_str": "/Applications/Mesen.app/Contents/MacOS/Mesen --testRunner --noaudio --novideo --noinput <out>/mesen_tape_dump.lua <repo>/roms/Super Mario Bros. (World).nes --timeout=1058",
+  "mesen_exit_code": 0,
+  "mesen_status": "done 124810 frames",
+  "mesen_wall_s": 327.72,
+  "mesen_timeout_s": 1058,
+  "mesen_tape_sha256": "1a9096c5bc3622b92d16fa220144d4f21ba89c7d3165b7d323d09976224d2bff",
+  "mesen_ram_dump_sha256": "4104943c993f29a77c63e3d3291f8794f05e02ef280aed29034aa58b40566a54",
+  "lua_source": "<repo>/scripts/tracing/mesen_cv_tape_dump.lua",
+  "lua_source_sha256": "cc4756bf48ba6ee0e169b6ca0bbbcf2f825ba988b5c0239345aa7e6f455c18e0",
+  "lua_sha256": "3a10ddec8b832303268cd2099c901fcdf386c96c791d573d9487ad4b5762ad22",
+  "ram_diff_exact": {
+    "median": 476.0,
+    "p90": 678.0,
+    "max": 1037,
+    "zero_rows": 2
+  },
+  "ram_diff_1frame_tol": {
+    "median": 471.0,
+    "p90": 674.0,
+    "max": 913,
+    "zero_rows": 4
+  },
+  "gameplay_agreement": {
+    "world": {
+      "addr": "$075F",
+      "agree": 59670,
+      "agree_1frame_tol": 59674,
+      "of": 124809
+    },
+    "level": {
+      "addr": "$075C",
+      "agree": 75579,
+      "agree_1frame_tol": 75600,
+      "of": 124809
+    },
+    "opermode": {
+      "addr": "$0770",
+      "agree": 59296,
+      "agree_1frame_tol": 59303,
+      "of": 124809
+    },
+    "lives": {
+      "addr": "$075A",
+      "agree": 82299,
+      "agree_1frame_tol": 82332,
+      "of": 124809
+    }
+  },
+  "gameplay_divergence": {
+    "world": {
+      "first_differing_frame": 13871,
+      "sustained_from_frame": 59673,
+      "nes_core": 3,
+      "mesen": 0
+    },
+    "level": {
+      "first_differing_frame": 13871,
+      "sustained_from_frame": 59673,
+      "nes_core": 3,
+      "mesen": 0
+    },
+    "opermode": {
+      "first_differing_frame": 13188,
+      "sustained_from_frame": 59302,
+      "nes_core": 1,
+      "mesen": 3
+    },
+    "lives": {
+      "first_differing_frame": 58166,
+      "sustained_from_frame": 58166,
+      "nes_core": 2,
+      "mesen": 1
+    }
+  },
+  "full_length_offset_scan": [
+    {
+      "offset": -2,
+      "rows": 124807,
+      "median": 470.0,
+      "p90": 682.0,
+      "max": 1037,
+      "exact_rows": 0
+    },
+    {
+      "offset": -1,
+      "rows": 124808,
+      "median": 467.0,
+      "p90": 673.0,
+      "max": 1039,
+      "exact_rows": 0
+    },
+    {
+      "offset": 0,
+      "rows": 124809,
+      "median": 476.0,
+      "p90": 678.0,
+      "max": 1037,
+      "exact_rows": 2
+    },
+    {
+      "offset": 1,
+      "rows": 124809,
+      "median": 468.0,
+      "p90": 682.0,
+      "max": 1037,
+      "exact_rows": 27714
+    },
+    {
+      "offset": 2,
+      "rows": 124808,
+      "median": 465.0,
+      "p90": 672.0,
+      "max": 1032,
+      "exact_rows": 0
+    }
+  ],
+  "boundaries_source": "docs/receipts/full_run/receipts.json",
+  "boundaries_total": 32,
+  "boundaries_agree": 15,
+  "boundaries": [
+    {
+      "level": "lvl_00_1-1",
+      "end_step": 871,
+      "ours_row": 3484,
+      "mesen_row": 3484,
+      "nes_core_ram_sha256": "7b3320cefe5468890801c8c865919689cecf2547fb77d2b41147f1ab4302e196",
+      "mesen_ram_sha256": "fbc5322ded0067b0464425d5c1296b050ade1f5ab78eb48d0a9fdc162893639e",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_01_1-2",
+      "end_step": 2085,
+      "ours_row": 8340,
+      "mesen_row": 8340,
+      "nes_core_ram_sha256": "39ad87d40ecc4aa45783be4d369cfaa8826063ae1d858fc278e8db4cd9ae6d8a",
+      "mesen_ram_sha256": "35bf1e581675ab15ca02dac5ef1737805453d645ed6088a2056180050a1bc68f",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_02_1-3",
+      "end_step": 2736,
+      "ours_row": 10944,
+      "mesen_row": 10944,
+      "nes_core_ram_sha256": "9e83d7a3c3b1d0ed9ec75240095d470904bbcaa3bb39e91be515539c29fb8c66",
+      "mesen_ram_sha256": "f9f5100a922205f78fd62954cb44e70cb6fb20581809e966949ac2cba4590d09",
+      "ram_diff_bytes": 10,
+      "gameplay": {
+        "world": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_03_1-4",
+      "end_step": 3476,
+      "ours_row": 13904,
+      "mesen_row": 13904,
+      "nes_core_ram_sha256": "ad7fa50b2215be276d74ccb4d9c14b6e2ccffe10ec1cd70b8e5f8908e857be8e",
+      "mesen_ram_sha256": "70f31eb883a473425e65f41dd79598ad70a7987586887d390f38f9d47793404f",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_04_2-1",
+      "end_step": 4448,
+      "ours_row": 17792,
+      "mesen_row": 17792,
+      "nes_core_ram_sha256": "3099345267bda3c4d321ad5269ca414d4bb7a3f8dedbb0624b432533c9713273",
+      "mesen_ram_sha256": "022577d3876a9da50032bb7b970cd6efb83950870dacba2158f29cf3f58b7579",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_05_2-2",
+      "end_step": 5730,
+      "ours_row": 22920,
+      "mesen_row": 22920,
+      "nes_core_ram_sha256": "0ec4fc476ba88c212e9b4ac7133d25496192459315084f59801562b693ac99d0",
+      "mesen_ram_sha256": "181923edd4568927c886e61ad4a914ab8d68c03f38cb5ecd1954d58e95ef04c6",
+      "ram_diff_bytes": 8,
+      "gameplay": {
+        "world": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_06_2-3",
+      "end_step": 6517,
+      "ours_row": 26068,
+      "mesen_row": 26068,
+      "nes_core_ram_sha256": "54dd0c82768ca4a20ca4ac9535caa0bf323ead2b4b4ca37589cc7e323bafe224",
+      "mesen_ram_sha256": "b1d92d510b1ebc958feb4cc4b9d3ee746ae19b920a594ca7ec7541a3ba785b09",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_07_2-4",
+      "end_step": 7294,
+      "ours_row": 29176,
+      "mesen_row": 29176,
+      "nes_core_ram_sha256": "1922368034c0df07f204f61f03f4d97d6a5fe2477a77b1137e3da14c186da7a7",
+      "mesen_ram_sha256": "d642870b5f684a6aa19e322a7ea3b48304c5c50d82c63313525b4a6b409d9ce9",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_08_3-1",
+      "end_step": 8240,
+      "ours_row": 32960,
+      "mesen_row": 32960,
+      "nes_core_ram_sha256": "5d8017bc09fbfcc0815950671908cf308c97a6081870faa0cf33075d27558935",
+      "mesen_ram_sha256": "f0a86b5618eb68604395cbf9ed67c4beade8bb67065fe7ae25f23f2bc81ea79b",
+      "ram_diff_bytes": 10,
+      "gameplay": {
+        "world": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_09_3-2",
+      "end_step": 9043,
+      "ours_row": 36172,
+      "mesen_row": 36172,
+      "nes_core_ram_sha256": "1d6398e4a86f4cecf7ca750c54a8653b89d58ef6103430701eadb95ce4a85d94",
+      "mesen_ram_sha256": "f4a5b43fd446f91c68f404fa5c09a15133bc61250a590c2359b12efb18925f9b",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_10_3-3",
+      "end_step": 9700,
+      "ours_row": 38800,
+      "mesen_row": 38800,
+      "nes_core_ram_sha256": "fec161f773e733dd633aeb73794b95cf79fc2b8e52b18c1f83cdf95489b40989",
+      "mesen_ram_sha256": "8ce755cb10bfa67830bc7ff663df42b693ea8d2138370947f29ff9c7f9190763",
+      "ram_diff_bytes": 10,
+      "gameplay": {
+        "world": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_11_3-4",
+      "end_step": 10419,
+      "ours_row": 41676,
+      "mesen_row": 41676,
+      "nes_core_ram_sha256": "135cf746da3892929c883148a8f81d468f651390d914b6308d09e86df65aabb2",
+      "mesen_ram_sha256": "71a219ae368c0a7db0cf8811d4576a3fa5c161ea7f53345ae6a222398768868f",
+      "ram_diff_bytes": 10,
+      "gameplay": {
+        "world": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_12_4-1",
+      "end_step": 11465,
+      "ours_row": 45860,
+      "mesen_row": 45860,
+      "nes_core_ram_sha256": "d84a931b158aae1f1f99e2406c806a742f6c3d066ed4875c719c1c68150f8ebb",
+      "mesen_ram_sha256": "cc6fccf87aeb149115463c352d0d068adcb1057f7709003c2da6c77f59a1325b",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_13_4-2",
+      "end_step": 13025,
+      "ours_row": 52100,
+      "mesen_row": 52100,
+      "nes_core_ram_sha256": "4a5d025c7483d930fb75b7224cbc26f0aa7696052705f202151898221da9df27",
+      "mesen_ram_sha256": "867c3c8c7f7192768c931bd6af8bbb7b2703b552893ef6dad6eb3b316c7de941",
+      "ram_diff_bytes": 10,
+      "gameplay": {
+        "world": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_14_4-3",
+      "end_step": 13634,
+      "ours_row": 54536,
+      "mesen_row": 54536,
+      "nes_core_ram_sha256": "369331dc89229b10c0e1fff8ed0f9c06910c3ecca97bb108e40445460439dd32",
+      "mesen_ram_sha256": "2bbcf682afd9e352f7ebfb07b0f31c3ac8f01e6baa9a4f72555416f68a7c8a7c",
+      "ram_diff_bytes": 9,
+      "gameplay": {
+        "world": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 3,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 1,
+          "agree": true
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_00_4-4",
+      "end_step": 15109,
+      "ours_row": 60436,
+      "mesen_row": 60436,
+      "nes_core_ram_sha256": "a0745f689af252354b1606bfc3619cfe0ed220cd1c5fac494ad5bee94afadc7d",
+      "mesen_ram_sha256": "88aa160b5dbbcf0d3a744219f017e4c53997c7a6d35832d0a177710504553dd6",
+      "ram_diff_bytes": 527,
+      "gameplay": {
+        "world": {
+          "nes_core": 4,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_01_5-1",
+      "end_step": 15913,
+      "ours_row": 63652,
+      "mesen_row": 63652,
+      "nes_core_ram_sha256": "46946219eb788a6753fb3a62a1104c917e2bd777ea1a1d0865c0b7ca2e147cda",
+      "mesen_ram_sha256": "8c7e52a444b88333bc005735e1cf4bbeeae3c6ba8cb6422882cfadca25a57c1d",
+      "ram_diff_bytes": 553,
+      "gameplay": {
+        "world": {
+          "nes_core": 4,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_02_5-2",
+      "end_step": 16837,
+      "ours_row": 67348,
+      "mesen_row": 67348,
+      "nes_core_ram_sha256": "d6df8606746ec449670397385b0211d79e7d05a11b428457b9a5b8e84e409283",
+      "mesen_ram_sha256": "39e16370593e6dc58c004aac24a5c65c03146e61fd7fbd75b4c7bd76ff70f964",
+      "ram_diff_bytes": 624,
+      "gameplay": {
+        "world": {
+          "nes_core": 4,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_03_5-3",
+      "end_step": 17473,
+      "ours_row": 69892,
+      "mesen_row": 69892,
+      "nes_core_ram_sha256": "b856ad2a2910cde652aa93955d6842e97e3bc114a4e5827b3bdd2b7011685821",
+      "mesen_ram_sha256": "8e94fcab8cdc4fc85271bfad6d85340a83d3279b96cd54a12f3f1972ef558c8d",
+      "ram_diff_bytes": 495,
+      "gameplay": {
+        "world": {
+          "nes_core": 4,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_04_5-4",
+      "end_step": 18076,
+      "ours_row": 72304,
+      "mesen_row": 72304,
+      "nes_core_ram_sha256": "bb2dadee2e3eb06bc11917c49a3d49aaf9fa5f33356f25253394f89778515447",
+      "mesen_ram_sha256": "3b4ce3051d73a368d5eeea472bddc20b6e65629fc4ff8797d23af2440f65df26",
+      "ram_diff_bytes": 616,
+      "gameplay": {
+        "world": {
+          "nes_core": 5,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_05_6-1",
+      "end_step": 18864,
+      "ours_row": 75456,
+      "mesen_row": 75456,
+      "nes_core_ram_sha256": "c0f8113a7564fe649bdb3d024c43a1a6b4eb8f0a91aad0884436f9e2d79830e3",
+      "mesen_ram_sha256": "53d4a8f13b4a3bc06d7b26c64b765d4649308d6fb0798ab27baee24a11fcb199",
+      "ram_diff_bytes": 619,
+      "gameplay": {
+        "world": {
+          "nes_core": 5,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_06_6-2",
+      "end_step": 20476,
+      "ours_row": 81904,
+      "mesen_row": 81904,
+      "nes_core_ram_sha256": "bd54069e4b42d63a585d947295112fe5381e69c13377b54ec88369c7ac88d526",
+      "mesen_ram_sha256": "e88d4d286120060e71014578f33bbad65b8380466ba379a889fced1572e8e000",
+      "ram_diff_bytes": 279,
+      "gameplay": {
+        "world": {
+          "nes_core": 5,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 2,
+          "mesen": 2,
+          "agree": true
+        }
+      }
+    },
+    {
+      "level": "lvl_07_6-3",
+      "end_step": 21254,
+      "ours_row": 85016,
+      "mesen_row": 85016,
+      "nes_core_ram_sha256": "5eca1f8b072821022fc365d124bc10ac049e513dc36c499853b1887f807adda2",
+      "mesen_ram_sha256": "076db834b8b2c2250f36c5076bce8351a085dadf525c13b1f6ec243c48a2c93c",
+      "ram_diff_bytes": 629,
+      "gameplay": {
+        "world": {
+          "nes_core": 5,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_08_6-4",
+      "end_step": 21852,
+      "ours_row": 87408,
+      "mesen_row": 87408,
+      "nes_core_ram_sha256": "0f0afbfd377628c1e77d45f98cc31906829ae60c736475c07e4cba0adcc470c4",
+      "mesen_ram_sha256": "a4d00f6504870e8ed23a68951d77bb913c29e9c0f63610df558d9a058565a0bb",
+      "ram_diff_bytes": 553,
+      "gameplay": {
+        "world": {
+          "nes_core": 6,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_09_7-1",
+      "end_step": 22756,
+      "ours_row": 91024,
+      "mesen_row": 91024,
+      "nes_core_ram_sha256": "787352522f90be4d244729386e88a6af01442b6b00ccf75d4dc4cdff8ff13249",
+      "mesen_ram_sha256": "372d2e76a68a590c44cfcc08848f8e19db45eb7800ca361e71ee62e459828d7e",
+      "ram_diff_bytes": 626,
+      "gameplay": {
+        "world": {
+          "nes_core": 6,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_10_7-2",
+      "end_step": 24011,
+      "ours_row": 96044,
+      "mesen_row": 96044,
+      "nes_core_ram_sha256": "9540c6c6a94b832b5649ca9273c2ae393ad274f20ceb97ec8e1b1a6922c69498",
+      "mesen_ram_sha256": "65da5af8c7f0964ff473a254af8b651eb570c3c3b225a14598e5d5d090639774",
+      "ram_diff_bytes": 621,
+      "gameplay": {
+        "world": {
+          "nes_core": 6,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_11_7-3",
+      "end_step": 24783,
+      "ours_row": 99132,
+      "mesen_row": 99132,
+      "nes_core_ram_sha256": "af1cc34b0c9bcda67bc5b86af8fdb6e87bfce2bba37467cd64c3f4c1a45f97df",
+      "mesen_ram_sha256": "c90417d1706c0945f173ebf3c73048d41696f6b795efaa30a1a5c76b04853eb9",
+      "ram_diff_bytes": 621,
+      "gameplay": {
+        "world": {
+          "nes_core": 6,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_12_7-4",
+      "end_step": 26085,
+      "ours_row": 104340,
+      "mesen_row": 104340,
+      "nes_core_ram_sha256": "53f39f63e9ff13eb525ed38862dcab99f7bd319b4e9a539a88f1b3f80740ca61",
+      "mesen_ram_sha256": "c6cf63b8eff6d8bb3430ba592320c454cc5a0712307c775b841639780d9f01ac",
+      "ram_diff_bytes": 271,
+      "gameplay": {
+        "world": {
+          "nes_core": 7,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 0,
+          "mesen": 0,
+          "agree": true
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_13_8-1",
+      "end_step": 27569,
+      "ours_row": 110276,
+      "mesen_row": 110276,
+      "nes_core_ram_sha256": "fd454adc95cea99ddca756b1d1a943991d08a7c2f49091156525ac8a65d507a8",
+      "mesen_ram_sha256": "5d472fc38a8d117da6347653f4c3d49ee23bf21afed8fafd08e02024f9167668",
+      "ram_diff_bytes": 623,
+      "gameplay": {
+        "world": {
+          "nes_core": 7,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_14_8-2",
+      "end_step": 28569,
+      "ours_row": 114276,
+      "mesen_row": 114276,
+      "nes_core_ram_sha256": "ca8b8e90817b87aa1100f3cb2a6c92a18fbf73ef71d95f33fff623531832d026",
+      "mesen_ram_sha256": "008a01a7f8b2150a44e050daac4a90577086e9ac2340f1b2ac30fe0a37caff70",
+      "ram_diff_bytes": 490,
+      "gameplay": {
+        "world": {
+          "nes_core": 7,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 2,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_15_8-3",
+      "end_step": 29430,
+      "ours_row": 117720,
+      "mesen_row": 117720,
+      "nes_core_ram_sha256": "c7aa691d4e6aa61724ac42444f034e36bc3b467a01361a222b48658d5e8f6c3a",
+      "mesen_ram_sha256": "8d1bc6715c21bca873264941b38b474d1d48781fc03021ffae2554df35d5de34",
+      "ram_diff_bytes": 578,
+      "gameplay": {
+        "world": {
+          "nes_core": 7,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 1,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    },
+    {
+      "level": "lvl_16_8-4_retry",
+      "end_step": 31202,
+      "ours_row": 124808,
+      "mesen_row": 124808,
+      "nes_core_ram_sha256": "a0ac9615e437ae7de0351608d7653b29769114e33e6b34c37675668b893a51c8",
+      "mesen_ram_sha256": "bda93d473c2194570b9bf919c338368d5f74cd41e1364c754ec32fa10edece89",
+      "ram_diff_bytes": 699,
+      "gameplay": {
+        "world": {
+          "nes_core": 7,
+          "mesen": 0,
+          "agree": false
+        },
+        "level": {
+          "nes_core": 3,
+          "mesen": 0,
+          "agree": false
+        },
+        "opermode": {
+          "nes_core": 2,
+          "mesen": 0,
+          "agree": false
+        },
+        "lives": {
+          "nes_core": 3,
+          "mesen": 2,
+          "agree": false
+        }
+      }
+    }
+  ],
+  "parity_held": false,
+  "parity_criterion": "every level boundary agrees on world, level, opermode and lives, and the lives byte agrees on every compared frame under a one-frame tolerance",
+  "scope": "CPU RAM $0000-$07FF only; no framebuffer comparison",
+  "path_substitutions": {
+    "<repo>": "the repository root this run was made from",
+    "~": "the operating user's home directory"
+  }
+}

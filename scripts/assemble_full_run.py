@@ -39,6 +39,7 @@ sys.path.insert(0, str(REPO))
 
 from nes_core import Pool  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
+from src.utils import parity_gate  # noqa: E402
 
 ROM = str(REPO / "roms/Super Mario Bros. (World).nes")
 START_MASK = 0x08
@@ -221,6 +222,38 @@ def main():
     tape_arr = np.array(tape, dtype=np.uint8)
     np.save(outdir / "full_tape.npy", tape_arr)
     sha = hashlib.sha256(tape_arr.tobytes()).hexdigest()
+
+    # THE BANK GATE. `receipts.json` is what every later reader cites,
+    # so it is the point where this tape stops being a replay and starts
+    # being a claim. It is not written unless a FULL-LENGTH Mesen parity
+    # receipt exists for this exact tape sha (src/utils/parity_gate.py).
+    # The tape itself is saved above, before the gate, on purpose: the
+    # receipt cannot be produced without the tape, so the refusal path
+    # has to leave the operator something to run parity ON. Re-run this
+    # script after the parity run and the same deterministic tape passes.
+    try:
+        parity = parity_gate.require_parity_receipt(
+            sha, len(tape) * fs, label="the full-run tape")
+    except parity_gate.ParityReceiptError as exc:
+        (outdir / "PARITY_REQUIRED.json").write_text(json.dumps({
+            "tape": str(outdir / "full_tape.npy"),
+            "tape_sha256": sha,
+            "tape_sha256_domain": ("raw uint8 action bytes "
+                                   "(arr.tobytes()), not the .npy file"),
+            "steps": len(tape), "frames": len(tape) * fs,
+            "refusal": str(exc),
+            "next_command": [
+                "python", "scripts/mesen_parity.py",
+                "--tape", str(outdir / "full_tape.npy"),
+                "--rom", ROM, "--frame-skip", str(fs),
+                "--one-byte-per-action",
+                "--out", "docs/receipts/parity/<name>/"],
+        }, indent=2))
+        print(f"[assemble] REFUSED to write receipts.json:\n{exc}")
+        raise SystemExit(3)
+    print(f"[assemble] parity receipt OK: "
+          f"{parity['frames_compared']} frames compared on Mesen")
+
     (outdir / "receipts.json").write_text(json.dumps({
         "rom": "Super Mario Bros. (World).nes",
         "frame_skip": fs,
