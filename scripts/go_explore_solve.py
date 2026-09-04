@@ -6128,7 +6128,7 @@ class Solver:
             self._stasis, self._stasis_env = sig, env
             print(f"[stasis] armed in {dt:.1f}s: a lineage is killed after "
                   f"{sig.window} consecutive steps within {sig.churn_tol} RAM "
-                  f"bytes of one anchor — this profile's ordinary play moves a "
+                  f"bytes of one anchor ; this profile's ordinary play moves a "
                   f"median {rec['churn_null_median']:.0f} bytes per "
                   f"{sig.window}-step window and {rec['churn_null_p01']:.0f} at "
                   f"its 1st percentile — IF none of {sig.branches} branches "
