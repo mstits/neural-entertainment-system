@@ -1,0 +1,28 @@
+{
+  "wall_id": "cv_hall",
+  "cycle_id": "ruling17_control_20260903T220900-positive_control",
+  "cmd": [
+    "/Users/stits/Documents/macos-emulation-and-training/.venv/bin/python",
+    "/Users/stits/Documents/macos-emulation-and-training/scripts/go_explore_solve.py",
+    "--root-state",
+    "runs/cv_chain_hw2/entrances/entrance_after_2.state",
+    "--profile",
+    "configs/castlevania.yaml",
+    "--hw-flags",
+    "reset_alignment,mmio_read_timing,dmc_stall_timing,nmi_poll_timing",
+    "--minutes",
+    "6",
+    "--workers",
+    "4",
+    "--seed",
+    "0",
+    "--out",
+    "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/ruling17_control_20260903T220900/positive_control"
+  ],
+  "root_state_sha": "00a93d0aae5b27d2",
+  "max_secs": 300,
+  "max_steps": 2000000,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+  "attended_log": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/ruling17_control_20260903T220900/attended.jsonl",
+  "inject_wrongful_reset": true
+}

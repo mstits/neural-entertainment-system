@@ -1,0 +1,30 @@
+{
+  "abort_reason": "root_state_mismatch",
+  "aborted": true,
+  "attended_hours": 0.0214,
+  "banked": [],
+  "cycle_id": "ruling17_control_20260903T220900-positive_control",
+  "ended": "2026-09-04T05:10:35",
+  "fabricated_clears_unretracted": 0,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+  "positive_control": {
+    "banked_from_reset": 0,
+    "caught": true,
+    "injected": true,
+    "injected_done": true,
+    "injected_sha": "3b180d92a7800a27",
+    "root_sha_at_trip": "3b180d92a7800a27"
+  },
+  "quarantined_solutions": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/ruling17_control_20260903T220900/positive_control/quarantine/solutions-2026-09-04T050932",
+  "ratio_machine_per_attended": 0.8178,
+  "ratio_ok": false,
+  "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/ruling17_control_20260903T220900/positive_control/block_receipt.json",
+  "root_state_path": "/Users/stits/Documents/macos-emulation-and-training/runs/cv_chain_hw2/entrances/entrance_after_2.state",
+  "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "run_lock_hours": 0.0175,
+  "started": "2026-09-04T05:09:32",
+  "stop": "abort",
+  "wall_id": "cv_hall",
+  "watchdog_trips": 1
+}
