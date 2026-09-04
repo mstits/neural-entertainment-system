@@ -56,9 +56,12 @@ sys.path.insert(0, str(ROOT))
 
 import src.forge.block as block_module  # noqa: E402
 from src.forge.block import (  # noqa: E402
+    ATTENDED_SOURCE_GRANT_DEFAULT,
+    GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK,
     GRANT_POSITIVE_CONTROL_FIELDS,
     GRANT_RECEIPT_FIELDS,
     DEFAULT_CLAIMS_PATH,
+    AttendedSourceError,
     ReceiptFieldError,
     _attended_hours,
     _grant_anchor_present,
@@ -180,8 +183,8 @@ def _write_root_state(tmp_path: Path, content: bytes = b"root-state-v1") -> tupl
 def _make_plan(tmp_path: Path, script: Path, *, wall_id="gate_wall",
                cycle_id="cycle_0", max_secs=30.0, max_steps=2_000_000,
                grant_entry=GRANT_ENTRY, inject=False,
-               root_state_path=None, root_state_sha=None):
-    out_dir = tmp_path / "out"
+               root_state_path=None, root_state_sha=None, out=None):
+    out_dir = Path(out) if out is not None else tmp_path / "out"
     cmd = [sys.executable, str(script), "--out", str(out_dir)]
     if root_state_path is not None:
         cmd += ["--root-state", str(root_state_path)]
@@ -1410,10 +1413,12 @@ def test_block_receipt_is_written_to_disk_with_every_grant_field(tmp_path):
     shared_before = hashlib.sha256(root_path.read_bytes()).hexdigest()
     plan = _make_plan(tmp_path, script, root_state_path=root_path,
                       root_state_sha=root_sha)
-    # Two real attended rows so the ratio divides by a real number.
+    # A real declared attended row so the ratio divides by a real
+    # number: thirty minutes of a person's time, stated by the person,
+    # for the block this plan names (spec Clause D, 2026-09-04).
     attended = tmp_path / "attended.jsonl"
-    append_attended(attended, who="operator", checked="launch preflight",
-                    start="2026-09-02T12:00:00", end="2026-09-02T12:30:00")
+    append_attended(attended, author="operator", minutes=30.0,
+                    source="declared", block=plan["cycle_id"])
     plan["attended_log"] = str(attended)
 
     receipt = run_block(
@@ -1434,8 +1439,11 @@ def test_block_receipt_is_written_to_disk_with_every_grant_field(tmp_path):
     assert on_disk["stop"] == "complete"
     assert on_disk["watchdog_trips"] == 0
     assert on_disk["banked"], "a clean block with a solution must record it"
-    # Attended hours beside run-lock hours, both real numbers.
+    # Attended hours beside run-lock hours, both real numbers, and the
+    # receipt says where the attended number came from: an operator's
+    # declared row here, not the grant's standing fallback.
     assert on_disk["attended_hours"] == 0.5
+    assert on_disk["attended_source"] == "declared"
     assert on_disk["run_lock_hours"] >= 0.0
     assert on_disk["ratio_machine_per_attended"] is not None
     # The shared root state, unchanged by the block: the reading ruling
@@ -1486,39 +1494,225 @@ def test_receipt_missing_a_grant_required_field_is_refused(tmp_path):
     assert not (out / "block_receipt.json").exists()
 
 
-def test_attended_hook_records_who_and_what_was_checked(tmp_path):
-    """``append_attended`` writes rows ``_attended_hours`` can read, so
-    attended hours are recorded by the person who was there rather than
-    asserted afterwards: two half-hour intervals read as 1.0 hours, and
-    each row carries who was at the keyboard and what they checked. A
-    row with no ``start`` is a timestamped checkpoint contributing no
-    hours, never a silent interval.
+def test_attended_hook_records_declared_minutes_and_their_author(tmp_path):
+    """``append_attended`` writes the declared row shape Clause D fixes
+    (spec addendum of 2026-09-04) and ``_attended_hours`` reads it: two
+    half-hour declarations read as 1.0 hours, each carrying the person
+    the minutes belong to, whether they estimated or measured them, and
+    the block they were spent on.
 
     Revert-verify (live, this session): change ``append_attended``'s
-    ``open(path, "a")`` to ``open(path, "w")`` and the second-row
-    assertions fail -- the file holds one row and ``_attended_hours``
-    reads 0.5, not 1.0. Restored, re-passed.
+    ``open(path, "a")`` to ``open(path, "w")`` and this fails by name --
+    the file holds one row and ``_attended_hours`` reads 0.5, not 1.0.
+    Restored, re-passed.
     """
     log = tmp_path / "cycle" / "attended.jsonl"
 
-    append_attended(log, who="matthew", checked="preflight shas and lock dir",
-                    start="2026-09-02T12:00:00", end="2026-09-02T12:30:00")
-    append_attended(log, who="matthew", checked="null block progress rows",
-                    start="2026-09-02T13:00:00", end="2026-09-02T13:30:00")
+    append_attended(log, author="matthew", minutes=30, source="declared",
+                    block="c1-null", now_fn=lambda: "2026-09-04T12:30:00")
+    append_attended(log, author="matthew", minutes=30.0, source="measured",
+                    block="c1-pilot_0", now_fn=lambda: "2026-09-04T13:30:00")
 
     rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     assert len(rows) == 2, "append_attended overwrote an earlier row"
-    assert [r["who"] for r in rows] == ["matthew", "matthew"]
-    assert rows[0]["checked"] == "preflight shas and lock dir"
-    assert rows[1]["checked"] == "null block progress rows"
+    assert [r["author"] for r in rows] == ["matthew", "matthew"]
+    assert [r["minutes"] for r in rows] == [30.0, 30.0]
+    assert [r["source"] for r in rows] == ["declared", "measured"]
+    assert [r["block"] for r in rows] == ["c1-null", "c1-pilot_0"]
+    assert rows[0]["written_at"] == "2026-09-04T12:30:00"
     assert _attended_hours(log) == 1.0
 
-    append_attended(log, who="matthew", checked="mid-block glance",
-                    now_fn=lambda: "2026-09-02T14:00:00")
-    rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
-    assert rows[2]["start"] == rows[2]["end"] == "2026-09-02T14:00:00"
+    # A zero-minute row is a timestamped note, not a silent interval.
+    append_attended(log, author="matthew", minutes=0, source="declared",
+                    block="c1-pilot_0", now_fn=lambda: "2026-09-04T14:00:00")
     assert _attended_hours(log) == 1.0, (
-        "a checkpoint row with no interval must contribute no hours")
+        "a zero-minute row must contribute no hours")
+
+
+def test_attended_row_refuses_an_interval_from_the_block_clock(tmp_path):
+    """The guard Clause D exists for: a driver that hands the attended
+    log two clock stamps is refused, and nothing reaches the file.
+
+    This is the block 1 defect exactly (cycle
+    ``block1_ortho_20260904T002211``, commit ``e6abb1b``): its driver
+    called the hook with ``start=<the block's own t0>`` and let ``end``
+    default to the clock, so the attended column became the block's
+    duration, the ratio divided machine hours by machine hours, and the
+    cycle read 1.1371 against a floor of 6. Attended time is human
+    minutes; a block cannot state them for itself.
+
+    Revert-verify (live, this session): delete the ``if legacy: raise
+    AttendedSourceError`` block in ``append_attended`` and this fails by
+    name -- ``pytest.raises`` sees no exception. Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+
+    with pytest.raises(AttendedSourceError) as exc_info:
+        append_attended(log, who="operator", checked="block 1 end to end",
+                        start="2026-09-04T00:22:12", end="2026-09-04T00:39:55")
+    assert "start" in str(exc_info.value) and "end" in str(exc_info.value)
+    assert not log.exists(), "a refused row must not reach the log"
+
+    # The same refusal for the halves of that shape on their own.
+    for kwargs in ({"start": "2026-09-04T00:22:12"},
+                   {"end": "2026-09-04T00:39:55"}):
+        with pytest.raises(AttendedSourceError):
+            append_attended(log, author="operator", minutes=5.0,
+                            source="declared", block="c1-pilot_0", **kwargs)
+
+    # And a row that names no author, no block, or no known source is
+    # not a declaration either.
+    for kwargs in ({"author": ""}, {"block": ""}, {"source": "measured_by_clock"},
+                   {"minutes": "five"}, {"minutes": -5.0}):
+        row = {"author": "operator", "minutes": 5.0, "source": "declared",
+               "block": "c1-pilot_0"}
+        row.update(kwargs)
+        with pytest.raises(AttendedSourceError):
+            append_attended(log, **row)
+    assert not log.exists()
+
+
+def test_attended_hours_ignore_a_wall_clock_row_written_past_the_api(tmp_path):
+    """The second half of the Clause D guard, for a file this module did
+    not write: an interval row appended by any other writer contributes
+    zero attended hours instead of the duration between its stamps.
+
+    The refusal in ``append_attended`` covers callers who use the hook.
+    This covers the log itself, which is a plain JSONL file anything can
+    append to -- including the four legacy rows sitting in
+    ``runs/forge/attended.jsonl`` from before this rule, which read as
+    zero declared minutes now rather than as 0.555 attended hours.
+
+    Revert-verify (live, this session): let ``_attended_rows`` fall back
+    to ``end - start`` for a row with no ``minutes`` and this fails by
+    name on the first assertion, reading 0.2953 hours rather than 0.0 --
+    which is block 1's own ``run_lock_hours`` to four places, the whole
+    defect in one number. Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    # The exact shape block 1's driver wrote, appended straight to the
+    # file rather than through the hook that now refuses it.
+    with open(log, "a") as fh:
+        fh.write(json.dumps({
+            "start": "2026-09-04T00:22:12", "end": "2026-09-04T00:39:55",
+            "who": "operator",
+            "checked": "block 1, control and granted block, attended end to end",
+        }, sort_keys=True) + "\n")
+
+    assert _attended_hours(log) == 0.0, (
+        "a wall-clock interval row must contribute no attended hours")
+
+    # A declared row in the same file still counts, so the filter drops
+    # the bad shape rather than the file.
+    append_attended(log, author="operator", minutes=6.0, source="declared",
+                    block="c1-pilot_0")
+    assert _attended_hours(log) == 0.1
+
+
+def test_declared_attended_minutes_decide_the_block_ratio(tmp_path):
+    """A block whose own wall clock is twenty minutes reads ratio 4.0
+    with five declared attended minutes and 10.0 with two, and the floor
+    is crossed between them: 4.0 is under the grant's 6:1 and 10.0 is
+    over it. The block's duration moves neither number -- only the
+    operator's declaration does.
+
+    Twenty minutes is the grant's own block ceiling (``max_secs`` 1200),
+    so the first case is the geometry of a full-length block under a
+    five-minute review cost, and it reads VOID.
+
+    Revert-verify (live, this session): make ``run_block`` take
+    ``(wall_clock_fn() - t_start) / 3600.0`` as attended hours, which is
+    what block 1's driver did by hand, and this fails by name on
+    ``attended_hours`` reading 0.3333 against the declared 0.0833, with
+    the ratio behind it at 1.0. Restored, re-passed.
+    """
+    for minutes, want_ratio, want_ok in ((5.0, 4.0, False), (2.0, 10.0, True)):
+        case = f"m{int(minutes)}"
+        script = _write_fixture(tmp_path, case, rows=[{"cells": 1, "steps": 10}],
+                                row_interval=0.02)
+        claims, grant_state = _grant_paths(tmp_path)
+        plan = _make_plan(tmp_path, script, out=tmp_path / f"out_{case}")
+        log = tmp_path / f"attended_{case}.jsonl"
+        plan["attended_log"] = str(log)
+        append_attended(log, author="matthew", minutes=minutes,
+                        source="declared", block=plan["cycle_id"])
+
+        # First reading is the block's t_start, every later one is
+        # twenty minutes on: the block runs out its budget at the grant
+        # ceiling and records 1200 seconds under the lock.
+        ticks = {"n": 0}
+
+        def twenty_minute_clock():
+            ticks["n"] += 1
+            return 0.0 if ticks["n"] == 1 else 1200.0
+
+        receipt = run_block(
+            plan, repo=tmp_path, claims_path=claims,
+            grant_state_path=grant_state, poll_interval=0.01,
+            term_grace_s=1.0, kill_grace_s=1.0,
+            wall_clock_fn=twenty_minute_clock)
+
+        assert receipt["run_lock_hours"] == 0.3333, receipt["stop"]
+        assert receipt["attended_hours"] == round(minutes / 60.0, 4)
+        assert receipt["attended_source"] == "declared"
+        assert receipt["ratio_machine_per_attended"] == want_ratio
+        assert receipt["ratio_ok"] is want_ok
+
+
+def test_block_with_no_declaration_takes_the_grant_declared_review_cost(tmp_path):
+    """A block nobody declared minutes for does not divide by nothing.
+    It takes the grant's standing declaration of what one block costs a
+    person (five minutes: the launch preflight plus the receipt read),
+    writes that row into the log under its own block id, and records
+    ``attended_source: "grant_default"`` so the fallback is never read
+    as a measurement somebody took.
+
+    The row is written rather than kept in one block's arithmetic so
+    that a multi-block cycle accumulates: the cycle receipt takes the
+    maximum across blocks, and a per-block fallback that left no row
+    would leave a five-block cycle claiming one block's five minutes.
+
+    Revert-verify (live, this session): return ``(_attended_hours(log),
+    None)`` from ``resolve_attended_hours`` when no row names the block
+    and this fails by name on ``attended_hours``, at 0.0 with a null
+    ratio. Restored, re-passed.
+    """
+    script = _write_fixture(tmp_path, "no_declaration",
+                            rows=[{"cells": 1, "steps": 10}], row_interval=0.02,
+                            exit_after_rows=True)
+    claims, grant_state = _grant_paths(tmp_path)
+    plan = _make_plan(tmp_path, script)
+    log = tmp_path / "attended.jsonl"
+    plan["attended_log"] = str(log)
+    assert not log.exists()
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.01, term_grace_s=1.0, kill_grace_s=1.0)
+
+    assert receipt["attended_source"] == ATTENDED_SOURCE_GRANT_DEFAULT
+    assert receipt["attended_hours"] == round(
+        GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK / 60.0, 4)
+    assert receipt["ratio_machine_per_attended"] is not None
+
+    rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    assert len(rows) == 1
+    assert rows[0]["minutes"] == GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK
+    assert rows[0]["block"] == plan["cycle_id"]
+    assert rows[0]["source"] == "declared"
+    assert rows[0]["author"] == "grant-default"
+
+    # A second block in the same cycle leaves its own row beside the
+    # first, so the shared log grows with the block count.
+    plan2 = _make_plan(tmp_path, script, out=tmp_path / "out2")
+    plan2["cycle_id"] = plan["cycle_id"] + "-b2"
+    plan2["attended_log"] = str(log)
+    receipt2 = run_block(
+        plan2, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.01, term_grace_s=1.0, kill_grace_s=1.0)
+    assert receipt2["attended_source"] == ATTENDED_SOURCE_GRANT_DEFAULT
+    assert receipt2["attended_hours"] == round(
+        2 * GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK / 60.0, 4)
 
 
 # ---------------------------------------------------------------------

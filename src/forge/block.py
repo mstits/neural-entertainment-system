@@ -109,6 +109,21 @@ the 16-character fingerprint the poll loop compares. ``append_attended``
 is the hook that puts rows in the ``attended_log`` the ratio divides by:
 without it every live block divides by zero and reports ``ratio_ok:
 false`` regardless of who sat with the run.
+
+Attended time is HUMAN minutes, and only a person can state them (spec
+addendum of 2026-09-04, Clause D). ``append_attended`` takes a declared
+row ``{author, minutes, source, block, written_at}`` and refuses an
+interval: hand it ``start``/``end`` and it raises ``AttendedSourceError``
+rather than turning two clock stamps into attended hours.
+``_attended_hours`` reads declared minutes and nothing else, so a
+wall-clock row written past the API by any other writer contributes
+zero. A block with no declaration naming it falls back to the grant's
+standing declaration of what one block costs a person
+(``GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK``), writes that row itself,
+and says so in the receipt's ``attended_source``. This is what block 1
+of the cv_hall grant got wrong: its driver logged the block's own
+duration as attended time, so the ratio divided machine hours by
+machine hours and read 1.14 against a floor of 6.
 """
 from __future__ import annotations
 
@@ -136,6 +151,37 @@ DEFAULT_ATTENDED_LOG = REPO / "runs" / "forge" / "attended.jsonl"
 #: enforced as a refusal (LG open question 2): the grant is judged on the
 #: cycle receipt, not the block.
 RATIO_FLOOR = 6.0
+
+#: The two values an attended row's ``source`` may take, and both name a
+#: person's own statement of the minutes they spent: ``declared`` is an
+#: estimate the operator stands behind, ``measured`` is a number they
+#: took off their own clock. Neither is a clock the block read for
+#: itself, which is the whole point of the pair existing.
+ATTENDED_SOURCES = ("declared", "measured")
+
+#: The row shape ``append_attended`` writes and ``_attended_hours``
+#: reads (spec addendum of 2026-09-04, Clause D). Minutes are carried as
+#: a number, never as two timestamps to be subtracted, because a
+#: subtraction is exactly how a block's own wall clock got into the
+#: attended column of block 1 under FORGE-GRANT-cv_hall-2026-09-01.
+ATTENDED_ROW_FIELDS = ("author", "minutes", "source", "block", "written_at")
+
+#: The grant's standing declaration of what one block costs a person:
+#: five minutes, the launch preflight plus the receipt read after it.
+#: Fixed by the CLAIMS.md addendum of 2026-09-04 under
+#: FORGE-GRANT-cv_hall-2026-09-01. A block that finds no declared row
+#: naming it uses this rather than dividing by nothing, and the receipt
+#: records ``attended_source: "grant_default"`` so the fallback is never
+#: mistaken for a reading somebody took.
+GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK = 5.0
+
+#: ``attended_source`` values that are not one of ``ATTENDED_SOURCES``:
+#: the grant's standing declaration stood in for a missing row, both
+#: kinds of declared row contributed, or a caller supplied the hours
+#: directly through ``attended_hours_fn`` (the test seam).
+ATTENDED_SOURCE_GRANT_DEFAULT = "grant_default"
+ATTENDED_SOURCE_MIXED = "mixed"
+ATTENDED_SOURCE_OVERRIDE = "attended_hours_fn"
 
 POLL_INTERVAL_S = 0.5
 TERM_GRACE_S = 10.0
@@ -168,7 +214,8 @@ BLOCK_RECEIPT_NAME = "block_receipt.json"
 #: that cannot answer the question the grant asks of it.
 GRANT_RECEIPT_FIELDS = (
     "wall_id", "cycle_id", "grant_entry", "started", "ended", "stop",
-    "attended_hours", "run_lock_hours", "ratio_machine_per_attended",
+    "attended_hours", "attended_source", "run_lock_hours",
+    "ratio_machine_per_attended",
     "ratio_ok", "watchdog_trips", "positive_control",
     "fabricated_clears_unretracted", "banked", "aborted", "abort_reason",
 )
@@ -220,31 +267,84 @@ def write_block_receipt(receipt: dict, out_dir: Path) -> Path:
     return path
 
 
-def append_attended(attended_log: Path, *, who: str, checked: str,
-                     start: Optional[str] = None, end: Optional[str] = None,
-                     now_fn: Optional[Callable[[], str]] = None) -> Path:
-    """Append one attended row to ``attended_log`` and return its path.
+class AttendedSourceError(ValueError):
+    """Raised by ``append_attended`` when a caller tries to put anything
+    but an operator-declared number of minutes into the attended log.
 
-    The ratio the grant reports divides run-lock hours by attended
-    hours, and ``_attended_hours`` below reads those hours from this
-    file -- so with nothing writing it, every live block divides by
-    zero and reports ``ratio_ok: false`` no matter how long a person
-    actually sat with the run. This is the hook the operator (or a
-    driver acting for one) calls at the start and end of each interval
-    they are actually at the keyboard: ``who`` names them, ``checked``
-    names what they looked at, and ``start``/``end`` are local-clock
-    ``%Y-%m-%dT%H:%M:%S`` stamps in the shape ``_attended_hours``
-    parses. Omitting ``start`` records a zero-length checkpoint (a
-    timestamped note that contributes no hours), which is the honest
-    reading of a row whose interval nobody stated.
+    The two shapes it refuses are an interval (``start``/``end``, which
+    is how a block's own wall clock reached the attended column of
+    block 1 under FORGE-GRANT-cv_hall-2026-09-01) and a row whose
+    author, minutes or source is missing or malformed. It is a refusal
+    and not a warning because the number this file carries is the
+    denominator of the grant's leverage ratio: a wrong one does not
+    look wrong, it looks like a result.
     """
+
+
+def append_attended(attended_log: Path, *, author: Optional[str] = None,
+                     minutes: Optional[float] = None,
+                     source: Optional[str] = None,
+                     block: Optional[str] = None,
+                     written_at: Optional[str] = None,
+                     now_fn: Optional[Callable[[], str]] = None,
+                     start: Optional[str] = None,
+                     end: Optional[str] = None,
+                     who: Optional[str] = None,
+                     checked: Optional[str] = None) -> Path:
+    """Append one declared attended row to ``attended_log`` and return
+    its path.
+
+    Attended time is HUMAN minutes (Matthew's ruling of 2026-09-04,
+    spec Clause D). The row is ``{author, minutes, source, block,
+    written_at}``: ``author`` is the person the minutes belong to,
+    ``minutes`` is their own number, ``source`` is ``"declared"`` or
+    ``"measured"``, ``block`` names the block those minutes were spent
+    on, and ``written_at`` stamps when the row was written -- a stamp
+    for the audit trail, never an input to the arithmetic.
+
+    ``start``, ``end``, ``who`` and ``checked`` are the superseded
+    interval shape and are accepted only so that a caller still using
+    it gets ``AttendedSourceError`` naming the rule, instead of a
+    ``TypeError`` naming a keyword. That refusal is the guard: block 1's
+    driver passed ``start=<the block's own t0>`` and let ``end`` default
+    to the clock, so the attended column became the block's duration and
+    the ratio divided machine hours by machine hours.
+    ``tests/test_forge_block.py::test_attended_row_refuses_an_interval_from_the_block_clock``
+    fails by name when this refusal is removed.
+    """
+    legacy = [name for name, value in (("start", start), ("end", end),
+                                       ("who", who), ("checked", checked))
+              if value is not None]
+    if legacy:
+        raise AttendedSourceError(
+            "attended rows carry declared minutes, never an interval; "
+            "refused keyword(s): " + ", ".join(legacy)
+            + ". Attended time is the minutes a person spent, so a block "
+            "or a cycle cannot write its own wall clock here (spec "
+            "FORGE_SPEC_2026-09-01.md, Clause D addendum of 2026-09-04).")
+    if not isinstance(author, str) or not author.strip():
+        raise AttendedSourceError(
+            f"attended row needs a non-empty author, got {author!r}")
+    if not isinstance(block, str) or not block.strip():
+        raise AttendedSourceError(
+            f"attended row needs a non-empty block, got {block!r}")
+    if source not in ATTENDED_SOURCES:
+        raise AttendedSourceError(
+            f"attended row source must be one of {ATTENDED_SOURCES}, "
+            f"got {source!r}")
+    if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+        raise AttendedSourceError(
+            f"attended row needs numeric minutes, got {minutes!r}")
+    if minutes < 0:
+        raise AttendedSourceError(
+            f"attended minutes cannot be negative, got {minutes!r}")
+
     now_fn = now_fn or (
         lambda: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()))
-    end = end or now_fn()
-    start = start or end
     path = Path(attended_log)
     path.parent.mkdir(parents=True, exist_ok=True)
-    row = {"start": start, "end": end, "who": who, "checked": checked}
+    row = {"author": author, "minutes": float(minutes), "source": source,
+           "block": block, "written_at": written_at or now_fn()}
     with open(path, "a") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     return path
@@ -544,32 +644,114 @@ def _mark_grant_ended(grant_state_path: Path, wall_id: str, cycle_id: str,
     }, indent=2) + "\n")
 
 
-def _attended_hours(attended_log: Path) -> float:
-    """Sum of ``end - start`` (hours) over every well-formed
-    ``{"start": iso, "end": iso}`` row in ``attended_log``. Missing file
-    or an unparseable row contributes 0, never raises -- an attended-log
-    read is advisory telemetry for the ratio, not a gate input that can
-    refuse a block (see ``run_block``'s ratio handling)."""
+def _attended_rows(attended_log: Path) -> list:
+    """Every well-formed DECLARED row in ``attended_log``, in file
+    order. A row counts only when it carries a non-empty ``author``, a
+    non-negative numeric ``minutes``, a ``source`` in
+    ``ATTENDED_SOURCES`` and a non-empty ``block``.
+
+    Everything else is ignored, and the row shape that matters most
+    here is the superseded ``{"start": iso, "end": iso}`` interval: it
+    has no ``minutes``, so a wall-clock row written past
+    ``append_attended`` by any other writer contributes zero hours
+    rather than the duration between its two stamps. That is the second
+    half of the Clause D guard, and it is what makes the rule hold for
+    a file this module did not write.
+    ``tests/test_forge_block.py::test_attended_hours_ignore_a_wall_clock_row_written_past_the_api``
+    fails by name when this filter is loosened.
+
+    A missing file or an unparseable line contributes nothing and never
+    raises: an attended-log read is telemetry for the ratio, not a gate
+    input that can refuse a block (see ``run_block``'s ratio handling).
+    """
     try:
         lines = Path(attended_log).read_text().splitlines()
     except OSError:
-        return 0.0
-    total = 0.0
-    fmt = "%Y-%m-%dT%H:%M:%S"
+        return []
+    rows = []
     for line in lines:
         line = line.strip()
         if not line:
             continue
         try:
             row = json.loads(line)
-            start = time.strptime(row["start"], fmt)
-            end = time.strptime(row["end"], fmt)
-            delta = time.mktime(end) - time.mktime(start)
-            if delta > 0:
-                total += delta / 3600.0
-        except (ValueError, KeyError, TypeError):
+        except ValueError:
             continue
-    return round(total, 4)
+        if not isinstance(row, dict):
+            continue
+        minutes = row.get("minutes")
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+            continue
+        if minutes < 0:
+            continue
+        if row.get("source") not in ATTENDED_SOURCES:
+            continue
+        author = row.get("author")
+        block = row.get("block")
+        if not isinstance(author, str) or not author.strip():
+            continue
+        if not isinstance(block, str) or not block.strip():
+            continue
+        rows.append(row)
+    return rows
+
+
+def _attended_hours(attended_log: Path) -> float:
+    """Hours of DECLARED attended time in ``attended_log``: the sum of
+    every valid row's ``minutes``, divided by 60.
+
+    Summed over the whole log rather than filtered to one block, which
+    is the reading ``write_cycle_receipt`` and ``loop.leverage`` already
+    assume: every block in a cycle reads the same file and the cycle
+    takes the maximum across blocks, so the maximum is this log's
+    latest total and one operator's minutes are never multiplied by the
+    block count. Returned unrounded; ``run_block`` rounds once, in the
+    receipt, so the reported ratio does not inherit two roundings.
+    """
+    return sum(float(row["minutes"]) for row in _attended_rows(attended_log)) / 60.0
+
+
+def resolve_attended_hours(attended_log: Path, *, block: str,
+                            author: str = "grant-default",
+                            default_minutes: float =
+                            GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK,
+                            now_fn: Optional[Callable[[], str]] = None,
+                            ) -> tuple:
+    """Attended hours for a block, and the source string the receipt
+    records: ``(hours, source)``.
+
+    If no declared row in ``attended_log`` names ``block``, the grant's
+    standing declaration of what one block costs a person is written as
+    a row for this block and the source reads
+    ``"grant_default"``. Writing the row rather than adding the minutes
+    to one block's arithmetic is what keeps a multi-block cycle honest:
+    each block leaves its own five minutes in the shared log, so the
+    cycle's maximum-across-blocks reading grows with the block count
+    instead of standing still while the machine hours pile up.
+
+    When rows for ``block`` do exist the source is theirs:
+    ``"declared"``, ``"measured"``, or ``"mixed"`` when both kinds
+    contributed. Either way the hours returned are the whole log's, per
+    ``_attended_hours``.
+    """
+    rows = _attended_rows(attended_log)
+    mine = [r for r in rows if r.get("block") == block]
+    if not mine:
+        # An unwritable log must not cost the block its receipt. The
+        # fallback hours are reported either way; only the durable row
+        # is lost, and the receipt still says the number came from the
+        # grant default rather than from anybody's reading.
+        try:
+            append_attended(attended_log, author=author,
+                            minutes=float(default_minutes), source="declared",
+                            block=block, now_fn=now_fn)
+            return _attended_hours(attended_log), ATTENDED_SOURCE_GRANT_DEFAULT
+        except OSError:
+            hours = _attended_hours(attended_log) + float(default_minutes) / 60.0
+            return hours, ATTENDED_SOURCE_GRANT_DEFAULT
+    sources = {r["source"] for r in mine}
+    source = sources.pop() if len(sources) == 1 else ATTENDED_SOURCE_MIXED
+    return _attended_hours(attended_log), source
 
 
 BANK_FLOOR_NAME = ".block_start"
@@ -794,7 +976,8 @@ def run_block(
     receipt = {
         "wall_id": wall_id, "cycle_id": cycle_id, "grant_entry": grant_entry,
         "started": started, "ended": None, "stop": None,
-        "attended_hours": 0.0, "run_lock_hours": 0.0,
+        "attended_hours": 0.0, "attended_source": None,
+        "run_lock_hours": 0.0,
         "ratio_machine_per_attended": None, "ratio_ok": False,
         "watchdog_trips": 0,
         # `injected` is the plan's REQUEST and stays that. `caught` is
@@ -1059,12 +1242,25 @@ def run_block(
     receipt["ended"] = _now_iso()
     receipt["stop"] = stop
 
+    # Hours are rounded ONCE, into the receipt, and the ratio is taken
+    # from the unrounded values: rounding both sides first and dividing
+    # afterwards makes a receipt whose own two numbers do not divide to
+    # the ratio printed beside them.
     rl_hours = (run_lock_hours_fn() if run_lock_hours_fn is not None
-               else round((wall_clock_fn() - t_start) / 3600.0, 4))
-    at_hours = (attended_hours_fn() if attended_hours_fn is not None
-               else _attended_hours(attended_log))
-    receipt["run_lock_hours"] = rl_hours
-    receipt["attended_hours"] = at_hours
+               else (wall_clock_fn() - t_start) / 3600.0)
+    if attended_hours_fn is not None:
+        at_hours, at_source = attended_hours_fn(), ATTENDED_SOURCE_OVERRIDE
+    else:
+        at_hours, at_source = resolve_attended_hours(
+            attended_log, block=str(cycle_id))
+    receipt["run_lock_hours"] = round(rl_hours, 4)
+    receipt["attended_hours"] = round(at_hours, 4)
+    # Which reading the denominator came from: an operator's declared or
+    # measured row, both kinds at once, the grant's standing declaration
+    # standing in for a missing row, or a caller-supplied override. A
+    # ratio whose denominator cannot be sourced is not a leverage
+    # reading, it is a number.
+    receipt["attended_source"] = at_source
     if at_hours > 0:
         ratio = rl_hours / at_hours
         receipt["ratio_machine_per_attended"] = round(ratio, 4)

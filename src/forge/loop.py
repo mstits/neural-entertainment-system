@@ -46,6 +46,19 @@ before a validated proposal registers, and at the end of the proposal
 loop. An attended log with nothing in it is an unmeasured ratio, which
 reads VOID under its own stop reason rather than passing by default.
 
+The denominator of that ratio is HUMAN minutes, and only a person
+states them (spec addendum of 2026-09-04, Clause D). ``leverage`` is
+unchanged in form -- run-lock hours summed, attended hours as the
+maximum across blocks, machine hours divided by attended hours -- and
+what changed is underneath it, in ``src/forge/block.py``: attended rows
+carry declared minutes, a block cannot write its own wall clock into
+the log, and each block row here carries the ``attended_source`` its
+receipt recorded. Block 1 of the cv_hall grant read 1.1371 because its
+driver logged the block's duration as attended time; on the grant's own
+five-minute-per-block declaration the same cycle reads 1.7714, still
+VOID, because 0.2953 machine-hours under lock is not six times anybody's
+five minutes.
+
 ``forge_cycle`` writes ``runs/forge/<wall>/<cycle>/cycle_receipt.json``
 on every path that returns a result, naming every block receipt's own
 path and the cycle's verdicts (spec Section 4, live-validation point
@@ -312,6 +325,12 @@ def _block_row(tag: str, receipt: Mapping[str, Any]) -> dict:
         "abort_reason": receipt.get("abort_reason"),
         "watchdog_trips": receipt.get("watchdog_trips"),
         "attended_hours": receipt.get("attended_hours"),
+        # Where the denominator came from (spec Clause D addendum of
+        # 2026-09-04): an operator's declared or measured row, or the
+        # grant's standing per-block declaration standing in for one.
+        # Without it a cycle receipt cannot tell a leverage ratio
+        # somebody attested to from one nobody did.
+        "attended_source": receipt.get("attended_source"),
         "run_lock_hours": receipt.get("run_lock_hours"),
         "ratio_ok": receipt.get("ratio_ok"),
         "positive_control": receipt.get("positive_control"),
@@ -471,6 +490,13 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
         "blocks": rows,
         "block_receipt_paths": [r["receipt_path"] for r in rows],
         "attended_hours": attended_hours,
+        # One entry per block, so a reader can see at a glance whether
+        # the cycle's denominator rests on rows an operator wrote or on
+        # the grant's standing per-block declaration (Clause D, spec
+        # addendum of 2026-09-04).
+        "attended_sources": [
+            {"tag": r["tag"], "attended_source": r["attended_source"]}
+            for r in rows],
         "run_lock_hours": run_lock_hours,
         "ratio_machine_per_attended": ratio,
         "ratio_ok": bool(ratio is not None and ratio >= _RATIO_FLOOR),
