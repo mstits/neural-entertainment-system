@@ -47,17 +47,32 @@ loop. An attended log with nothing in it is an unmeasured ratio, which
 reads VOID under its own stop reason rather than passing by default.
 
 The denominator of that ratio is HUMAN minutes, and only a person
-states them (spec addendum of 2026-09-04, Clause D). ``leverage`` is
-unchanged in form -- run-lock hours summed, attended hours as the
-maximum across blocks, machine hours divided by attended hours -- and
-what changed is underneath it, in ``src/forge/block.py``: attended rows
-carry declared minutes, a block cannot write its own wall clock into
-the log, and each block row here carries the ``attended_source`` its
-receipt recorded. Block 1 of the cv_hall grant read 1.1371 because its
-driver logged the block's duration as attended time; on the grant's own
-five-minute-per-block declaration the same cycle reads 1.7714, still
-VOID, because 0.2953 machine-hours under lock is not six times anybody's
-five minutes.
+states them (spec addendum of 2026-09-04, Clause D), declared once over
+a BATCH of blocks (spec addendum of 2026-09-07, Clause E). ``leverage``
+reads the declarations covering the cycle's blocks rather than a column
+of the receipts: run-lock hours summed, attended hours summed from each
+block's prorated share of the declaration covering it, machine hours
+divided by attended hours, floor unchanged at 6.0. Summed, not the
+maximum Clause D took, because a block's share is now its own and the
+shares of one declaration add back up to the minutes declared -- under
+Clause D every block read the whole log, so summing would have
+multiplied one operator's hours by the block count.
+
+A block no declaration covers reads unreviewed, and one unreviewed
+block makes the cycle unreviewed: its machine hours are real and its
+attended hours are unknown, so a ratio over the rest would count the
+machine time and drop the review. That reads ``leverage_ratio_unmeasured``
+and Clause B reads it VOID, which is the same treatment an empty log
+already had.
+
+Declarations are normally written after the blocks they cover, so a
+cycle that settles before anyone has reviewed it reads unreviewed and
+registers nothing. That is a real consequence of the ruling and is
+named in the Clause E addendum, not worked around here. Block 1 of the
+cv_hall grant read 1.1371 because its driver logged the block's
+duration as attended time; under Clause D's retired per-block default
+it reads 1.7714; under Clause E it reads unreviewed, and all three are
+VOID.
 
 ``forge_cycle`` writes ``runs/forge/<wall>/<cycle>/cycle_receipt.json``
 on every path that returns a result, naming every block receipt's own
@@ -87,12 +102,21 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 from src.forge import proposal as proposal_mod
 from src.forge import registry as registry_mod
 from src.forge.block import RATIO_FLOOR as _RATIO_FLOOR
+from src.forge.block import RATIO_REASON_NO_DECLARATION as _NO_DECLARATION
+from src.forge.block import resolve_attended_hours as _resolve_attended_hours
 from src.forge.block import positive_control_caught as _positive_control_caught
 from src.forge.block import run_block as _real_run_block
 from src.forge.ledger import render_entry as _real_render_entry
 
 REPO = Path(__file__).resolve().parent.parent.parent
 DEFAULT_FORGE_RUNS_DIR = REPO / "runs" / "forge"
+
+#: Where the review declarations and the block index live by default.
+#: One pair per tree, shared by every cycle, because a person's sitting
+#: covers whatever blocks it covers and does not stop at a cycle
+#: boundary (Clause E, spec addendum of 2026-09-07).
+DEFAULT_ATTENDED_LOG = DEFAULT_FORGE_RUNS_DIR / "attended.jsonl"
+DEFAULT_BLOCK_INDEX = DEFAULT_FORGE_RUNS_DIR / "blocks.jsonl"
 #: Spec Section 2e "Output paths": every FORGE ledger entry lands here
 #: too, alongside its CLAIMS_ENTRY.md, as the queue registration feeds
 #: (scripts/engine_driver.py's own ``PROPOSED`` constant, same path).
@@ -226,7 +250,9 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
                          arm, prop: dict, budget: Mapping[str, Any],
                          grant_entry: Optional[str], root_state_sha: Optional[str],
                          out_dir: Path, cmd_prefix: Sequence[str],
-                         inject_wrongful_reset: bool = False) -> dict:
+                         inject_wrongful_reset: bool = False,
+                         attended_log: Optional[Path] = None,
+                         block_index: Optional[Path] = None) -> dict:
     """The block plan for one pilot/control/null run. ``cmd_prefix`` is
     the caller-supplied solver invocation (script path, ``--config``,
     ``--root-state``, ``--seed``) this function appends the arm's flag
@@ -255,7 +281,11 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
         "max_secs": budget.get("max_secs", 1200),
         "max_steps": budget.get("max_steps", 2_000_000),
         "grant_entry": grant_entry,
-        "attended_log": str(DEFAULT_FORGE_RUNS_DIR / "attended.jsonl"),
+        "attended_log": str(attended_log or DEFAULT_ATTENDED_LOG),
+        # Where ``run_block`` records that this block ran and for how
+        # long under the lock. A declaration can only name blocks that
+        # are in here, so the two files travel together.
+        "block_index": str(block_index or DEFAULT_BLOCK_INDEX),
         "inject_wrongful_reset": bool(inject_wrongful_reset),
     }
 
@@ -326,13 +356,21 @@ def _block_row(tag: str, receipt: Mapping[str, Any]) -> dict:
         "watchdog_trips": receipt.get("watchdog_trips"),
         "attended_hours": receipt.get("attended_hours"),
         # Where the denominator came from (spec Clause D addendum of
-        # 2026-09-04): an operator's declared or measured row, or the
-        # grant's standing per-block declaration standing in for one.
-        # Without it a cycle receipt cannot tell a leverage ratio
-        # somebody attested to from one nobody did.
+        # 2026-09-04, Clause E addendum of 2026-09-07): the declaration
+        # covering this block, both kinds of declaration at once, or
+        # nothing, which reads "unreviewed". Without it a cycle receipt
+        # cannot tell a leverage ratio somebody attested to from one
+        # nobody did.
         "attended_source": receipt.get("attended_source"),
         "run_lock_hours": receipt.get("run_lock_hours"),
+        "ratio_machine_per_attended": receipt.get(
+            "ratio_machine_per_attended"),
         "ratio_ok": receipt.get("ratio_ok"),
+        # Null when the block has a ratio. "no covering declaration" is
+        # the reading Clause E gives a block nobody has reviewed, and it
+        # is what ``leverage`` keys the cycle's own unreviewed reading
+        # on -- a block refused before launch has neither.
+        "ratio_reason": receipt.get("ratio_reason"),
         "positive_control": receipt.get("positive_control"),
         "banked": receipt.get("banked"),
         "fabricated_clears_unretracted": receipt.get(
@@ -406,44 +444,83 @@ def check_positive_control(receipt: Mapping[str, Any]) -> dict:
     return verdict
 
 
-def leverage(blocks: Sequence[tuple]) -> dict:
+def leverage(blocks: Sequence[tuple], *,
+              attended_log: Optional[Path] = None,
+              block_index: Optional[Path] = None) -> dict:
     """The cycle's machine-hours-under-lock per attended-hour, from the
-    block receipts run so far.
+    block receipts run so far and the review declarations covering them.
 
-    Attended hours are the MAXIMUM across blocks and run-lock hours the
-    SUM, for the reason ``write_cycle_receipt`` states: every block in a
-    cycle reads the same attended log, so summing that column would
-    multiply one operator's hours by the block count, while the lock
-    hours really are separate machine time. The control block's own
-    minutes count here: they are machine time under the lock like any
-    other, and hiding them would overstate the leverage.
+    Run-lock hours are the SUM, as they always were: that really is
+    separate machine time. Attended hours are now the SUM too, which is
+    the change Clause E makes (spec addendum of 2026-09-07). Under
+    Clause D every block read the whole attended log, so summing would
+    have multiplied one operator's hours by the block count and the
+    maximum was the honest reading. Under Clause E a block carries only
+    its own prorated share of the declaration covering it, and the
+    shares of one declaration add back up to the minutes declared, so
+    the sum is the declaration and the maximum would be a fraction of
+    it. The control block's own minutes count on both sides: they are
+    machine time under the lock like any other, and hiding them would
+    overstate the leverage.
+
+    Where a block's attended hours come from: its receipt when the
+    receipt carries a number, and otherwise the declarations in
+    ``attended_log`` prorated by the block index. A receipt is written
+    before anyone has reviewed the batch, so in a live cycle the second
+    path is the usual one.
+
+    One unreviewed block makes the whole cycle unreviewed. Its machine
+    hours are real and its attended hours are unknown, so a ratio taken
+    over the rest would count that block's machine time and drop its
+    review -- the same shape of error as reading an absent measurement
+    as a pass. That returns ``ratio: None`` under
+    ``leverage_ratio_unmeasured``, which Clause B reads VOID.
 
     Returns ``{"attended_hours", "run_lock_hours", "ratio", "ratio_ok",
-    "stop_reason"}``. ``ratio`` is None when no attended hour was
-    logged, and that case reads ``leverage_ratio_unmeasured``, not
-    "fine": see the Clause B addendum of 2026-09-03 in
-    ``docs/proposals/FORGE_SPEC_2026-09-01.md``.
+    "ratio_reason", "unreviewed_blocks", "stop_reason"}``.
     """
     run_lock_hours = round(
         sum(_num(r.get("run_lock_hours")) for _tag, r in blocks), 4)
-    attended_hours = max(
-        [_num(r.get("attended_hours")) for _tag, r in blocks] or [0.0])
+    per_block = []
+    for tag, receipt in blocks:
+        hours = receipt.get("attended_hours")
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)):
+            block_id = receipt.get("cycle_id")
+            if attended_log is not None and block_id:
+                hours = _resolve_attended_hours(
+                    attended_log, block=str(block_id),
+                    block_index=block_index)[0]
+            else:
+                hours = None
+        per_block.append((tag, hours))
+    unreviewed = [tag for tag, hours in per_block if hours is None]
+    if unreviewed:
+        return {"attended_hours": None, "run_lock_hours": run_lock_hours,
+                "ratio": None, "ratio_ok": False,
+                "ratio_reason": _NO_DECLARATION,
+                "unreviewed_blocks": unreviewed,
+                "stop_reason": STOP_RATIO_UNMEASURED}
+    attended_hours = round(sum(float(h) for _tag, h in per_block), 4)
     if attended_hours <= 0:
         return {"attended_hours": attended_hours,
                 "run_lock_hours": run_lock_hours, "ratio": None,
-                "ratio_ok": False, "stop_reason": STOP_RATIO_UNMEASURED}
+                "ratio_ok": False, "ratio_reason": None,
+                "unreviewed_blocks": [],
+                "stop_reason": STOP_RATIO_UNMEASURED}
     ratio = round(run_lock_hours / attended_hours, 4)
     ok = ratio >= _RATIO_FLOOR
     return {"attended_hours": attended_hours,
             "run_lock_hours": run_lock_hours, "ratio": ratio,
-            "ratio_ok": ok,
+            "ratio_ok": ok, "ratio_reason": None, "unreviewed_blocks": [],
             "stop_reason": None if ok else STOP_RATIO_BELOW_FLOOR}
 
 
 def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
                          cycle_dir: Path, *, grant_entry: Optional[str],
                          root_state_sha: Optional[str], commit: str,
-                         date: str) -> Path:
+                         date: str,
+                         leverage_reading: Optional[Mapping[str, Any]] = None
+                         ) -> Path:
     """Write ``<cycle_dir>/cycle_receipt.json`` and return its path.
 
     Section 4's live-validation point 4 names this file and what it must
@@ -453,10 +530,12 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     receipt's own path, so the cycle receipt is an index into the block
     receipts rather than a summary that replaces them.
 
-    Attended hours are taken as the MAXIMUM across the blocks, not the
-    sum: every block in a cycle reads the same ``attended_log``, so
-    summing would multiply one operator's hours by the block count. The
-    maximum is that log's latest reading.
+    The leverage numbers are not recomputed here. ``leverage_reading``
+    is the dict ``leverage`` returned, passed in by ``forge_cycle`` so
+    the receipt cannot print a ratio that disagrees with the one Clause
+    B read to settle the verdict beside it -- they were separate
+    arithmetic before, and separate arithmetic drifts. A caller with no
+    reading in hand gets one from the block receipts alone.
 
     Grant accounting (CLAIMS.md addendum of 2026-09-03 under
     FORGE-GRANT-cv_hall-2026-09-01): the cycle's positive-control block
@@ -474,10 +553,11 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     rows = [_block_row(tag, receipt) for tag, receipt in blocks]
     under_grant = [r for r in rows if r["tag"] != POSITIVE_CONTROL_TAG]
     control_rows = [r for r in rows if r["tag"] == POSITIVE_CONTROL_TAG]
-    run_lock_hours = round(sum(_num(r["run_lock_hours"]) for r in rows), 4)
-    attended_hours = max([_num(r["attended_hours"]) for r in rows] or [0.0])
-    ratio = (round(run_lock_hours / attended_hours, 4)
-             if attended_hours > 0 else None)
+    lev = (dict(leverage_reading) if leverage_reading is not None
+           else leverage(blocks))
+    run_lock_hours = lev["run_lock_hours"]
+    attended_hours = lev["attended_hours"]
+    ratio = lev["ratio"]
     receipt = {
         "wall_id": result.get("wall_id"),
         "cycle_id": result.get("cycle_id"),
@@ -491,15 +571,21 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
         "block_receipt_paths": [r["receipt_path"] for r in rows],
         "attended_hours": attended_hours,
         # One entry per block, so a reader can see at a glance whether
-        # the cycle's denominator rests on rows an operator wrote or on
-        # the grant's standing per-block declaration (Clause D, spec
-        # addendum of 2026-09-04).
+        # the cycle's denominator rests on a declaration somebody wrote
+        # or on nothing at all (Clause D, spec addendum of 2026-09-04;
+        # Clause E, spec addendum of 2026-09-07).
         "attended_sources": [
             {"tag": r["tag"], "attended_source": r["attended_source"]}
             for r in rows],
         "run_lock_hours": run_lock_hours,
         "ratio_machine_per_attended": ratio,
-        "ratio_ok": bool(ratio is not None and ratio >= _RATIO_FLOOR),
+        "ratio_ok": bool(lev["ratio_ok"]),
+        # Null when the cycle has a ratio. "no covering declaration"
+        # means at least one block in it is unreviewed, and
+        # ``unreviewed_blocks`` names which -- a cycle reading VOID for
+        # want of a review should say which block wants one.
+        "ratio_reason": lev["ratio_reason"],
+        "unreviewed_blocks": lev["unreviewed_blocks"],
         "blocks_under_grant": len(under_grant),
         "blocks_under_grant_tags": [r["tag"] for r in under_grant],
         "positive_control_block": (control_rows[0] if control_rows else None),
@@ -558,6 +644,8 @@ def forge_cycle(
     claims_path: Optional[Path] = None,
     proposed_claims_path: Optional[Path] = None,
     grant_state_path: Optional[Path] = None,
+    attended_log: Optional[Path] = None,
+    block_index: Optional[Path] = None,
     block_runner: Optional[Callable[[dict], dict]] = None,
     reading_fn: Optional[Callable[..., dict]] = None,
     commit: str = "PENDING",
@@ -645,17 +733,29 @@ def forge_cycle(
         "leverage": None,
     }
 
+    # The declaration log and the block index the cycle's blocks write
+    # to and the cycle's own leverage reading comes back out of. They
+    # default together, because a plan pointed at one file and a reading
+    # taken from another is a ratio nobody can check (Clause E, spec
+    # addendum of 2026-09-07).
+    attended_log = Path(attended_log) if attended_log is not None \
+        else DEFAULT_ATTENDED_LOG
+    block_index = Path(block_index) if block_index is not None \
+        else DEFAULT_BLOCK_INDEX
+
     #: (tag, block receipt) for every block this cycle ran, in order.
     #: The cycle receipt is built from these, so a cycle that stops
     #: early still names the blocks that did run.
     blocks: list = []
 
     def _finish() -> dict:
-        result["leverage"] = leverage(blocks)
+        result["leverage"] = leverage(
+            blocks, attended_log=attended_log, block_index=block_index)
         path = write_cycle_receipt(
             result, blocks, cycle_dir, grant_entry=grant_entry,
             root_state_sha=root_state_sha, commit=commit,
-            date=date or time.strftime("%Y-%m-%d"))
+            date=date or time.strftime("%Y-%m-%d"),
+            leverage_reading=result["leverage"])
         result["cycle_receipt_path"] = str(path)
         return result
 
@@ -667,8 +767,11 @@ def forge_cycle(
         the ratio cannot be known until the blocks have run, and the
         ruling judges a cycle on its receipt, not on a block. A cycle
         whose leverage is unmeasured or under the floor reads VOID and
-        registers nothing."""
-        return leverage(blocks)["stop_reason"]
+        registers nothing. It reads the declarations as they stand at
+        the moment it is called, so a review declared while the cycle is
+        still running is seen and one declared afterwards is not."""
+        return leverage(blocks, attended_log=attended_log,
+                        block_index=block_index)["stop_reason"]
 
     # --- arm auditability: refused before any block launches -----------
     # ``forge_gate(auditable=False)`` returns VOID before ``n_obs`` is
@@ -716,6 +819,7 @@ def forge_cycle(
         arm=arm, prop={"knobs": {}}, budget=pc_budget,
         grant_entry=grant_entry, root_state_sha=root_state_sha,
         out_dir=pc_out, cmd_prefix=cmd_prefix,
+        attended_log=attended_log, block_index=block_index,
         inject_wrongful_reset=True)
     pc_receipt = block_runner(pc_plan)
     blocks.append((POSITIVE_CONTROL_TAG, pc_receipt))
@@ -749,7 +853,8 @@ def forge_cycle(
         wall_id=wall_id, cycle_id=cycle_id, tag="null", arm=arm,
         prop=null_prop, budget=budget, grant_entry=grant_entry,
         root_state_sha=root_state_sha, out_dir=null_out,
-        cmd_prefix=cmd_prefix)
+        cmd_prefix=cmd_prefix,
+        attended_log=attended_log, block_index=block_index)
     null_receipt = block_runner(null_plan)
     blocks.append(("null", null_receipt))
     if not proposal_mod.verify_frozen(null_prop, null_frozen_sha256):
@@ -791,7 +896,8 @@ def forge_cycle(
         wall_id=wall_id, cycle_id=cycle_id, tag="control", arm=arm,
         prop=null_prop, budget=budget, grant_entry=grant_entry,
         root_state_sha=root_state_sha, out_dir=control_out,
-        cmd_prefix=cmd_prefix)
+        cmd_prefix=cmd_prefix,
+        attended_log=attended_log, block_index=block_index)
     control_receipt = block_runner(control_plan)
     blocks.append(("control", control_receipt))
     if not proposal_mod.verify_frozen(null_prop, control_frozen_sha256):
@@ -891,7 +997,8 @@ def forge_cycle(
             wall_id=wall_id, cycle_id=cycle_id, tag=f"pilot_{index}",
             arm=arm, prop=prop, budget=budget, grant_entry=grant_entry,
             root_state_sha=root_state_sha, out_dir=pilot_out,
-            cmd_prefix=cmd_prefix)
+            cmd_prefix=cmd_prefix,
+            attended_log=attended_log, block_index=block_index)
         pilot_receipt = block_runner(pilot_plan)
         blocks.append((f"pilot_{index}", pilot_receipt))
 

@@ -56,16 +56,20 @@ sys.path.insert(0, str(ROOT))
 
 import src.forge.block as block_module  # noqa: E402
 from src.forge.block import (  # noqa: E402
-    ATTENDED_SOURCE_GRANT_DEFAULT,
-    GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK,
+    ATTENDED_SOURCE_UNREVIEWED,
+    BLOCK_INDEX_ROW_FIELDS,
     GRANT_POSITIVE_CONTROL_FIELDS,
     GRANT_RECEIPT_FIELDS,
     DEFAULT_CLAIMS_PATH,
+    RATIO_REASON_NO_DECLARATION,
     AttendedSourceError,
     ReceiptFieldError,
     _attended_hours,
     _grant_anchor_present,
+    _block_index,
     append_attended,
+    append_block_index,
+    read_block_leverage,
     positive_control_caught,
     run_block,
     write_block_receipt,
@@ -192,7 +196,12 @@ def _make_plan(tmp_path: Path, script: Path, *, wall_id="gate_wall",
         "wall_id": wall_id, "cycle_id": cycle_id, "cmd": cmd,
         "root_state_sha": root_state_sha, "max_secs": max_secs,
         "max_steps": max_steps, "grant_entry": grant_entry,
-        "attended_log": "attended.jsonl", "inject_wrongful_reset": inject,
+        "attended_log": "attended.jsonl",
+        # Both files live under the test's own repo root: a block that
+        # fell back to the module default would write its index row
+        # into the real tree's runs/forge/ (Clause E, 2026-09-07).
+        "block_index": "blocks.jsonl",
+        "inject_wrongful_reset": inject,
     }
 
 
@@ -1413,13 +1422,20 @@ def test_block_receipt_is_written_to_disk_with_every_grant_field(tmp_path):
     shared_before = hashlib.sha256(root_path.read_bytes()).hexdigest()
     plan = _make_plan(tmp_path, script, root_state_path=root_path,
                       root_state_sha=root_sha)
-    # A real declared attended row so the ratio divides by a real
-    # number: thirty minutes of a person's time, stated by the person,
-    # for the block this plan names (spec Clause D, 2026-09-04).
+    # A real declaration so the ratio divides by a real number: thirty
+    # minutes of a person's time, stated by the person, covering the one
+    # block this plan names (spec Clause D, 2026-09-04; Clause E,
+    # 2026-09-07). The index row is seeded because a declaration can
+    # only name blocks that have run, and this one has not run yet.
     attended = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block=plan["cycle_id"], run_lock_hours=0.5,
+                       grant_entry=GRANT_ENTRY)
     append_attended(attended, author="operator", minutes=30.0,
-                    source="declared", block=plan["cycle_id"])
+                    source="declared", covers=[plan["cycle_id"]],
+                    block_index=index)
     plan["attended_log"] = str(attended)
+    plan["block_index"] = str(index)
 
     receipt = run_block(
         plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
@@ -1440,8 +1456,8 @@ def test_block_receipt_is_written_to_disk_with_every_grant_field(tmp_path):
     assert on_disk["watchdog_trips"] == 0
     assert on_disk["banked"], "a clean block with a solution must record it"
     # Attended hours beside run-lock hours, both real numbers, and the
-    # receipt says where the attended number came from: an operator's
-    # declared row here, not the grant's standing fallback.
+    # receipt says where the attended number came from: the declaration
+    # covering this block, not a default and not "unreviewed".
     assert on_disk["attended_hours"] == 0.5
     assert on_disk["attended_source"] == "declared"
     assert on_disk["run_lock_hours"] >= 0.0
@@ -1494,44 +1510,57 @@ def test_receipt_missing_a_grant_required_field_is_refused(tmp_path):
     assert not (out / "block_receipt.json").exists()
 
 
-def test_attended_hook_records_declared_minutes_and_their_author(tmp_path):
-    """``append_attended`` writes the declared row shape Clause D fixes
-    (spec addendum of 2026-09-04) and ``_attended_hours`` reads it: two
+def test_attended_hook_records_a_declaration_and_the_blocks_it_covers(tmp_path):
+    """``append_attended`` writes the declaration shape Clause E fixes
+    (spec addendum of 2026-09-07) and ``_attended_hours`` reads it: two
     half-hour declarations read as 1.0 hours, each carrying the person
     the minutes belong to, whether they estimated or measured them, and
-    the block they were spent on.
+    the list of blocks that one sitting covered.
 
     Revert-verify (live, this session): change ``append_attended``'s
     ``open(path, "a")`` to ``open(path, "w")`` and this fails by name --
     the file holds one row and ``_attended_hours`` reads 0.5, not 1.0.
-    Restored, re-passed.
     """
     log = tmp_path / "cycle" / "attended.jsonl"
+    index = tmp_path / "cycle" / "blocks.jsonl"
+    for block in ("c1-null", "c1-pilot_0"):
+        append_block_index(index, block=block, run_lock_hours=0.25,
+                           grant_entry=GRANT_ENTRY)
 
     append_attended(log, author="matthew", minutes=30, source="declared",
-                    block="c1-null", now_fn=lambda: "2026-09-04T12:30:00")
+                    covers=["c1-null", "c1-pilot_0"], block_index=index,
+                    now_fn=lambda: "2026-09-04T12:30:00")
     append_attended(log, author="matthew", minutes=30.0, source="measured",
-                    block="c1-pilot_0", now_fn=lambda: "2026-09-04T13:30:00")
+                    covers=["c1-pilot_0"], block_index=index,
+                    now_fn=lambda: "2026-09-04T13:30:00")
 
     rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     assert len(rows) == 2, "append_attended overwrote an earlier row"
     assert [r["author"] for r in rows] == ["matthew", "matthew"]
     assert [r["minutes"] for r in rows] == [30.0, 30.0]
     assert [r["source"] for r in rows] == ["declared", "measured"]
-    assert [r["block"] for r in rows] == ["c1-null", "c1-pilot_0"]
+    assert [r["covers"] for r in rows] == [["c1-null", "c1-pilot_0"],
+                                           ["c1-pilot_0"]]
     assert rows[0]["written_at"] == "2026-09-04T12:30:00"
+    assert "block" not in rows[0], (
+        "the per-block key is superseded; a declaration names covers")
     assert _attended_hours(log) == 1.0
 
-    # A zero-minute row is a timestamped note, not a silent interval.
+    # A zero-minute declaration is a timestamped note, not a silent
+    # interval.
     append_attended(log, author="matthew", minutes=0, source="declared",
-                    block="c1-pilot_0", now_fn=lambda: "2026-09-04T14:00:00")
+                    covers=["c1-pilot_0"], block_index=index,
+                    now_fn=lambda: "2026-09-04T14:00:00")
     assert _attended_hours(log) == 1.0, (
-        "a zero-minute row must contribute no hours")
+        "a zero-minute declaration must contribute no hours")
 
 
 def test_attended_row_refuses_an_interval_from_the_block_clock(tmp_path):
     """The guard Clause D exists for: a driver that hands the attended
     log two clock stamps is refused, and nothing reaches the file.
+    Beside it the guard Clause E adds: the superseded per-block
+    ``block=`` keyword is refused too, so a caller on the old shape gets
+    the rule and not a ``TypeError``.
 
     This is the block 1 defect exactly (cycle
     ``block1_ortho_20260904T002211``, commit ``e6abb1b``): its driver
@@ -1546,6 +1575,9 @@ def test_attended_row_refuses_an_interval_from_the_block_clock(tmp_path):
     name -- ``pytest.raises`` sees no exception. Restored, re-passed.
     """
     log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block="c1-pilot_0", run_lock_hours=0.25,
+                       grant_entry=GRANT_ENTRY)
 
     with pytest.raises(AttendedSourceError) as exc_info:
         append_attended(log, who="operator", checked="block 1 end to end",
@@ -1558,14 +1590,24 @@ def test_attended_row_refuses_an_interval_from_the_block_clock(tmp_path):
                    {"end": "2026-09-04T00:39:55"}):
         with pytest.raises(AttendedSourceError):
             append_attended(log, author="operator", minutes=5.0,
-                            source="declared", block="c1-pilot_0", **kwargs)
+                            source="declared", covers=["c1-pilot_0"],
+                            block_index=index, **kwargs)
 
-    # And a row that names no author, no block, or no known source is
-    # not a declaration either.
-    for kwargs in ({"author": ""}, {"block": ""}, {"source": "measured_by_clock"},
+    # The superseded per-block keyword, refused by name (Clause E).
+    with pytest.raises(AttendedSourceError) as exc_info:
+        append_attended(log, author="operator", minutes=5.0,
+                        source="declared", block="c1-pilot_0",
+                        block_index=index)
+    assert "covers" in str(exc_info.value)
+
+    # And a declaration that names no author, no blocks, or no known
+    # source is not a declaration either.
+    for kwargs in ({"author": ""}, {"covers": []}, {"covers": "c1-pilot_0"},
+                   {"covers": ["c1-pilot_0", "c1-pilot_0"]},
+                   {"source": "measured_by_clock"},
                    {"minutes": "five"}, {"minutes": -5.0}):
         row = {"author": "operator", "minutes": 5.0, "source": "declared",
-               "block": "c1-pilot_0"}
+               "covers": ["c1-pilot_0"], "block_index": index}
         row.update(kwargs)
         with pytest.raises(AttendedSourceError):
             append_attended(log, **row)
@@ -1573,9 +1615,11 @@ def test_attended_row_refuses_an_interval_from_the_block_clock(tmp_path):
 
 
 def test_attended_hours_ignore_a_wall_clock_row_written_past_the_api(tmp_path):
-    """The second half of the Clause D guard, for a file this module did
-    not write: an interval row appended by any other writer contributes
-    zero attended hours instead of the duration between its stamps.
+    """The second half of the guard, for a file this module did not
+    write: an interval row appended by any other writer contributes zero
+    attended hours instead of the duration between its stamps, and a
+    Clause D per-block row contributes zero rather than bringing the
+    retired per-block rule back in through the log.
 
     The refusal in ``append_attended`` covers callers who use the hook.
     This covers the log itself, which is a plain JSONL file anything can
@@ -1590,35 +1634,47 @@ def test_attended_hours_ignore_a_wall_clock_row_written_past_the_api(tmp_path):
     defect in one number. Restored, re-passed.
     """
     log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block="c1-pilot_0", run_lock_hours=0.25,
+                       grant_entry=GRANT_ENTRY)
     # The exact shape block 1's driver wrote, appended straight to the
-    # file rather than through the hook that now refuses it.
+    # file rather than through the hook that now refuses it, and beside
+    # it the Clause D per-block row the hook also refuses now.
     with open(log, "a") as fh:
         fh.write(json.dumps({
             "start": "2026-09-04T00:22:12", "end": "2026-09-04T00:39:55",
             "who": "operator",
             "checked": "block 1, control and granted block, attended end to end",
         }, sort_keys=True) + "\n")
+        fh.write(json.dumps({
+            "author": "operator", "minutes": 5.0, "source": "declared",
+            "block": "c1-pilot_0", "written_at": "2026-09-04T00:39:55",
+        }, sort_keys=True) + "\n")
 
     assert _attended_hours(log) == 0.0, (
-        "a wall-clock interval row must contribute no attended hours")
+        "neither a wall-clock interval row nor a per-block row may "
+        "contribute attended hours")
 
-    # A declared row in the same file still counts, so the filter drops
-    # the bad shape rather than the file.
+    # A declaration in the same file still counts, so the filter drops
+    # the bad shapes rather than the file.
     append_attended(log, author="operator", minutes=6.0, source="declared",
-                    block="c1-pilot_0")
+                    covers=["c1-pilot_0"], block_index=index)
     assert _attended_hours(log) == 0.1
 
 
 def test_declared_attended_minutes_decide_the_block_ratio(tmp_path):
     """A block whose own wall clock is twenty minutes reads ratio 4.0
-    with five declared attended minutes and 10.0 with two, and the floor
-    is crossed between them: 4.0 is under the grant's 6:1 and 10.0 is
-    over it. The block's duration moves neither number -- only the
-    operator's declaration does.
+    with five declared attended minutes covering it and 10.0 with two,
+    and the floor is crossed between them: 4.0 is under the grant's 6:1
+    and 10.0 is over it. The block's duration moves neither number --
+    only the operator's declaration does.
 
     Twenty minutes is the grant's own block ceiling (``max_secs`` 1200),
     so the first case is the geometry of a full-length block under a
-    five-minute review cost, and it reads VOID.
+    five-minute review of that block alone, and it reads VOID. That
+    geometry is exactly what Clause E's batch declaration exists to
+    escape: the same review spread over four such blocks reads 8.0
+    (``test_one_declaration_over_four_blocks_reads_eight_to_one``).
 
     Revert-verify (live, this session): make ``run_block`` take
     ``(wall_clock_fn() - t_start) / 3600.0`` as attended hours, which is
@@ -1633,9 +1689,16 @@ def test_declared_attended_minutes_decide_the_block_ratio(tmp_path):
         claims, grant_state = _grant_paths(tmp_path)
         plan = _make_plan(tmp_path, script, out=tmp_path / f"out_{case}")
         log = tmp_path / f"attended_{case}.jsonl"
+        index = tmp_path / f"blocks_{case}.jsonl"
         plan["attended_log"] = str(log)
+        plan["block_index"] = str(index)
+        # The block has not run yet, so its index row is seeded: a
+        # declaration may only name blocks the index knows.
+        append_block_index(index, block=plan["cycle_id"],
+                           run_lock_hours=0.3333, grant_entry=GRANT_ENTRY)
         append_attended(log, author="matthew", minutes=minutes,
-                        source="declared", block=plan["cycle_id"])
+                        source="declared", covers=[plan["cycle_id"]],
+                        block_index=index)
 
         # First reading is the block's t_start, every later one is
         # twenty minutes on: the block runs out its budget at the grant
@@ -1657,62 +1720,484 @@ def test_declared_attended_minutes_decide_the_block_ratio(tmp_path):
         assert receipt["attended_source"] == "declared"
         assert receipt["ratio_machine_per_attended"] == want_ratio
         assert receipt["ratio_ok"] is want_ok
+        assert receipt["ratio_reason"] is None
 
 
-def test_block_with_no_declaration_takes_the_grant_declared_review_cost(tmp_path):
-    """A block nobody declared minutes for does not divide by nothing.
-    It takes the grant's standing declaration of what one block costs a
-    person (five minutes: the launch preflight plus the receipt read),
-    writes that row into the log under its own block id, and records
-    ``attended_source: "grant_default"`` so the fallback is never read
-    as a measurement somebody took.
+# ---------------------------------------------------------------------
+# Clause E (2026-09-07): attended minutes are declared per review, over
+# a batch of blocks, and a block no declaration covers is unreviewed
+# ---------------------------------------------------------------------
 
-    The row is written rather than kept in one block's arithmetic so
-    that a multi-block cycle accumulates: the cycle receipt takes the
-    maximum across blocks, and a per-block fallback that left no row
-    would leave a five-block cycle claiming one block's five minutes.
-
-    Revert-verify (live, this session): return ``(_attended_hours(log),
-    None)`` from ``resolve_attended_hours`` when no row names the block
-    and this fails by name on ``attended_hours``, at 0.0 with a null
-    ratio. Restored, re-passed.
-    """
-    script = _write_fixture(tmp_path, "no_declaration",
-                            rows=[{"cells": 1, "steps": 10}], row_interval=0.02,
-                            exit_after_rows=True)
+def _twenty_minute_block(tmp_path, case, *, attended_log, block_index):
+    """Run one block whose lock clock reads exactly 1200 seconds, the
+    grant's own ``max_secs`` ceiling, and return its receipt."""
+    script = _write_fixture(tmp_path, case, rows=[{"cells": 1, "steps": 10}],
+                            row_interval=0.02)
     claims, grant_state = _grant_paths(tmp_path)
-    plan = _make_plan(tmp_path, script)
+    plan = _make_plan(tmp_path, script, cycle_id=f"cyc-{case}",
+                      out=tmp_path / f"out_{case}")
+    plan["attended_log"] = str(attended_log)
+    plan["block_index"] = str(block_index)
+    ticks = {"n": 0}
+
+    def twenty_minute_clock():
+        ticks["n"] += 1
+        return 0.0 if ticks["n"] == 1 else 1200.0
+
+    return run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.01, term_grace_s=1.0, kill_grace_s=1.0,
+        wall_clock_fn=twenty_minute_clock)
+
+
+def test_one_declaration_over_four_blocks_reads_eight_to_one(tmp_path):
+    """Matthew's ruling of 2026-09-04 09:30, in arithmetic. A person
+    reviews four twenty-minute blocks in one sitting and declares ten
+    minutes once, covering all four. Each block reads 8.0 against the
+    6.0 floor and ``ratio_ok`` true.
+
+    This is the number Clause D could not reach. Its per-block default
+    of five minutes put a full-length block at 0.3333 machine-hours over
+    0.0833 attended hours, exactly 4.0, for every block forever, because
+    both sides grew together. One declaration over a batch breaks that:
+    the machine hours add up and the declared minutes do not.
+
+    The share is by machine hours, not by block count, which the second
+    half of this test pins on an uneven batch -- and either way every
+    block a declaration covers reads the SAME ratio, the covered machine
+    hours over the declared hours.
+
+    Revert-verify (live, this session): make ``resolve_attended_hours``
+    divide the declared minutes evenly by ``len(covers)`` instead of by
+    the machine-hour share and this still passes on the four equal
+    blocks above but fails by name on the uneven batch below, reading
+    0.0889 for the long block instead of 0.1333. Restored, re-passed.
+    """
     log = tmp_path / "attended.jsonl"
-    plan["attended_log"] = str(log)
+    index = tmp_path / "blocks.jsonl"
+    receipts = [_twenty_minute_block(tmp_path, f"b{i}", attended_log=log,
+                                     block_index=index)
+                for i in range(4)]
+    blocks = [r["cycle_id"] for r in receipts]
+
+    # Every block ran before anyone reviewed it, so every receipt says
+    # unreviewed. The declaration lands after them, which is the order
+    # the ruling describes.
+    for receipt in receipts:
+        assert receipt["run_lock_hours"] == 0.3333
+        assert receipt["attended_hours"] is None
+        assert receipt["ratio_reason"] == RATIO_REASON_NO_DECLARATION
+
+    append_attended(log, author="matthew", minutes=10.0, source="declared",
+                    covers=blocks, block_index=index)
+
+    for block in blocks:
+        reading = read_block_leverage(block, attended_log=log,
+                                      block_index=index)
+        assert reading["attended_hours"] == pytest.approx(10.0 / 60.0 / 4)
+        assert reading["attended_source"] == "declared"
+        assert reading["ratio"] == 8.0
+        assert reading["ratio_ok"] is True
+        assert reading["ratio_reason"] is None
+
+    # Uneven batch, same rule: one block holding three times the lock
+    # hours of the other takes three times the review, and both still
+    # read the covered hours over the declared hours.
+    uneven_log = tmp_path / "attended_uneven.jsonl"
+    uneven_index = tmp_path / "blocks_uneven.jsonl"
+    append_block_index(uneven_index, block="long", run_lock_hours=0.75,
+                       grant_entry=GRANT_ENTRY)
+    append_block_index(uneven_index, block="short", run_lock_hours=0.25,
+                       grant_entry=GRANT_ENTRY)
+    append_attended(uneven_log, author="matthew", minutes=10.666666666666666,
+                    source="measured", covers=["long", "short"],
+                    block_index=uneven_index)
+    long_read = read_block_leverage("long", attended_log=uneven_log,
+                                    block_index=uneven_index)
+    short_read = read_block_leverage("short", attended_log=uneven_log,
+                                     block_index=uneven_index)
+    assert long_read["attended_hours"] == pytest.approx(0.1333, abs=1e-4)
+    assert short_read["attended_hours"] == pytest.approx(0.04444, abs=1e-4)
+    assert long_read["ratio"] == short_read["ratio"] == 5.625
+    assert long_read["ratio_ok"] is False
+
+
+def test_blocks_with_no_covering_declaration_read_unreviewed(tmp_path):
+    """The same four twenty-minute blocks with nobody's declaration over
+    them read unreviewed, not free: ``attended_hours`` null,
+    ``ratio_machine_per_attended`` null, ``ratio_ok`` false, and
+    ``ratio_reason`` saying why. Their machine hours are real and are
+    reported; it is the review that is missing.
+
+    A declaration covering some OTHER block does not reach them, which
+    is the half that makes ``covers`` mean anything.
+
+    Revert-verify (live, this session): have
+    ``resolve_attended_hours`` return ``(0.0, "unreviewed", None)``
+    instead of ``(None, ...)`` when nothing covers the block and this
+    fails by name on ``attended_hours is None``, reading 0.0 with the
+    ratio still null. Two siblings fail with it, because they assert
+    the same property from the other side:
+    ``test_one_declaration_over_four_blocks_reads_eight_to_one`` (the
+    receipts before the declaration lands) and
+    ``test_a_block_with_no_declaration_takes_no_default``. Restored,
+    all three re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    receipts = [_twenty_minute_block(tmp_path, f"u{i}", attended_log=log,
+                                     block_index=index)
+                for i in range(4)]
+
+    for receipt in receipts:
+        assert receipt["run_lock_hours"] == 0.3333
+        assert receipt["attended_hours"] is None
+        assert receipt["attended_source"] == ATTENDED_SOURCE_UNREVIEWED
+        assert receipt["ratio_machine_per_attended"] is None
+        assert receipt["ratio_ok"] is False
+        assert receipt["ratio_reason"] == RATIO_REASON_NO_DECLARATION
+
+    # Nothing was written to the log on the blocks' behalf: an
+    # unreviewed block leaves the reviewing to a person.
+    assert not log.exists(), (
+        "a block wrote its own attended row; only a person declares")
+
+    # A declaration over a different block leaves them where they were.
+    append_block_index(index, block="somebody-elses-block",
+                       run_lock_hours=0.5, grant_entry=GRANT_ENTRY)
+    append_attended(log, author="matthew", minutes=10.0, source="declared",
+                    covers=["somebody-elses-block"], block_index=index)
+    for receipt in receipts:
+        reading = read_block_leverage(receipt["cycle_id"], attended_log=log,
+                                      block_index=index)
+        assert reading["attended_hours"] is None
+        assert reading["ratio"] is None
+        assert reading["ratio_ok"] is False
+        assert reading["ratio_reason"] == RATIO_REASON_NO_DECLARATION
+
+
+def test_declaration_naming_an_unknown_block_is_refused(tmp_path):
+    """A declaration may only name blocks that ran. The block index is
+    the record of which those are, and ``run_block`` appends to it for
+    every block that reaches its receipt.
+
+    Why this is a refusal and not a shrug: the minutes are prorated
+    across the ids named, so an id that never ran takes a real share of
+    a person's review and gives it to nothing, which SHRINKS the share
+    of every real block and INFLATES its ratio. A typo in a block id
+    would read as leverage.
+
+    Revert-verify (live, this session): delete the ``unknown`` check in
+    ``append_attended`` and this fails by name -- ``pytest.raises`` sees
+    no exception and the row reaches the log. Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    receipt = _twenty_minute_block(tmp_path, "known", attended_log=log,
+                                   block_index=index)
+    known = receipt["cycle_id"]
+    assert known in _block_index(index)
+
+    with pytest.raises(AttendedSourceError) as exc_info:
+        append_attended(log, author="matthew", minutes=10.0,
+                        source="declared", covers=[known, "cyc-typo"],
+                        block_index=index)
+    assert "cyc-typo" in str(exc_info.value)
+    assert not log.exists(), "a refused declaration must not reach the log"
+
+    # The same declaration over the block that did run is accepted, so
+    # the refusal is about the unknown id and not about the shape.
+    append_attended(log, author="matthew", minutes=10.0, source="declared",
+                    covers=[known], block_index=index)
+    assert read_block_leverage(known, attended_log=log,
+                               block_index=index)["ratio"] == 2.0
+
+
+def test_a_block_with_no_declaration_takes_no_default(tmp_path):
+    """Clause E retires Clause D's per-block grant default, and this is
+    the test that says so by name.
+
+    Under Clause D a block nobody had declared minutes for wrote five
+    minutes into the log under its own id and read ``attended_hours``
+    0.0833. At the grant's 1200-second block ceiling that is 0.3333 over
+    0.0833, exactly 4.0, for every block however it ran -- a number
+    about the arithmetic and not about the run, and one no cycle under
+    the cv_hall grant could ever clear the 6.0 floor with.
+
+    Revert-verify (live, this session): put the fallback back --
+    ``append_attended`` the grant's five minutes for this block when
+    nothing covers it -- and this fails by name on
+    ``attended_hours is None``, reading 0.0833 with a ratio of 4.0.
+    Three siblings fail with it, which is the blast radius of a default
+    and the reason it is gone:
+    ``test_one_declaration_over_four_blocks_reads_eight_to_one``,
+    ``test_blocks_with_no_covering_declaration_read_unreviewed`` and
+    ``test_declaration_naming_an_unknown_block_is_refused``, the last
+    because a block that writes its own row makes its own id known.
+    Restored, all four re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    receipt = _twenty_minute_block(tmp_path, "nodefault", attended_log=log,
+                                   block_index=index)
+
+    assert receipt["attended_hours"] is None
+    assert receipt["attended_hours"] != round(5.0 / 60.0, 4)
+    assert receipt["ratio_machine_per_attended"] is None
+    assert receipt["ratio_machine_per_attended"] != 4.0
+    assert receipt["ratio_ok"] is False
+    assert receipt["ratio_reason"] == RATIO_REASON_NO_DECLARATION
     assert not log.exists()
 
-    receipt = run_block(
-        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
-        poll_interval=0.01, term_grace_s=1.0, kill_grace_s=1.0)
+    # The constant itself is gone, so no caller can reach for it. Under
+    # Clause D this was 5.0.
+    assert not hasattr(block_module, "GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK")
+    assert not hasattr(block_module, "ATTENDED_SOURCE_GRANT_DEFAULT")
 
-    assert receipt["attended_source"] == ATTENDED_SOURCE_GRANT_DEFAULT
-    assert receipt["attended_hours"] == round(
-        GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK / 60.0, 4)
-    assert receipt["ratio_machine_per_attended"] is not None
+    # The block index row is there, though: the block ran, and the
+    # declaration a person writes next has to be able to name it.
+    assert _block_index(index)[receipt["cycle_id"]] == pytest.approx(0.3333,
+                                                                    abs=1e-4)
 
-    rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+
+# ---------------------------------------------------------------------
+# Clause E amendment of 2026-09-07: a covers list is scoped to one grant
+#
+# A skeptic replaying the six adversarial paths against the shipped
+# Clause E code on 2026-09-07 found the proration open at both ends. The
+# block index was one flat namespace across every grant and every wall,
+# and `covers` membership was checked for EXISTENCE and never for
+# BELONGING: padding a genuine ten-minute review of one 1.0-machine-hour
+# cv_hall block with one already-run 50.0-hour contra_wall block took
+# that block's reading from 6.0 (borderline, right at RATIO_FLOOR) to
+# 306.0, a 51x inflation bought with zero further review. The three
+# tests below are the two halves of the refusal and the index field both
+# halves stand on.
+# ---------------------------------------------------------------------
+
+OTHER_GRANT = "CLAIMS.md#FORGE-GRANT-other_wall-2026-09-01"
+
+
+def test_every_block_index_row_names_its_grant(tmp_path):
+    """An index row carries the grant its block ran under, and a row
+    without one is refused rather than written unscoped.
+
+    This field is what the two refusals below stand on: without it
+    every block sits in one flat namespace and no covers list can be
+    shown to span two grants, because nothing records which grant any
+    block belongs to. ``run_block`` fills it from the plan's grant
+    anchor, which is safe to require because a plan with no anchor is
+    refused by ``_grant_anchor_present`` long before a row is written --
+    that refusal returns at ``no_grant_anchor`` with no index row at
+    all, so no row this runner writes can be unscoped.
+
+    Revert-verify (live, this session): delete the ``if not
+    isinstance(grant_entry, str)`` refusal in ``append_block_index``
+    and this fails by name on ``pytest.raises`` seeing no exception.
+    Restored, re-passed. No sibling fails with it, and that is worth
+    stating rather than assuming: every other test seeds its index rows
+    with a real grant, so removing the refusal changes nothing they do.
+    It leaves the hole open for the NEXT caller, which is exactly the
+    kind of guard a single-test signal is the honest report for.
+    """
+    index = tmp_path / "blocks.jsonl"
+    log = tmp_path / "attended.jsonl"
+
+    for missing in (None, "", "   "):
+        with pytest.raises(AttendedSourceError) as exc_info:
+            append_block_index(index, block="c1-pilot_0", run_lock_hours=0.25,
+                               grant_entry=missing)
+        assert "grant" in str(exc_info.value)
+    assert not index.exists(), "a refused index row must not reach the file"
+
+    # A real block through the real runner: the row carries the anchor
+    # the plan named, not a default and not a null.
+    receipt = _twenty_minute_block(tmp_path, "granted", attended_log=log,
+                                   block_index=index)
+    rows = [json.loads(line) for line in index.read_text().splitlines()
+            if line.strip()]
     assert len(rows) == 1
-    assert rows[0]["minutes"] == GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK
-    assert rows[0]["block"] == plan["cycle_id"]
-    assert rows[0]["source"] == "declared"
-    assert rows[0]["author"] == "grant-default"
+    assert rows[0]["block"] == receipt["cycle_id"]
+    assert rows[0]["grant_entry"] == GRANT_ENTRY
+    assert set(BLOCK_INDEX_ROW_FIELDS) <= set(rows[0]), (
+        "the index row shape the spec fixes is not what run_block wrote")
 
-    # A second block in the same cycle leaves its own row beside the
-    # first, so the shared log grows with the block count.
-    plan2 = _make_plan(tmp_path, script, out=tmp_path / "out2")
-    plan2["cycle_id"] = plan["cycle_id"] + "-b2"
-    plan2["attended_log"] = str(log)
-    receipt2 = run_block(
-        plan2, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
-        poll_interval=0.01, term_grace_s=1.0, kill_grace_s=1.0)
-    assert receipt2["attended_source"] == ATTENDED_SOURCE_GRANT_DEFAULT
-    assert receipt2["attended_hours"] == round(
-        2 * GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK / 60.0, 4)
+    # And the reading carries the grant it prorated within, so a reader
+    # can check the number against the declaration that produced it.
+    assert read_block_leverage(receipt["cycle_id"], attended_log=log,
+                               block_index=index)["grant_entry"] == GRANT_ENTRY
+
+
+def test_a_declaration_cannot_span_two_grants(tmp_path):
+    """The skeptic's padding attack of 2026-09-07, refused at the write.
+
+    A person really does spend ten minutes on one 1.0-machine-hour
+    cv_hall block. Declared alone that block reads 6.0, exactly
+    ``RATIO_FLOOR`` -- a borderline pass. Adding one already-run,
+    unrelated 50.0-machine-hour block from ANOTHER grant to the same
+    ten-minute declaration enlarges the denominator of the target's
+    share (1.0/51.0 instead of 1.0/1.0), shrinks its attended hours from
+    0.16667 to 0.00327, and RAISES its ratio to 306.0 -- 51x, for no
+    further minute of review. Nothing about the target block changed.
+
+    The refusal is on BELONGING, not existence: both ids are real and
+    both blocks really ran, which is why the pre-existing
+    unknown-block guard
+    (``test_declaration_naming_an_unknown_block_is_refused``) does not
+    fire here and did not close this.
+
+    The same declaration over two blocks OF ONE GRANT is accepted and
+    reads the prorated ratio, so what is refused is the second grant and
+    not the batch: that is the whole point of Clause E and it survives.
+
+    Revert-verify (live, this session): delete the ``if
+    len(covered_grants) > 1`` refusal in ``append_attended`` and this
+    fails by name -- ``pytest.raises`` sees no exception and the padded
+    reading comes back at 306.0. One sibling fails with it,
+    ``tests/test_forge_attend.py::test_the_cli_carries_the_grant_refusal_out_as_its_own_exit_code``,
+    which is the same refusal reached through the CLI door and is
+    stated here so a later reader is not surprised by a two-test
+    signal. Restored, both re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block="cv_hall_block1", run_lock_hours=1.0,
+                       grant_entry=GRANT_ENTRY)
+    append_block_index(index, block="other_wall_block9", run_lock_hours=50.0,
+                       grant_entry=OTHER_GRANT)
+
+    # The honest reading of the honest declaration: 6.0, at the floor.
+    append_attended(log, author="matthew", minutes=10.0, source="declared",
+                    covers=["cv_hall_block1"], block_index=index)
+    alone = read_block_leverage("cv_hall_block1", attended_log=log,
+                                block_index=index)
+    assert alone["attended_hours"] == pytest.approx(10.0 / 60.0)
+    assert alone["ratio"] == 6.0
+    assert alone["ratio_ok"] is True
+
+    # The padded one, refused. 306.0 is the number this refusal exists
+    # to make unreachable: 1.0 * 60 * 51 / 10.
+    padded_log = tmp_path / "attended_padded.jsonl"
+    with pytest.raises(AttendedSourceError) as exc_info:
+        append_attended(padded_log, author="matthew", minutes=10.0,
+                        source="declared",
+                        covers=["cv_hall_block1", "other_wall_block9"],
+                        block_index=index)
+    message = str(exc_info.value)
+    assert "grant" in message
+    assert "cv_hall_block1" in message and "other_wall_block9" in message
+    assert not padded_log.exists(), (
+        "a refused declaration must not reach the log")
+
+    # A declaration naming a grant its blocks did not run under is
+    # refused too: the index is the authority, and a disagreement is not
+    # quietly rescoped.
+    with pytest.raises(AttendedSourceError) as exc_info:
+        append_attended(padded_log, author="matthew", minutes=10.0,
+                        source="declared", covers=["cv_hall_block1"],
+                        grant_entry=OTHER_GRANT, block_index=index)
+    assert OTHER_GRANT in str(exc_info.value)
+    assert not padded_log.exists()
+
+    # The batch that Clause E is FOR: two blocks of one grant under one
+    # declaration, each reading the covered hours over the declared
+    # hours. Two 1.0-hour blocks, ten minutes: 2.0 / 0.16667 = 12.0.
+    batch_log = tmp_path / "attended_batch.jsonl"
+    batch_index = tmp_path / "blocks_batch.jsonl"
+    for block in ("cv_hall_a", "cv_hall_b"):
+        append_block_index(batch_index, block=block, run_lock_hours=1.0,
+                           grant_entry=GRANT_ENTRY)
+    append_attended(batch_log, author="matthew", minutes=10.0,
+                    source="declared", covers=["cv_hall_a", "cv_hall_b"],
+                    grant_entry=GRANT_ENTRY, block_index=batch_index)
+    for block in ("cv_hall_a", "cv_hall_b"):
+        reading = read_block_leverage(block, attended_log=batch_log,
+                                      block_index=batch_index)
+        assert reading["attended_hours"] == pytest.approx(10.0 / 60.0 / 2)
+        assert reading["ratio"] == 12.0
+        assert reading["ratio_ok"] is True
+        assert reading["grant_entry"] == GRANT_ENTRY
+
+    # The row records the grant it was scoped to, so the log says what
+    # the arithmetic assumed instead of leaving it to be re-derived.
+    row = json.loads(batch_log.read_text().splitlines()[0])
+    assert row["grant_entry"] == GRANT_ENTRY
+
+
+def test_proration_counts_only_the_declarations_own_grant(tmp_path):
+    """The read side of the same rule, for a row written past the API.
+
+    ``append_attended`` refuses a padded covers list, but the attended
+    log is a JSONL file on disk and a hand edit does not go through it.
+    So proration itself is scoped: a covered block of another grant
+    contributes nothing to the denominator, the target keeps its whole
+    share, and the reading falls back to what the review actually
+    bought -- 6.0 here, not the 306.0 the padding was reaching for. The
+    error, if any, is in the conservative direction: the target's
+    attended hours can only come out LARGER, never smaller, so a hand
+    edit cannot inflate a ratio past the floor.
+
+    A row carrying no ``grant_entry`` at all is not a lighter-weight
+    version of the same dodge: ``_attended_rows`` drops it, so its
+    blocks read unreviewed rather than free.
+
+    Revert-verify (live, this session): drop the ``same_grant`` filter
+    in ``resolve_attended_hours`` (summing every covered block's hours
+    into the denominator again) and this fails by name on the padded
+    reading, which comes back at 306.0. Restored, re-passed. Separately,
+    dropping the ``grant_entry`` clause from ``_attended_rows`` fails
+    the ungranted-row half. No sibling fails with either.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block="cv_hall_block1", run_lock_hours=1.0,
+                       grant_entry=GRANT_ENTRY)
+    append_block_index(index, block="other_wall_block9", run_lock_hours=50.0,
+                       grant_entry=OTHER_GRANT)
+
+    # The padded declaration, hand-written straight to the file with a
+    # correct-looking grant_entry for the block it is aimed at.
+    with open(log, "a") as fh:
+        fh.write(json.dumps({
+            "author": "matthew", "minutes": 10.0, "source": "declared",
+            "covers": ["cv_hall_block1", "other_wall_block9"],
+            "grant_entry": GRANT_ENTRY,
+            "written_at": "2026-09-07T16:00:00",
+        }, sort_keys=True) + "\n")
+
+    reading = read_block_leverage("cv_hall_block1", attended_log=log,
+                                  block_index=index)
+    assert reading["attended_hours"] == pytest.approx(10.0 / 60.0), (
+        "the foreign-grant block took a share of a review that never "
+        "looked at it")
+    assert reading["ratio"] == 6.0
+    assert reading["ratio"] != 306.0
+    assert reading["ratio_ok"] is True
+
+    # The foreign block is not covered by that declaration at all: its
+    # grant is not the declaration's, so it reads unreviewed rather than
+    # taking the leftover share.
+    foreign = read_block_leverage("other_wall_block9", attended_log=log,
+                                  block_index=index)
+    assert foreign["attended_hours"] is None
+    assert foreign["ratio_reason"] == RATIO_REASON_NO_DECLARATION
+
+    # A row with no grant at all is the unamended Clause E shape and is
+    # a third superseded shape, dropped the way the interval row and the
+    # per-block row are.
+    ungranted_log = tmp_path / "attended_ungranted.jsonl"
+    with open(ungranted_log, "a") as fh:
+        fh.write(json.dumps({
+            "author": "matthew", "minutes": 10.0, "source": "declared",
+            "covers": ["cv_hall_block1"],
+            "written_at": "2026-09-07T16:00:00",
+        }, sort_keys=True) + "\n")
+    assert _attended_hours(ungranted_log) == 0.0
+    ungranted = read_block_leverage("cv_hall_block1",
+                                    attended_log=ungranted_log,
+                                    block_index=index)
+    assert ungranted["attended_hours"] is None
+    assert ungranted["ratio_reason"] == RATIO_REASON_NO_DECLARATION
 
 
 # ---------------------------------------------------------------------

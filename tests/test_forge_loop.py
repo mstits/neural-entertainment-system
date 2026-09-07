@@ -19,6 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from src.forge import block as block_mod  # noqa: E402
 from src.forge import loop as loop_mod  # noqa: E402
 from src.forge import proposal as proposal_mod  # noqa: E402
 from src.forge.registry import Arm  # noqa: E402
@@ -98,11 +99,14 @@ def _receipt(**overrides) -> dict:
     # (spec, 2026-09-03): a cycle whose leverage ratio is unmeasured or
     # under RATIO_FLOOR now reads VOID, so a fixture cycle that means to
     # reach any other verdict has to carry hours that stay over the
-    # floor. 0.25 machine-hours per block against 0.05 attended is 15:1
-    # at three blocks and 20:1 at four.
+    # floor. Under Clause E (2026-09-07) both columns are summed --
+    # each block carries its OWN prorated share of the declaration
+    # covering it -- so 0.25 machine-hours against 0.0125 attended is
+    # 20:1 at any block count, where the Clause D maximum made the
+    # ratio drift with the count.
     base = {"stop": "budget", "aborted": False, "watchdog_trips": 0,
             "abort_reason": None, "banked": [], "ratio_ok": False,
-            "attended_hours": 0.05, "run_lock_hours": 0.25,
+            "attended_hours": 0.0125, "run_lock_hours": 0.25,
             "fabricated_clears_unretracted": 0,
             "positive_control": dict(_NO_CONTROL)}
     base.update(overrides)
@@ -815,17 +819,18 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
     hours with the ratio, the positive control and the banked list.
     Before this, nothing anywhere wrote this file.
 
-    Attended hours are the maximum across blocks, not the sum -- every
-    block reads the same attended log, so summing would multiply one
-    operator's hours by the block count.
+    Attended hours are summed across blocks under Clause E (spec
+    addendum of 2026-09-07): each block carries its own prorated share
+    of the declaration covering it, and the shares of one declaration
+    add back up to the minutes declared.
 
     Revert-verify (live, this session): make ``forge_cycle``'s
     ``_finish`` return ``result`` without calling
     ``write_cycle_receipt`` and this fails by name on the first
     assertion -- the file does not exist. Second corruption: sum the
     blocks' attended hours instead of taking the max, and the
-    ``attended_hours == 0.05`` assertion fails at 0.2. Both restored,
-    re-passed.
+    ``attended_hours == 0.05`` assertion fails at 0.0125 -- one block's
+    share standing in for four. Both restored, re-passed.
     """
     runner = _receipt_writing_block_runner(tmp_path)
 
@@ -865,7 +870,7 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
     assert receipt["fabricated_clears_unretracted"] == 0
     assert receipt["banked"] == []
     assert receipt["run_lock_hours"] == 1.0       # four blocks, summed
-    assert receipt["attended_hours"] == 0.05      # one log, the max
+    assert receipt["attended_hours"] == 0.05      # four shares, summed
     assert receipt["ratio_machine_per_attended"] == 20.0
     assert receipt["ratio_ok"] is True
     assert len(receipt["positive_control"]) == 4
@@ -905,7 +910,7 @@ def test_cycle_result_keeps_every_block_receipt_field(tmp_path):
         assert where["frozen_sha256"]
 
     pilot = result["proposals"][0]
-    assert pilot["receipt"]["attended_hours"] == 0.05
+    assert pilot["receipt"]["attended_hours"] == 0.0125
     assert Path(pilot["receipt_path"]).exists()
 
 
@@ -1282,12 +1287,12 @@ def test_cycle_voids_when_the_leverage_ratio_is_under_the_floor(tmp_path):
     reading ``ALL_VOID_OR_FAIL``. Restored, re-passed.
     """
     def heavy_attendance(plan):
-        return _receipt(attended_hours=1.0, run_lock_hours=0.25)
+        return _receipt(attended_hours=0.25, run_lock_hours=0.25)
 
     runner = _receipt_writing_block_runner(
         tmp_path, receipt_fn=heavy_attendance,
         control_fn=lambda plan: _caught_control_receipt(
-            attended_hours=1.0, run_lock_hours=0.25))
+            attended_hours=0.25, run_lock_hours=0.25))
 
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_ratio",
@@ -1305,6 +1310,70 @@ def test_cycle_voids_when_the_leverage_ratio_is_under_the_floor(tmp_path):
     assert receipt["ratio_machine_per_attended"] == 1.0
     assert receipt["ratio_ok"] is False
     assert receipt["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
+
+
+def test_leverage_reads_the_declaration_written_after_the_blocks(tmp_path):
+    """Clause E (Matthew's ruling of 2026-09-04 09:30, spec addendum of
+    2026-09-07), at the cycle level. A live block's receipt is written
+    before anyone has reviewed the batch, so it reads unreviewed; the
+    declaration lands afterwards, and ``leverage`` takes the reading
+    from the log rather than from the receipts.
+
+    Four twenty-minute blocks under one ten-minute declaration:
+    1.3332 machine-hours over 0.1667 attended hours is 8.0, clear of the
+    6.0 floor. Without the declaration the same four read
+    ``leverage_ratio_unmeasured`` and Clause B reads that VOID -- an
+    unreviewed block is not a free one, and the cycle names which
+    blocks want a review.
+
+    The ratio is 7.9976 rather than exactly 8.0 because the block
+    receipts round their hours to four places and this reads them back;
+    a block's own reading, taken from the unrounded index, is 8.0 on
+    the nose (``tests/test_forge_block.py::
+    test_one_declaration_over_four_blocks_reads_eight_to_one``).
+
+    Revert-verify (live, this session): delete the ``attended_log``
+    lookup in ``leverage`` so an unreviewed receipt stays unreviewed,
+    and this fails by name at ``ratio_ok is True``, reading
+    ``leverage_ratio_unmeasured`` after the declaration lands.
+    Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    blocks = []
+    for i in range(4):
+        block_id = f"c_lev-pilot_{i}"
+        block_mod.append_block_index(
+            index, block=block_id, run_lock_hours=1200.0 / 3600.0,
+            grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01")
+        blocks.append((f"pilot_{i}", _receipt(
+            cycle_id=block_id, attended_hours=None, run_lock_hours=0.3333,
+            ratio_reason=block_mod.RATIO_REASON_NO_DECLARATION)))
+
+    unreviewed = loop_mod.leverage(blocks, attended_log=log,
+                                   block_index=index)
+    assert unreviewed["attended_hours"] is None
+    assert unreviewed["ratio"] is None
+    assert unreviewed["ratio_ok"] is False
+    assert unreviewed["ratio_reason"] == block_mod.RATIO_REASON_NO_DECLARATION
+    assert unreviewed["unreviewed_blocks"] == [f"pilot_{i}" for i in range(4)]
+    assert unreviewed["stop_reason"] == loop_mod.STOP_RATIO_UNMEASURED
+    # The machine hours are reported either way: what is missing is the
+    # review, not the run.
+    assert unreviewed["run_lock_hours"] == 1.3332
+
+    block_mod.append_attended(
+        log, author="matthew", minutes=10.0, source="declared",
+        covers=[f"c_lev-pilot_{i}" for i in range(4)], block_index=index)
+
+    reviewed = loop_mod.leverage(blocks, attended_log=log, block_index=index)
+    assert reviewed["attended_hours"] == 0.1667
+    assert reviewed["run_lock_hours"] == 1.3332
+    assert reviewed["ratio"] == pytest.approx(8.0, rel=1e-3)
+    assert reviewed["ratio_ok"] is True
+    assert reviewed["ratio_reason"] is None
+    assert reviewed["unreviewed_blocks"] == []
+    assert reviewed["stop_reason"] is None
 
 
 def test_cycle_voids_when_no_attended_hour_was_logged(tmp_path):

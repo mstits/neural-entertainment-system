@@ -111,19 +111,43 @@ without it every live block divides by zero and reports ``ratio_ok:
 false`` regardless of who sat with the run.
 
 Attended time is HUMAN minutes, and only a person can state them (spec
-addendum of 2026-09-04, Clause D). ``append_attended`` takes a declared
-row ``{author, minutes, source, block, written_at}`` and refuses an
-interval: hand it ``start``/``end`` and it raises ``AttendedSourceError``
-rather than turning two clock stamps into attended hours.
-``_attended_hours`` reads declared minutes and nothing else, so a
-wall-clock row written past the API by any other writer contributes
-zero. A block with no declaration naming it falls back to the grant's
-standing declaration of what one block costs a person
-(``GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK``), writes that row itself,
-and says so in the receipt's ``attended_source``. This is what block 1
-of the cv_hall grant got wrong: its driver logged the block's own
-duration as attended time, so the ratio divided machine hours by
-machine hours and read 1.14 against a floor of 6.
+addendum of 2026-09-04, Clause D), and a person declares those minutes
+once over a BATCH of blocks (spec addendum of 2026-09-07, Clause E).
+``append_attended`` writes one declaration,
+``{author, minutes, source, covers, written_at}``, where ``covers``
+lists the block ids that one sitting of review covered. It refuses the
+superseded interval (``start``/``end``, Clause D) and the superseded
+per-block row (``block``, Clause E) with ``AttendedSourceError``, and
+it refuses a declaration naming a block id the forge never ran, read
+from the block index ``run_block`` appends a row to for every block
+that reaches its receipt.
+
+``resolve_attended_hours`` gives a block the declaration covering it,
+prorated by that block's share of the covered blocks' machine hours, so
+every block one declaration covers reads the same ratio: the covered
+machine hours over the declared hours. Four twenty-minute blocks under
+one ten-minute declaration each read 8.0.
+
+A block no declaration covers reads UNREVIEWED -- ``attended_hours``
+null, ``ratio_machine_per_attended`` null, ``ratio_ok`` false,
+``ratio_reason`` "no covering declaration" -- and never a default.
+Clause D's five-minutes-a-block fallback is retired: at this grant's
+1200-second block ceiling it pinned the ratio at exactly 4.0 for every
+block however the block ran, which is a fact about the arithmetic and
+not about the run.
+
+A declaration is normally written AFTER the blocks it covers, so a
+receipt ``run_block`` writes usually reads unreviewed, and the reading
+is taken later from the log by ``read_block_leverage`` (one block) or
+``src/forge/loop.py::leverage`` (a cycle). Receipts are not edited when
+a declaration lands; a later reading is a new reading.
+
+This is what block 1 of the cv_hall grant got wrong twice over. Its
+driver logged the block's own duration as attended time, so the ratio
+divided machine hours by machine hours and read 1.1371 against a floor
+of 6; re-read under Clause D's per-block default it read 1.7714; and
+under Clause E it reads unreviewed, because nobody has declared minutes
+covering it.
 """
 from __future__ import annotations
 
@@ -135,7 +159,7 @@ import shutil
 import signal
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from src.utils import parity_gate, run_lock
 
@@ -144,6 +168,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 DEFAULT_CLAIMS_PATH = REPO / "CLAIMS.md"
 DEFAULT_GRANT_STATE_PATH = REPO / "runs" / "forge" / "grant_state.json"
 DEFAULT_ATTENDED_LOG = REPO / "runs" / "forge" / "attended.jsonl"
+DEFAULT_BLOCK_INDEX = REPO / "runs" / "forge" / "blocks.jsonl"
 
 #: Machine-hours-under-lock per attended-hour the ruling requires
 #: (PROGRESS.md's phase-3 ruling: "logged attended hours beside run-lock
@@ -159,29 +184,55 @@ RATIO_FLOOR = 6.0
 #: itself, which is the whole point of the pair existing.
 ATTENDED_SOURCES = ("declared", "measured")
 
-#: The row shape ``append_attended`` writes and ``_attended_hours``
-#: reads (spec addendum of 2026-09-04, Clause D). Minutes are carried as
-#: a number, never as two timestamps to be subtracted, because a
+#: The declaration shape ``append_attended`` writes and
+#: ``_attended_rows`` reads (spec addendum of 2026-09-07, Clause E,
+#: superseding the per-block row of Clause D). Minutes are carried as a
+#: number, never as two timestamps to be subtracted, because a
 #: subtraction is exactly how a block's own wall clock got into the
 #: attended column of block 1 under FORGE-GRANT-cv_hall-2026-09-01.
-ATTENDED_ROW_FIELDS = ("author", "minutes", "source", "block", "written_at")
+#: ``covers`` is a list of block ids, because a person reviews a batch
+#: in one sitting and states those minutes once. ``grant_entry`` is the
+#: grant every covered block ran under, resolved from the block index
+#: and refused when the covers list spans two of them (Clause E
+#: amendment of 2026-09-07): proration divides a person's minutes by
+#: the covered machine hours, so a covers list reaching into a second
+#: grant shrinks a block's share of a review that never looked at it.
+ATTENDED_ROW_FIELDS = ("author", "minutes", "source", "covers",
+                       "grant_entry", "written_at")
 
-#: The grant's standing declaration of what one block costs a person:
-#: five minutes, the launch preflight plus the receipt read after it.
-#: Fixed by the CLAIMS.md addendum of 2026-09-04 under
-#: FORGE-GRANT-cv_hall-2026-09-01. A block that finds no declared row
-#: naming it uses this rather than dividing by nothing, and the receipt
-#: records ``attended_source: "grant_default"`` so the fallback is never
-#: mistaken for a reading somebody took.
-GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK = 5.0
+#: The row ``run_block`` appends to the block index for every block that
+#: reaches its receipt: which block, the machine-hours it held the run
+#: lock, the grant entry it ran under, and where its receipt is. Machine
+#: fact, not human declaration, which is why it is a separate file from
+#: the attended log. Three things read it -- ``append_attended``, to
+#: refuse a declaration naming a block the forge never ran and to refuse
+#: one whose blocks do not share a grant; ``resolve_attended_hours``, to
+#: prorate a declaration across the covered blocks OF ITS OWN GRANT; and
+#: ``read_block_leverage``, for the machine hours and the grant it
+#: scoped the reading to.
+BLOCK_INDEX_ROW_FIELDS = ("block", "run_lock_hours", "grant_entry",
+                          "receipt_path", "written_at")
 
 #: ``attended_source`` values that are not one of ``ATTENDED_SOURCES``:
-#: the grant's standing declaration stood in for a missing row, both
-#: kinds of declared row contributed, or a caller supplied the hours
-#: directly through ``attended_hours_fn`` (the test seam).
-ATTENDED_SOURCE_GRANT_DEFAULT = "grant_default"
+#: both kinds of declaration contributed, no declaration covers the
+#: block at all, or a caller supplied the hours directly through
+#: ``attended_hours_fn`` (the test seam). Clause D's ``"grant_default"``
+#: is gone with the per-block default it labelled; no receipt on disk
+#: ever carried it, because no block ran between Clause D and Clause E.
 ATTENDED_SOURCE_MIXED = "mixed"
+ATTENDED_SOURCE_UNREVIEWED = "unreviewed"
 ATTENDED_SOURCE_OVERRIDE = "attended_hours_fn"
+
+#: Why a block carries no ratio. ``ratio_reason`` is null on a block
+#: whose ratio was computed: a block reading unreviewed is not a block
+#: reading zero, and the receipt has to be able to say which.
+RATIO_REASON_NO_DECLARATION = "no covering declaration"
+RATIO_REASON_ZERO_MINUTES = "covering declaration is zero minutes"
+#: The declaration is real and this block took none of it, because it
+#: held the run lock for no measurable time. Distinct from the two
+#: above: a reason that named the wrong cause would send a reader
+#: looking for a missing review that is not missing.
+RATIO_REASON_ZERO_SHARE = "block took no share of the covering declaration"
 
 POLL_INTERVAL_S = 0.5
 TERM_GRACE_S = 10.0
@@ -216,7 +267,7 @@ GRANT_RECEIPT_FIELDS = (
     "wall_id", "cycle_id", "grant_entry", "started", "ended", "stop",
     "attended_hours", "attended_source", "run_lock_hours",
     "ratio_machine_per_attended",
-    "ratio_ok", "watchdog_trips", "positive_control",
+    "ratio_ok", "ratio_reason", "watchdog_trips", "positive_control",
     "fabricated_clears_unretracted", "banked", "aborted", "abort_reason",
 )
 
@@ -281,36 +332,209 @@ class AttendedSourceError(ValueError):
     """
 
 
+def append_block_index(index_path: Path, *, block: str,
+                        run_lock_hours: float,
+                        grant_entry: Optional[str] = None,
+                        receipt_path: Optional[str] = None,
+                        written_at: Optional[str] = None,
+                        now_fn: Optional[Callable[[], str]] = None) -> Path:
+    """Append one row to the block index and return its path:
+    ``{block, run_lock_hours, grant_entry, receipt_path, written_at}``.
+
+    The index is the list of blocks that actually ran, with the machine
+    hours each held the run lock and the grant each ran under. It is
+    machine fact and no part of it is anybody's statement, which is why
+    it is a different file from the attended log. ``append_attended``
+    refuses a declaration naming a block that is not in here and one
+    whose named blocks do not all carry the same ``grant_entry``, and
+    ``resolve_attended_hours`` prorates a declaration across the covered
+    blocks of its own grant by the hours in here.
+
+    ``grant_entry`` is REQUIRED and is the CLAIMS.md grant anchor from
+    the block's plan (Clause E amendment of 2026-09-07). Before it, the
+    index was one flat namespace across every grant and every wall, and
+    a covers list could reach across it: padding a real ten-minute
+    review of a 1.0-machine-hour block with one already-run 50.0-hour
+    block from a different grant took that block's reading from 6.0 to
+    306.0 with no additional minute of review spent on it. The grant on
+    the row is what makes that covers list refusable.
+    ``tests/test_forge_block.py::test_every_block_index_row_names_its_grant``
+    fails by name when the requirement is removed.
+
+    A later row for the same block supersedes an earlier one, so a
+    re-run block's own hours and grant are the ones a declaration
+    prorates by.
+    """
+    if not isinstance(block, str) or not block.strip():
+        raise AttendedSourceError(
+            f"block index row needs a non-empty block, got {block!r}")
+    if isinstance(run_lock_hours, bool) or not isinstance(
+            run_lock_hours, (int, float)):
+        raise AttendedSourceError(
+            "block index row needs numeric run_lock_hours, got "
+            f"{run_lock_hours!r}")
+    if run_lock_hours < 0:
+        raise AttendedSourceError(
+            f"run_lock_hours cannot be negative, got {run_lock_hours!r}")
+    if not isinstance(grant_entry, str) or not grant_entry.strip():
+        raise AttendedSourceError(
+            "block index row needs the grant entry the block ran under, got "
+            f"grant_entry={grant_entry!r}. A row with no grant cannot be "
+            "shown to belong with the other blocks a declaration covers, and "
+            "proration across a covers list that silently spans two grants "
+            "is what the Clause E amendment of 2026-09-07 refuses (spec "
+            "FORGE_SPEC_2026-09-01.md).")
+    now_fn = now_fn or (
+        lambda: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()))
+    path = Path(index_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"block": block, "run_lock_hours": float(run_lock_hours),
+           "grant_entry": grant_entry,
+           "receipt_path": receipt_path,
+           "written_at": written_at or now_fn()}
+    with open(path, "a") as fh:
+        fh.write(json.dumps(row, sort_keys=True) + "\n")
+    return path
+
+
+def _index_rows(index_path: Path) -> dict:
+    """``{block id: {"run_lock_hours": float, "grant_entry": str}}`` from
+    the block index, later rows winning over earlier ones.
+
+    A row with no usable ``grant_entry`` is DROPPED, not kept with a
+    null grant. A block whose grant cannot be established cannot be
+    shown to belong with the others in a covers list, and the whole
+    point of the 2026-09-07 amendment is that membership of a covers
+    list has to be provable rather than assumed. Dropping it makes the
+    block read unreviewed, which is the conservative direction: a
+    missing review is never mistaken for a passing ratio.
+
+    A missing file, an unparseable line or a malformed row contributes
+    nothing and never raises: an index read is telemetry for the ratio,
+    not a gate input that can refuse a block.
+    """
+    try:
+        lines = Path(index_path).read_text().splitlines()
+    except OSError:
+        return {}
+    out: dict = {}
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        block = row.get("block")
+        hours = row.get("run_lock_hours")
+        grant = row.get("grant_entry")
+        if not isinstance(block, str) or not block.strip():
+            continue
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)):
+            continue
+        if hours < 0:
+            continue
+        if not isinstance(grant, str) or not grant.strip():
+            continue
+        out[block] = {"run_lock_hours": float(hours), "grant_entry": grant}
+    return out
+
+
+def _block_index(index_path: Path) -> dict:
+    """``{block id: run_lock_hours}`` from the block index: the machine
+    hours half of ``_index_rows``, for the callers that only divide.
+    """
+    return {b: r["run_lock_hours"] for b, r in _index_rows(index_path).items()}
+
+
+def _block_grants(index_path: Path) -> dict:
+    """``{block id: grant_entry}`` from the block index: the grant half
+    of ``_index_rows``, for the callers that only scope.
+    """
+    return {b: r["grant_entry"] for b, r in _index_rows(index_path).items()}
+
+
 def append_attended(attended_log: Path, *, author: Optional[str] = None,
                      minutes: Optional[float] = None,
                      source: Optional[str] = None,
-                     block: Optional[str] = None,
+                     covers: Optional[Sequence[str]] = None,
+                     grant_entry: Optional[str] = None,
                      written_at: Optional[str] = None,
                      now_fn: Optional[Callable[[], str]] = None,
+                     block_index: Optional[Path] = None,
                      start: Optional[str] = None,
                      end: Optional[str] = None,
                      who: Optional[str] = None,
-                     checked: Optional[str] = None) -> Path:
-    """Append one declared attended row to ``attended_log`` and return
-    its path.
+                     checked: Optional[str] = None,
+                     block: Optional[str] = None) -> Path:
+    """Append one review declaration to ``attended_log`` and return its
+    path.
 
     Attended time is HUMAN minutes (Matthew's ruling of 2026-09-04,
-    spec Clause D). The row is ``{author, minutes, source, block,
+    spec Clause D) and a person declares them once over a batch of
+    blocks (Matthew's ruling of 2026-09-04 09:30, spec Clause E). The
+    row is ``{author, minutes, source, covers, grant_entry,
     written_at}``: ``author`` is the person the minutes belong to,
-    ``minutes`` is their own number, ``source`` is ``"declared"`` or
-    ``"measured"``, ``block`` names the block those minutes were spent
-    on, and ``written_at`` stamps when the row was written -- a stamp
-    for the audit trail, never an input to the arithmetic.
+    ``minutes`` is their own number for the whole sitting, ``source`` is
+    ``"declared"`` or ``"measured"``, ``covers`` lists the block ids
+    that sitting covered, ``grant_entry`` is the one grant all of them
+    ran under, and ``written_at`` stamps when the row was written -- a
+    stamp for the audit trail, never an input to the arithmetic.
 
-    ``start``, ``end``, ``who`` and ``checked`` are the superseded
-    interval shape and are accepted only so that a caller still using
-    it gets ``AttendedSourceError`` naming the rule, instead of a
-    ``TypeError`` naming a keyword. That refusal is the guard: block 1's
-    driver passed ``start=<the block's own t0>`` and let ``end`` default
-    to the clock, so the attended column became the block's duration and
-    the ratio divided machine hours by machine hours.
-    ``tests/test_forge_block.py::test_attended_row_refuses_an_interval_from_the_block_clock``
-    fails by name when this refusal is removed.
+    **What this function cannot check.** ``author`` is a string a caller
+    supplies. Nothing here distinguishes a person typing their own
+    minutes from a script writing the same bytes, and nothing here can:
+    a library function has no view of who invoked it. The human-facing
+    door is ``src/forge/attend.py`` (``python -m src.forge.attend``),
+    which refuses a non-interactive caller unless it passes
+    ``--i-am-a-human-reviewing``, and that flag is a statement, not an
+    authentication. A declaration is a human's claim and the code
+    verifies its SHAPE, never its truth (spec Clause E amendment of
+    2026-09-07).
+
+    Four refusals, and each is a guard rather than a validation.
+
+      ``start``, ``end``, ``who`` and ``checked`` are the superseded
+      interval shape (Clause D). Block 1's driver passed
+      ``start=<the block's own t0>`` and let ``end`` default to the
+      clock, so the attended column became the block's duration and the
+      ratio divided machine hours by machine hours.
+      ``tests/test_forge_block.py::test_attended_row_refuses_an_interval_from_the_block_clock``
+      fails by name when this refusal is removed.
+
+      ``block`` is the superseded per-block shape (Clause E). A single
+      block id is now ``covers=[block_id]``, and the keyword is kept in
+      the signature only so a caller using the old shape gets a refusal
+      naming the rule instead of a ``TypeError`` naming a keyword.
+
+      A block id nothing has run is refused against the block index,
+      which is the only authority on which blocks exist: a declaration
+      prorates its minutes across the blocks it names, so an id no
+      block ever wrote would take a real share of a person's review and
+      hand it to nothing.
+      ``tests/test_forge_block.py::test_declaration_naming_an_unknown_block_is_refused``
+      fails by name when this refusal is removed.
+
+      A covers list whose blocks did not all run under the SAME grant
+      is refused, and so is one whose grant is not the ``grant_entry``
+      the caller named. Proration divides the sitting's minutes by the
+      covered machine hours, so every block a covers list reaches into
+      shrinks every other block's share. Reaching into a second grant
+      shrinks a block's share using machine time from a run the sitting
+      never looked at: a genuine ten-minute review of one
+      1.0-machine-hour block reads 6.0 alone and 306.0 once one
+      already-run 50.0-hour block from another grant is added to the
+      list, with not one further minute of review spent.
+      ``tests/test_forge_block.py::test_a_declaration_cannot_span_two_grants``
+      fails by name when this refusal is removed.
+
+    The unknown-block refusal is also why a declaration is written
+    AFTER the blocks it covers: they have to have run to be in the
+    index. That is the order the ruling describes -- a person reviews a
+    batch in one sitting, then states the minutes.
     """
     legacy = [name for name, value in (("start", start), ("end", end),
                                        ("who", who), ("checked", checked))
@@ -322,29 +546,85 @@ def append_attended(attended_log: Path, *, author: Optional[str] = None,
             + ". Attended time is the minutes a person spent, so a block "
             "or a cycle cannot write its own wall clock here (spec "
             "FORGE_SPEC_2026-09-01.md, Clause D addendum of 2026-09-04).")
+    if block is not None:
+        raise AttendedSourceError(
+            "an attended declaration covers a BATCH of blocks and names "
+            f"them in `covers`; refused keyword: block={block!r}. One "
+            "review states its minutes once and lists the blocks it "
+            "covered, so a single block is covers=[block_id] (spec "
+            "FORGE_SPEC_2026-09-01.md, Clause E addendum of 2026-09-07).")
     if not isinstance(author, str) or not author.strip():
         raise AttendedSourceError(
-            f"attended row needs a non-empty author, got {author!r}")
-    if not isinstance(block, str) or not block.strip():
+            f"attended declaration needs a non-empty author, got {author!r}")
+    if isinstance(covers, str) or not isinstance(covers, (list, tuple)) \
+            or not covers:
         raise AttendedSourceError(
-            f"attended row needs a non-empty block, got {block!r}")
+            "attended declaration needs a non-empty list of block ids in "
+            f"covers, got {covers!r}")
+    bad = [c for c in covers if not isinstance(c, str) or not c.strip()]
+    if bad:
+        raise AttendedSourceError(
+            f"covers must hold non-empty block ids, got {bad!r}")
+    if len(set(covers)) != len(covers):
+        raise AttendedSourceError(
+            f"covers names the same block twice, got {list(covers)!r}")
     if source not in ATTENDED_SOURCES:
         raise AttendedSourceError(
-            f"attended row source must be one of {ATTENDED_SOURCES}, "
+            f"attended declaration source must be one of {ATTENDED_SOURCES}, "
             f"got {source!r}")
     if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
         raise AttendedSourceError(
-            f"attended row needs numeric minutes, got {minutes!r}")
+            f"attended declaration needs numeric minutes, got {minutes!r}")
     if minutes < 0:
         raise AttendedSourceError(
             f"attended minutes cannot be negative, got {minutes!r}")
+    if grant_entry is not None and (not isinstance(grant_entry, str)
+                                     or not grant_entry.strip()):
+        raise AttendedSourceError(
+            "attended declaration grant_entry must be a non-empty grant "
+            f"anchor when given, got {grant_entry!r}")
+    grants_by_block = _block_grants(block_index or DEFAULT_BLOCK_INDEX)
+    unknown = [c for c in covers if c not in grants_by_block]
+    if unknown:
+        raise AttendedSourceError(
+            "attended declaration names block id(s) the block index has "
+            "never heard of: " + ", ".join(repr(u) for u in unknown)
+            + ". `run_block` indexes every block that reaches its receipt, "
+            "so an id that is not in there never ran under this tree; "
+            "prorating a person's minutes across it would take a share of "
+            "their review and give it to nothing (spec "
+            "FORGE_SPEC_2026-09-01.md, Clause E addendum of 2026-09-07).")
+    covered_grants = sorted({grants_by_block[c] for c in covers})
+    if len(covered_grants) > 1:
+        detail = "; ".join(
+            f"{g}: " + ", ".join(repr(c) for c in covers
+                                 if grants_by_block[c] == g)
+            for g in covered_grants)
+        raise AttendedSourceError(
+            "an attended declaration covers ONE grant's blocks and this "
+            f"covers list spans {len(covered_grants)} -- {detail}. One "
+            "sitting's minutes are prorated by the covered machine hours, "
+            "so a block from another grant in the list shrinks every other "
+            "block's share using machine time the sitting never reviewed, "
+            "which RAISES their ratios without a further minute spent (spec "
+            "FORGE_SPEC_2026-09-01.md, Clause E amendment of 2026-09-07).")
+    covered_grant = covered_grants[0]
+    if grant_entry is not None and grant_entry != covered_grant:
+        raise AttendedSourceError(
+            f"attended declaration names grant_entry={grant_entry!r} but "
+            f"every block it covers ran under {covered_grant!r}. The index "
+            "is the authority on which grant a block ran under, so a "
+            "declaration disagreeing with it is refused rather than "
+            "quietly rescoped (spec FORGE_SPEC_2026-09-01.md, Clause E "
+            "amendment of 2026-09-07).")
 
     now_fn = now_fn or (
         lambda: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()))
     path = Path(attended_log)
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"author": author, "minutes": float(minutes), "source": source,
-           "block": block, "written_at": written_at or now_fn()}
+           "covers": list(covers), "grant_entry": covered_grant,
+           "written_at": written_at or now_fn()}
     with open(path, "a") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     return path
@@ -645,18 +925,25 @@ def _mark_grant_ended(grant_state_path: Path, wall_id: str, cycle_id: str,
 
 
 def _attended_rows(attended_log: Path) -> list:
-    """Every well-formed DECLARED row in ``attended_log``, in file
-    order. A row counts only when it carries a non-empty ``author``, a
+    """Every well-formed DECLARATION in ``attended_log``, in file order.
+    A row counts only when it carries a non-empty ``author``, a
     non-negative numeric ``minutes``, a ``source`` in
-    ``ATTENDED_SOURCES`` and a non-empty ``block``.
+    ``ATTENDED_SOURCES``, a ``covers`` list of non-empty block ids and a
+    non-empty ``grant_entry``.
 
-    Everything else is ignored, and the row shape that matters most
-    here is the superseded ``{"start": iso, "end": iso}`` interval: it
-    has no ``minutes``, so a wall-clock row written past
-    ``append_attended`` by any other writer contributes zero hours
-    rather than the duration between its two stamps. That is the second
-    half of the Clause D guard, and it is what makes the rule hold for
-    a file this module did not write.
+    Everything else is ignored, and three superseded shapes are what
+    that filter is for. The Clause D interval ``{"start": iso, "end":
+    iso}`` has no ``minutes``, so a wall-clock row written past
+    ``append_attended`` contributes zero hours rather than the duration
+    between its stamps -- the four legacy rows in
+    ``runs/forge/attended.jsonl`` are of that shape. The Clause D
+    per-block row ``{"author", "minutes", "source", "block"}`` has no
+    ``covers``, so a row written under the retired per-block rule
+    cannot bring the retired per-block default back through the log.
+    The unamended Clause E row has no ``grant_entry``, so a hand-written
+    row cannot dodge grant scoping by leaving the field off; it reads as
+    no declaration at all, which makes the blocks it names unreviewed
+    rather than free.
     ``tests/test_forge_block.py::test_attended_hours_ignore_a_wall_clock_row_written_past_the_api``
     fails by name when this filter is loosened.
 
@@ -687,71 +974,180 @@ def _attended_rows(attended_log: Path) -> list:
         if row.get("source") not in ATTENDED_SOURCES:
             continue
         author = row.get("author")
-        block = row.get("block")
         if not isinstance(author, str) or not author.strip():
             continue
-        if not isinstance(block, str) or not block.strip():
+        covers = row.get("covers")
+        if isinstance(covers, str) or not isinstance(covers, (list, tuple)):
             continue
+        if not covers or not all(
+                isinstance(c, str) and c.strip() for c in covers):
+            continue
+        grant = row.get("grant_entry")
+        if not isinstance(grant, str) or not grant.strip():
+            continue
+        row["covers"] = list(covers)
         rows.append(row)
     return rows
 
 
 def _attended_hours(attended_log: Path) -> float:
-    """Hours of DECLARED attended time in ``attended_log``: the sum of
-    every valid row's ``minutes``, divided by 60.
+    """Total DECLARED hours in ``attended_log``: every valid
+    declaration's ``minutes``, divided by 60.
 
-    Summed over the whole log rather than filtered to one block, which
-    is the reading ``write_cycle_receipt`` and ``loop.leverage`` already
-    assume: every block in a cycle reads the same file and the cycle
-    takes the maximum across blocks, so the maximum is this log's
-    latest total and one operator's minutes are never multiplied by the
-    block count. Returned unrounded; ``run_block`` rounds once, in the
-    receipt, so the reported ratio does not inherit two roundings.
+    This is the log's own total and nothing in the ratio path reads it.
+    A block reads only the declarations that cover it, prorated by its
+    share of their machine hours (``resolve_attended_hours``), because
+    Clause E makes the minutes belong to a batch rather than to the
+    log. Kept as the one-line answer to "how much declared review is in
+    this file", which is what a reader checking a cycle wants first.
     """
     return sum(float(row["minutes"]) for row in _attended_rows(attended_log)) / 60.0
 
 
-def resolve_attended_hours(attended_log: Path, *, block: str,
-                            author: str = "grant-default",
-                            default_minutes: float =
-                            GRANT_DECLARED_REVIEW_MINUTES_PER_BLOCK,
-                            now_fn: Optional[Callable[[], str]] = None,
-                            ) -> tuple:
-    """Attended hours for a block, and the source string the receipt
-    records: ``(hours, source)``.
-
-    If no declared row in ``attended_log`` names ``block``, the grant's
-    standing declaration of what one block costs a person is written as
-    a row for this block and the source reads
-    ``"grant_default"``. Writing the row rather than adding the minutes
-    to one block's arithmetic is what keeps a multi-block cycle honest:
-    each block leaves its own five minutes in the shared log, so the
-    cycle's maximum-across-blocks reading grows with the block count
-    instead of standing still while the machine hours pile up.
-
-    When rows for ``block`` do exist the source is theirs:
-    ``"declared"``, ``"measured"``, or ``"mixed"`` when both kinds
-    contributed. Either way the hours returned are the whole log's, per
-    ``_attended_hours``.
+def declarations_covering(attended_log: Path, block: str) -> list:
+    """Every declaration in ``attended_log`` whose ``covers`` names
+    ``block``, in file order. None, usually one, and more than one when
+    the same batch was reviewed twice -- each then contributes its own
+    prorated share, because two sittings really are two sittings.
     """
-    rows = _attended_rows(attended_log)
-    mine = [r for r in rows if r.get("block") == block]
-    if not mine:
-        # An unwritable log must not cost the block its receipt. The
-        # fallback hours are reported either way; only the durable row
-        # is lost, and the receipt still says the number came from the
-        # grant default rather than from anybody's reading.
-        try:
-            append_attended(attended_log, author=author,
-                            minutes=float(default_minutes), source="declared",
-                            block=block, now_fn=now_fn)
-            return _attended_hours(attended_log), ATTENDED_SOURCE_GRANT_DEFAULT
-        except OSError:
-            hours = _attended_hours(attended_log) + float(default_minutes) / 60.0
-            return hours, ATTENDED_SOURCE_GRANT_DEFAULT
-    sources = {r["source"] for r in mine}
+    return [row for row in _attended_rows(attended_log)
+            if block in row["covers"]]
+
+
+def resolve_attended_hours(attended_log: Path, *, block: str,
+                            block_index: Optional[Path] = None,
+                            machine_hours: Optional[dict] = None,
+                            grant_entry: Optional[str] = None) -> tuple:
+    """Attended hours for one block, the source string its receipt
+    records, and the reason it carries no ratio: ``(hours, source,
+    reason)``.
+
+    Clause E (Matthew's ruling of 2026-09-04 09:30, spec addendum of
+    2026-09-07): a person reviews a batch of blocks in one sitting and
+    declares those minutes once, so the minutes belong to the batch and
+    not to any one block in it. A block's share of them is its share of
+    the covered blocks' machine hours::
+
+        attended_i = declared_hours * h_i / sum(h_c for c in covers)
+
+    which makes every block a declaration covers read the same ratio,
+    the covered machine hours over the declared hours, however the
+    machine hours are distributed inside the batch. Four twenty-minute
+    blocks under one ten-minute declaration each read 8.0 against the
+    6.0 floor.
+
+    A block no declaration covers reads ``(None, "unreviewed", "no
+    covering declaration")``. It does not read zero and it does not
+    take a default. Clause D's five-minutes-a-block fallback pinned the
+    ratio at exactly 4.0 at this grant's 1200-second block ceiling, for
+    every block, forever, which is a fact about the arithmetic and not
+    about the run.
+    ``tests/test_forge_block.py::test_a_block_with_no_declaration_takes_no_default``
+    fails by name when a per-block default comes back.
+
+    Machine hours come from the block index ``run_block`` appends to,
+    with ``machine_hours`` overriding it for the block being written
+    right now, whose index row may not exist if the file is unwritable.
+    A covered id the index has never heard of contributes zero to the
+    denominator of the share, which makes this block's share LARGER and
+    its ratio SMALLER -- the conservative direction, and unreachable
+    through ``append_attended``, which refuses a declaration naming a
+    block that never ran.
+
+    **Proration is scoped to one grant** (Clause E amendment of
+    2026-09-07). A declaration is read only when its ``grant_entry``
+    matches this block's, taken from the index and overridable through
+    ``grant_entry`` for the block being written right now. Inside a
+    declaration, only covered blocks of that same grant enter the
+    denominator. ``append_attended`` already refuses a covers list
+    spanning two grants, so this is the second half of the same rule
+    and covers a row hand-written past the API: the foreign block
+    contributes nothing, the target keeps its whole share of the
+    declaration, and the ratio falls to what the review actually bought
+    instead of the inflated number padding would have produced.
+    ``tests/test_forge_block.py::test_proration_counts_only_the_declarations_own_grant``
+    fails by name when this scoping is removed.
+    """
+    decls = declarations_covering(attended_log, block)
+    if not decls:
+        return None, ATTENDED_SOURCE_UNREVIEWED, RATIO_REASON_NO_DECLARATION
+    rows_by_block = _index_rows(block_index or DEFAULT_BLOCK_INDEX)
+    hours_by_block = {b: r["run_lock_hours"] for b, r in rows_by_block.items()}
+    grants_by_block = {b: r["grant_entry"] for b, r in rows_by_block.items()}
+    hours_by_block.update(machine_hours or {})
+    if grant_entry is not None:
+        grants_by_block[block] = grant_entry
+    my_grant = grants_by_block.get(block)
+    # A block whose grant cannot be established is not a block a
+    # declaration can be shown to cover, so it reads unreviewed rather
+    # than taking a share on the strength of the id matching.
+    decls = [row for row in decls if row["grant_entry"] == my_grant] \
+        if my_grant is not None else []
+    if not decls:
+        return None, ATTENDED_SOURCE_UNREVIEWED, RATIO_REASON_NO_DECLARATION
+    mine = float(hours_by_block.get(block, 0.0))
+    hours = 0.0
+    for row in decls:
+        same_grant = [c for c in row["covers"]
+                      if grants_by_block.get(c) == my_grant]
+        covered = sum(float(hours_by_block.get(c, 0.0)) for c in same_grant)
+        # Every covered block at zero machine hours has no share to
+        # take, so the declaration splits evenly rather than dividing by
+        # zero. It is the only case where the split is not by hours.
+        share = (mine / covered) if covered > 0 else 1.0 / len(same_grant)
+        hours += float(row["minutes"]) / 60.0 * share
+    sources = {row["source"] for row in decls}
     source = sources.pop() if len(sources) == 1 else ATTENDED_SOURCE_MIXED
-    return _attended_hours(attended_log), source
+    if hours > 0:
+        return hours, source, None
+    # Zero hours has two causes and they are not the same fact: nobody
+    # declared any minutes, or minutes were declared and this block's
+    # share of them is zero because it held the lock for no measurable
+    # time. Naming the wrong one sends a reader hunting for a review
+    # that is not missing.
+    declared = sum(float(row["minutes"]) for row in decls)
+    return hours, source, (RATIO_REASON_ZERO_MINUTES if declared <= 0
+                           else RATIO_REASON_ZERO_SHARE)
+
+
+def read_block_leverage(block: str, *, attended_log: Path,
+                         block_index: Optional[Path] = None) -> dict:
+    """One block's leverage READING as the declarations stand now:
+    ``{"block", "grant_entry", "attended_hours", "attended_source",
+    "run_lock_hours", "ratio", "ratio_ok", "ratio_reason"}``.
+
+    A declaration is normally written after the blocks it covers, so
+    the receipt ``run_block`` wrote usually says unreviewed and this is
+    where the reviewed number comes from. It never edits that receipt:
+    receipts are immutable, and a declaration landing later is a new
+    reading of the same block, not a correction of the record of what
+    the block did.
+
+    ``run_lock_hours`` and ``grant_entry`` are the block's own row in
+    the index, so a block the index has never heard of reads unreviewed
+    here whatever the log says. The grant is carried out to the caller
+    because it is what the proration was scoped to (Clause E amendment
+    of 2026-09-07): a reading that does not say which grant it prorated
+    within cannot be checked against the declaration that produced it.
+    """
+    rows_by_block = _index_rows(block_index or DEFAULT_BLOCK_INDEX)
+    row = rows_by_block.get(block)
+    rl_hours = None if row is None else row["run_lock_hours"]
+    at_hours, source, reason = resolve_attended_hours(
+        attended_log, block=block, block_index=block_index)
+    ratio = (rl_hours / at_hours
+             if rl_hours is not None and at_hours is not None and at_hours > 0
+             else None)
+    return {
+        "block": block,
+        "grant_entry": None if row is None else row["grant_entry"],
+        "attended_hours": at_hours,
+        "attended_source": source,
+        "run_lock_hours": rl_hours,
+        "ratio": None if ratio is None else round(ratio, 4),
+        "ratio_ok": bool(ratio is not None and ratio >= RATIO_FLOOR),
+        "ratio_reason": reason,
+    }
 
 
 BANK_FLOOR_NAME = ".block_start"
@@ -971,14 +1367,20 @@ def run_block(
     max_steps = min(int(plan.get("max_steps", GRANT_MAX_STEPS)), GRANT_MAX_STEPS)
     injected = bool(plan.get("inject_wrongful_reset", False))
     attended_log = _resolve(repo, plan.get("attended_log")) or DEFAULT_ATTENDED_LOG
+    block_index = _resolve(repo, plan.get("block_index")) or DEFAULT_BLOCK_INDEX
 
     started = _now_iso()
     receipt = {
         "wall_id": wall_id, "cycle_id": cycle_id, "grant_entry": grant_entry,
         "started": started, "ended": None, "stop": None,
-        "attended_hours": 0.0, "attended_source": None,
+        # None, not 0.0: a block nobody has declared minutes for is
+        # unreviewed, and unreviewed is not zero (Clause E). A block
+        # refused before launch never reaches the reading at all and
+        # keeps these as written here.
+        "attended_hours": None, "attended_source": None,
         "run_lock_hours": 0.0,
         "ratio_machine_per_attended": None, "ratio_ok": False,
+        "ratio_reason": None,
         "watchdog_trips": 0,
         # `injected` is the plan's REQUEST and stays that. `caught` is
         # the causal verdict `positive_control_caught` derives; the
@@ -1248,26 +1650,50 @@ def run_block(
     # the ratio printed beside them.
     rl_hours = (run_lock_hours_fn() if run_lock_hours_fn is not None
                else (wall_clock_fn() - t_start) / 3600.0)
+    # The index row goes down before the log is read, so that the
+    # declaration a person writes after this batch can name this block
+    # at all, and so proration has this block's machine hours. It
+    # carries `grant_entry`, which by here is the anchor
+    # `_grant_anchor_present` found in CLAIMS.md -- a block with no
+    # anchor was refused long before this line, so no index row this
+    # function writes can be unscoped. An unwritable index costs the
+    # block its durable row and not its receipt, which is why the hours
+    # AND the grant are passed to the reader too.
+    try:
+        append_block_index(
+            block_index, block=str(cycle_id), run_lock_hours=rl_hours,
+            grant_entry=grant_entry,
+            receipt_path=(str(out_state["dir"] / BLOCK_RECEIPT_NAME)
+                          if out_state["dir"] is not None else None))
+    except OSError:
+        pass
     if attended_hours_fn is not None:
-        at_hours, at_source = attended_hours_fn(), ATTENDED_SOURCE_OVERRIDE
+        at_hours, at_source, at_reason = (
+            attended_hours_fn(), ATTENDED_SOURCE_OVERRIDE, None)
     else:
-        at_hours, at_source = resolve_attended_hours(
-            attended_log, block=str(cycle_id))
+        at_hours, at_source, at_reason = resolve_attended_hours(
+            attended_log, block=str(cycle_id), block_index=block_index,
+            machine_hours={str(cycle_id): rl_hours},
+            grant_entry=grant_entry)
     receipt["run_lock_hours"] = round(rl_hours, 4)
-    receipt["attended_hours"] = round(at_hours, 4)
-    # Which reading the denominator came from: an operator's declared or
-    # measured row, both kinds at once, the grant's standing declaration
-    # standing in for a missing row, or a caller-supplied override. A
-    # ratio whose denominator cannot be sourced is not a leverage
-    # reading, it is a number.
+    receipt["attended_hours"] = (None if at_hours is None
+                                 else round(at_hours, 4))
+    # Which reading the denominator came from: the declaration covering
+    # this block, both kinds of declaration at once, a caller-supplied
+    # override, or nothing at all, which reads "unreviewed" and carries
+    # its reason beside it. A ratio whose denominator cannot be sourced
+    # is not a leverage reading, it is a number.
     receipt["attended_source"] = at_source
-    if at_hours > 0:
+    receipt["ratio_reason"] = at_reason
+    if at_hours is not None and at_hours > 0:
         ratio = rl_hours / at_hours
         receipt["ratio_machine_per_attended"] = round(ratio, 4)
         receipt["ratio_ok"] = ratio >= RATIO_FLOOR
     else:
         receipt["ratio_machine_per_attended"] = None
         receipt["ratio_ok"] = False
+        if at_hours is not None and at_reason is None:
+            receipt["ratio_reason"] = RATIO_REASON_ZERO_MINUTES
 
     # Re-read from the shared file, not from the sandbox copy the poll
     # loop watched: this is the reading that shows the file other blocks
