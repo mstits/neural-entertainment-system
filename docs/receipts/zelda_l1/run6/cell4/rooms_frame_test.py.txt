@@ -1,0 +1,194 @@
+"""Per-room frame test: is each reached room ordinal a DUNGEON room?
+
+Applies the door receipt's own reading (status label row, map-panel signature
+and non-blank tile count, near-black play-area blocks) plus the HUD inventory
+fields to the frozen `exemplar_state` blobs a run's room_index.json carries.
+No RAM byte is read: nametable VRAM and the RGB frame only.
+
+ATTRIBUTION IS SELF-VERIFYING, not assumed. `exemplar_state` was measured on
+the smoke run to be the SOURCE-side state of an edge in 7 of 9 cases and the
+destination side in 1, so no src/dst convention is trusted here: each blob's
+room identity is RE-DERIVED with the profile's own `room_identity_mask` +
+`nt_fingerprint` and attributed to the ordinal whose committed hash it equals.
+A blob matching no hash is counted as unattributed and reported as such.
+
+    python rooms_frame_test.py <room_index.json> <root_state.bin> <out.json>
+"""
+import base64, hashlib, json, sys
+from collections import Counter
+from pathlib import Path
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "scripts"))
+import numpy as np, yaml, nes_core          # noqa: E402
+import go_explore_solve as G                # noqa: E402
+
+CFG = yaml.safe_load((REPO / "configs/zelda_l1_roomgraph.yaml").read_text())
+RF = CFG["solve"]["room_fp"]
+IDM = G.room_identity_mask(RF)
+KEEP = G.room_fp_keep_mask(RF["hud"])
+FS = int(CFG["frame_skip"])
+ROM = REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"
+MAP_PANEL = [32 * r + c for r in range(2, 7) for c in range(2, 12)]
+LABEL_ROW = [32 * 2 + c for c in range(32)]
+BLANK = 0x24
+OVERWORLD_AND_CAVE_PANEL_SIG = "e7f5"   # door receipt, re-derived there
+DEATH_MENU_PANEL_SIG = "5007"           # 2026-09-03 false positive, excluded
+
+
+def ch(b):
+    if b <= 0x09:
+        return chr(0x30 + b)
+    if 0x0A <= b <= 0x23:
+        return chr(ord("A") + b - 0x0A)
+    if b == BLANK:
+        return " "
+    return "."
+
+
+def hud_inventory(nt):
+    def counter(r):
+        return "".join(ch(nt[32 * r + c]) for c in (13, 14)).strip()
+    return {"rupees": counter(3), "keys": counter(5), "bombs": counter(6),
+            "b_slot": "%02x%02x" % (nt[32 * 4 + 16], nt[32 * 5 + 16]),
+            "a_slot": "%02x%02x" % (nt[32 * 4 + 19], nt[32 * 5 + 19]),
+            "hearts_row": "".join("%02x" % nt[32 * 6 + c] for c in range(22, 32))}
+
+
+def play_text(nt):
+    """Everything the two nametables print BELOW the status band, decoded with
+    the same tile table. A Zelda death screen prints GAME OVER here while the
+    status bar keeps the room's own LEVEL-n label and map panel, so the label
+    alone does not separate a lit room from a death screen."""
+    out = []
+    for base in (0, 1024):
+        for r in range(8, 30):
+            out.append("".join(ch(nt[base + 32 * r + c]) for c in range(32)))
+    return " ".join(" ".join(out).split())
+
+
+def read(env, blob):
+    """Nametables come from the loaded state itself. The RGB frame does NOT:
+    `get_frame()` straight after `load_state` returns a frame the PPU has not
+    drawn yet (measured: every room, including the root, read 176 of 176
+    near-black blocks and one identical frame sha, against the door receipt's
+    committed 0 for that same root state). So one no-op step at frame_skip 4
+    is taken before the frame is read, which is what the door receipt's own
+    frame_test.py gets for free by replaying a tape. The nametable read is
+    taken BEFORE that step, so room identity is the banked state's."""
+    env.load_state(blob)
+    nt = bytes(env.peek_nametables())
+    env.step(0)
+    f = env.get_frame()
+    play = f[64:64 + 176].astype(np.int32)
+    near_black = (play.sum(axis=2) < 40).reshape(11, 16, 16, 16).mean(axis=(1, 3))
+    return {
+        "room_identity": "%016x" % G.nt_fingerprint(nt, IDM),
+        "hud_overlay_byte": int(G.hud_signature(nt, KEEP)),
+        "status_label_row": "".join(ch(nt[i]) for i in LABEL_ROW).strip(),
+        "map_panel_sig": hashlib.blake2b(
+            bytes(nt[i] for i in MAP_PANEL), digest_size=2).hexdigest(),
+        "map_panel_nonblank_tiles": sum(1 for i in MAP_PANEL if nt[i] != BLANK),
+        "near_black_block_count": int((near_black > 0.85).sum()),
+        "play_area_text": play_text(nt),
+        "game_over": "GAME OVER" in play_text(nt),
+        "frame_raw_rgb_sha256": hashlib.sha256(f.tobytes()).hexdigest(),
+        "inventory": hud_inventory(nt),
+    }
+
+
+def is_dungeon(r):
+    """A lit Level-n room. Three frame conditions, and the third was ADDED
+    after the first pass counted a death screen as a dungeon room: ordinal 6
+    of run1 prints LEVEL-1 with the dungeon map panel 5152 and is a GAME OVER
+    screen (173 of 176 near-black play blocks). The 2026-09-03 receipts caught
+    the death MENU on its 5007 panel signature; this is the other death
+    screen, and a panel signature does not catch it."""
+    return (r["status_label_row"].startswith("LEVEL")
+            and r["map_panel_sig"] not in (OVERWORLD_AND_CAVE_PANEL_SIG,
+                                           DEATH_MENU_PANEL_SIG)
+            and not r["game_over"]
+            and r["near_black_block_count"] < 150)
+
+
+def main(index_path, root_path, out_path):
+    env = nes_core.NESEnvironment(str(ROM), frame_skip=FS)
+    env.set_odometer_enabled(True)
+    idx = json.loads(Path(index_path).read_text())
+    hashes = idx.get("hashes") or []
+    by_hash = {h: i for i, h in enumerate(hashes)}
+
+    root_blob = Path(root_path).read_bytes()
+    root = read(env, root_blob)
+
+    per_ord, unattributed, inv_events = {}, [], []
+    n_blobs = 0
+    for s, d in (idx.get("adj") or {}).items():
+        for t, e in d.items():
+            blob = e.get("exemplar_state")
+            if not blob:
+                continue
+            n_blobs += 1
+            r = read(env, base64.b64decode(blob))
+            o = by_hash.get(r["room_identity"])
+            r["attributed_via"] = ("hash_match" if o is not None else None)
+            r["seen_on_edge"] = {"src": int(s), "dst": int(t),
+                                 "kind": e.get("kind"), "count": e.get("count"),
+                                 "cap_hist": e.get("cap_hist")}
+            if o is None:
+                unattributed.append(r)
+            else:
+                per_ord.setdefault(o, r)
+    if by_hash.get(root["room_identity"]) is not None:
+        per_ord.setdefault(by_hash[root["room_identity"]], root)
+
+    root_inv = root["inventory"]
+    root_key = (root_inv["rupees"], root_inv["keys"], root_inv["bombs"],
+                root_inv["b_slot"], root_inv["a_slot"])
+    inv_seen = Counter()
+    for r in list(per_ord.values()) + unattributed:
+        iv = r["inventory"]
+        k = (iv["rupees"], iv["keys"], iv["bombs"], iv["b_slot"], iv["a_slot"])
+        inv_seen[k] += 1
+        if k != root_key:
+            inv_events.append({"inventory": iv,
+                               "room_identity": r["room_identity"],
+                               "ordinal": by_hash.get(r["room_identity"]),
+                               "edge": r["seen_on_edge"],
+                               "frame_raw_rgb_sha256": r["frame_raw_rgb_sha256"]})
+
+    dungeon = sorted(o for o, v in per_ord.items() if is_dungeon(v))
+    out = {
+        "index": str(index_path),
+        "index_sha256": hashlib.sha256(Path(index_path).read_bytes()).hexdigest(),
+        "root_state_sha256": hashlib.sha256(root_blob).hexdigest(),
+        "root_reading": root,
+        "root_inventory_key": list(root_key),
+        "n_ordinals_in_index": len(hashes),
+        "n_exemplar_blobs": n_blobs,
+        "n_ordinals_with_a_frame_read": len(per_ord),
+        "n_unattributed_blobs": len(unattributed),
+        "n_ordinals_reading_as_dungeon": len(dungeon),
+        "game_over_ordinals": sorted(o for o, v in per_ord.items() if v["game_over"]),
+        "overworld_ordinals": sorted(
+            o for o, v in per_ord.items()
+            if v["map_panel_sig"] == OVERWORLD_AND_CAVE_PANEL_SIG),
+        "dungeon_ordinals": dungeon,
+        "non_dungeon_ordinals": sorted(o for o in per_ord if o not in set(dungeon)),
+        "label_histogram": dict(Counter(v["status_label_row"] for v in per_ord.values())),
+        "map_panel_sig_histogram": dict(Counter(v["map_panel_sig"] for v in per_ord.values())),
+        "distinct_inventory_readings": len(inv_seen),
+        "inventory_histogram": {json.dumps(list(k)): v for k, v in inv_seen.items()},
+        "inventory_events_vs_root": len(inv_events),
+        "inventory_events": inv_events,
+        "per_ordinal": {str(k): v for k, v in sorted(per_ord.items())},
+        "unattributed": unattributed,
+    }
+    Path(out_path).write_text(json.dumps(out, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in out.items()
+                      if k not in ("per_ordinal", "unattributed", "root_reading",
+                                   "inventory_events")}, indent=2))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], sys.argv[3])

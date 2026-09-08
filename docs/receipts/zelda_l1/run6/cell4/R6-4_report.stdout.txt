@@ -1,0 +1,7 @@
+baselines asserted: {"run2_registered": [8, 2, 4], "run3": [8, 3, 5], "run4": [9, 3, 6], "run5": [8, 3, 5]}
+R6-4 elapsed_s=3601 ended_on=clock steps=5591400 sps=1553
+R6-4 PRIMARY F1b=3 points=[[-256, -724], [0, -724], [256, -724]]
+R6-4 lit LEVEL-1 ordinals=10 [0, 1, 2, 3, 4, 6, 9, 10, 11, 12]
+R6-4 deepest confirmed ordinal=11 distance=6
+R6-4 cells=24053 router_picks=21639 route_macros_injected=25132
+R6-4 S-8 proxy ratio=1.1614215074633762 band=>=0.5
