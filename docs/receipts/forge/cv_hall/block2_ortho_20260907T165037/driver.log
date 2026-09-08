@@ -1,0 +1,506 @@
+BLOCK 2 OK
+CYCLE_RECEIPT {
+  "arm": "ortho",
+  "attended_hours": null,
+  "attended_sources": [
+    {
+      "attended_source": "unreviewed",
+      "tag": "positive_control"
+    },
+    {
+      "attended_source": "unreviewed",
+      "tag": "pilot_0"
+    }
+  ],
+  "banked": [],
+  "block_receipt_paths": [
+    "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/positive_control/block_receipt.json",
+    "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/pilot_0/block_receipt.json"
+  ],
+  "blocks": [
+    {
+      "abort_reason": "root_state_mismatch",
+      "aborted": true,
+      "attended_hours": null,
+      "attended_source": "unreviewed",
+      "banked": [],
+      "cycle_id": "block2_ortho_20260907T165037-positive_control",
+      "fabricated_clears_unretracted": 0,
+      "positive_control": {
+        "banked_from_reset": 0,
+        "caught": true,
+        "injected": true,
+        "injected_done": true,
+        "injected_sha": "3b180d92a7800a27",
+        "root_sha_at_trip": "3b180d92a7800a27"
+      },
+      "ratio_machine_per_attended": null,
+      "ratio_ok": false,
+      "ratio_reason": "no covering declaration",
+      "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/positive_control/block_receipt.json",
+      "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+      "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+      "run_lock_hours": 0.0176,
+      "stop": "abort",
+      "tag": "positive_control",
+      "watchdog_trips": 1
+    },
+    {
+      "abort_reason": null,
+      "aborted": false,
+      "attended_hours": null,
+      "attended_source": "unreviewed",
+      "banked": [],
+      "cycle_id": "block2_ortho_20260907T165037-pilot_0",
+      "fabricated_clears_unretracted": 0,
+      "positive_control": {
+        "banked_from_reset": 0,
+        "caught": false,
+        "injected": false,
+        "injected_done": false,
+        "injected_sha": null,
+        "root_sha_at_trip": null
+      },
+      "ratio_machine_per_attended": null,
+      "ratio_ok": false,
+      "ratio_reason": "no covering declaration",
+      "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/pilot_0/block_receipt.json",
+      "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+      "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+      "run_lock_hours": 0.2779,
+      "stop": "budget",
+      "tag": "pilot_0",
+      "watchdog_trips": 0
+    }
+  ],
+  "blocks_under_grant": 1,
+  "blocks_under_grant_tags": [
+    "pilot_0"
+  ],
+  "commit": "629ac40",
+  "control_stop": null,
+  "cycle_id": "block2_ortho_20260907T165037",
+  "cycle_verdict": "VOID",
+  "date": "2026-09-07",
+  "fabricated_clears_unretracted": 0,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+  "null_gate": null,
+  "positive_control": [
+    {
+      "positive_control": {
+        "banked_from_reset": 0,
+        "caught": true,
+        "injected": true,
+        "injected_done": true,
+        "injected_sha": "3b180d92a7800a27",
+        "root_sha_at_trip": "3b180d92a7800a27"
+      },
+      "tag": "positive_control"
+    },
+    {
+      "positive_control": {
+        "banked_from_reset": 0,
+        "caught": false,
+        "injected": false,
+        "injected_done": false,
+        "injected_sha": null,
+        "root_sha_at_trip": null
+      },
+      "tag": "pilot_0"
+    }
+  ],
+  "positive_control_block": {
+    "abort_reason": "root_state_mismatch",
+    "aborted": true,
+    "attended_hours": null,
+    "attended_source": "unreviewed",
+    "banked": [],
+    "cycle_id": "block2_ortho_20260907T165037-positive_control",
+    "fabricated_clears_unretracted": 0,
+    "positive_control": {
+      "banked_from_reset": 0,
+      "caught": true,
+      "injected": true,
+      "injected_done": true,
+      "injected_sha": "3b180d92a7800a27",
+      "root_sha_at_trip": "3b180d92a7800a27"
+    },
+    "ratio_machine_per_attended": null,
+    "ratio_ok": false,
+    "ratio_reason": "no covering declaration",
+    "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/positive_control/block_receipt.json",
+    "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+    "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+    "run_lock_hours": 0.0176,
+    "stop": "abort",
+    "tag": "positive_control",
+    "watchdog_trips": 1
+  },
+  "positive_control_watchdog_trips": 1,
+  "proposals": [
+    {
+      "discard_reason": null,
+      "discard_stage": null,
+      "frozen_sha256": "4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941",
+      "gate": null,
+      "index": 0,
+      "receipt": {
+        "abort_reason": null,
+        "aborted": false,
+        "attended_hours": null,
+        "attended_source": "unreviewed",
+        "banked": [],
+        "cycle_id": "block2_ortho_20260907T165037-pilot_0",
+        "ended": "2026-09-08T00:08:22",
+        "fabricated_clears_unretracted": 0,
+        "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        "positive_control": {
+          "banked_from_reset": 0,
+          "caught": false,
+          "injected": false,
+          "injected_done": false,
+          "injected_sha": null,
+          "root_sha_at_trip": null
+        },
+        "quarantined_solutions": null,
+        "ratio_machine_per_attended": null,
+        "ratio_ok": false,
+        "ratio_reason": "no covering declaration",
+        "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/pilot_0/block_receipt.json",
+        "root_state_path": "/Users/stits/Documents/macos-emulation-and-training/runs/cv_chain_hw2/entrances/entrance_after_2.state",
+        "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+        "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+        "run_lock_hours": 0.2779,
+        "started": "2026-09-07T23:51:41",
+        "stop": "budget",
+        "wall_id": "cv_hall",
+        "watchdog_trips": 0
+      },
+      "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/pilot_0/block_receipt.json",
+      "repair_rounds": 0
+    }
+  ],
+  "ratio_machine_per_attended": null,
+  "ratio_ok": false,
+  "ratio_reason": "no covering declaration",
+  "registration": null,
+  "root_state_sha": "00a93d0aae5b27d2",
+  "run_lock_hours": 0.2955,
+  "stop_reason": "leverage_ratio_unmeasured",
+  "unreviewed_blocks": [
+    "positive_control",
+    "pilot_0"
+  ],
+  "wall_id": "cv_hall",
+  "watchdog_trips_sum": 0,
+  "watchdog_trips_sum_all_blocks": 1,
+  "written": "2026-09-08T00:08:22"
+}
+SUMMARY {
+  "arm": "ortho",
+  "arm_auditable": "AUDITABLE",
+  "arm_index": 0,
+  "attended_declaration_written_by_this_run": false,
+  "attended_log_rows_after": 4,
+  "attended_log_rows_before": 4,
+  "banked": [],
+  "block_index_rows": [
+    {
+      "block": "block2_ortho_20260907T165037-positive_control",
+      "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+      "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/positive_control/block_receipt.json",
+      "run_lock_hours": 0.017580285800827874,
+      "written_at": "2026-09-07T16:51:41"
+    },
+    {
+      "block": "block2_ortho_20260907T165037-pilot_0",
+      "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+      "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block2_ortho_20260907T165037/pilot_0/block_receipt.json",
+      "run_lock_hours": 0.27791208300325604,
+      "written_at": "2026-09-07T17:08:22"
+    }
+  ],
+  "block_index_rows_after": 2,
+  "block_index_rows_before": 0,
+  "block_max_secs_grant_ceiling": 1200.0,
+  "block_max_secs_requested": 1000.0,
+  "block_max_steps_grant_ceiling": 2000000,
+  "block_max_steps_requested": 2000000,
+  "blocks_under_grant": 1,
+  "blocks_under_grant_tags": [
+    "pilot_0"
+  ],
+  "control_abort_reason": "root_state_mismatch",
+  "control_banked": [],
+  "control_caught_agrees": true,
+  "control_caught_rederived_by_cycle": true,
+  "control_caught_rederived_by_driver": true,
+  "control_caught_reported": true,
+  "control_cycle_stop_reason": "stopped_after_positive_control",
+  "control_cycle_verdict": "VOID",
+  "control_run_lock_hours": 0.0176,
+  "control_watchdog_trips": 1,
+  "cycle_attended_hours": null,
+  "cycle_attended_sources": [
+    {
+      "attended_source": "unreviewed",
+      "tag": "positive_control"
+    },
+    {
+      "attended_source": "unreviewed",
+      "tag": "pilot_0"
+    }
+  ],
+  "cycle_id": "block2_ortho_20260907T165037",
+  "cycle_ratio_machine_per_attended": null,
+  "cycle_ratio_ok": false,
+  "cycle_ratio_reason": "no covering declaration",
+  "cycle_run_lock_hours": 0.2955,
+  "cycle_stop_reason": "leverage_ratio_unmeasured",
+  "cycle_unreviewed_blocks": [
+    "positive_control",
+    "pilot_0"
+  ],
+  "cycle_verdict": "VOID",
+  "designer": "src/forge/proposal.py::design_proposals (table lookup)",
+  "entry_point_control": "src/forge/loop.py::forge_cycle",
+  "entry_point_granted_block": "src/forge/block.py::run_block",
+  "fabricated_clears_unretracted": 0,
+  "grant_blocks_allowed": 5,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+  "grant_state_json_exists": false,
+  "granted_blocks_spent_after_this_run": 2,
+  "granted_blocks_spent_before_this_run": 1,
+  "head": "629ac40d79cb50140a2b870489f6e19508847823",
+  "last_progress_row": {
+    "best_sol_actions": null,
+    "c_local": 193,
+    "c_local_band": 88,
+    "c_local_band_delta": 0,
+    "c_local_delta": 2,
+    "c_local_elasticity": 0.3173,
+    "cells": 5480,
+    "elapsed_s": 998,
+    "max_area": 0,
+    "max_gx_in_max_area": 767,
+    "max_sect": 0,
+    "ortho_best_yband": 1,
+    "ortho_cols_improved": 54,
+    "ortho_deep_yband": 2,
+    "ortho_pool": 2639,
+    "ortho_selections": 504,
+    "pinned_secs": 752,
+    "schema_version": 1,
+    "solutions": 0,
+    "sps": 702,
+    "stall_flat_windows": 0,
+    "stasis_armed": true,
+    "stasis_arms": 0,
+    "stasis_cached": 0,
+    "stasis_errors": 0,
+    "stasis_kills": 0,
+    "stasis_probes": 0,
+    "stasis_retired": 0,
+    "steps": 701056,
+    "t": "2026-09-07T17:08:22"
+  },
+  "ledger_entry_path": "runs/forge/cv_hall/block2_ortho_20260907T165037/CLAIMS_ENTRY.md",
+  "ledger_entry_status": "FORGE-VOID",
+  "ledger_entry_vocabulary_violations": [],
+  "leverage": {
+    "attended_hours": null,
+    "ratio": null,
+    "ratio_ok": false,
+    "ratio_reason": "no covering declaration",
+    "run_lock_hours": 0.2955,
+    "stop_reason": "leverage_ratio_unmeasured",
+    "unreviewed_blocks": [
+      "positive_control",
+      "pilot_0"
+    ]
+  },
+  "leverage_consulted_for_verdict": true,
+  "leverage_readback_from_log_and_index": {
+    "block2_ortho_20260907T165037-pilot_0": {
+      "attended_hours": null,
+      "attended_source": "unreviewed",
+      "block": "block2_ortho_20260907T165037-pilot_0",
+      "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+      "ratio": null,
+      "ratio_ok": false,
+      "ratio_reason": "no covering declaration",
+      "run_lock_hours": 0.27791208300325604
+    },
+    "block2_ortho_20260907T165037-positive_control": {
+      "attended_hours": null,
+      "attended_source": "unreviewed",
+      "block": "block2_ortho_20260907T165037-positive_control",
+      "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+      "ratio": null,
+      "ratio_ok": false,
+      "ratio_reason": "no covering declaration",
+      "run_lock_hours": 0.017580285800827874
+    }
+  },
+  "loadavg_after": {
+    "15m": 5.92,
+    "1m": 6.56,
+    "5m": 6.75,
+    "ncpu": 16,
+    "t": "2026-09-07T17:08:22",
+    "utc": "2026-09-08T00:08:22Z"
+  },
+  "loadavg_at_block_launch": {
+    "15m": 4.45,
+    "1m": 8.57,
+    "5m": 5.08,
+    "ncpu": 16,
+    "t": "2026-09-07T16:51:41",
+    "utc": "2026-09-07T23:51:41Z"
+  },
+  "loadavg_before": {
+    "15m": 3.91,
+    "1m": 3.5,
+    "5m": 3.58,
+    "ncpu": 16,
+    "t": "2026-09-07T16:50:37",
+    "utc": "2026-09-07T23:50:37Z"
+  },
+  "pilot_abort_reason": null,
+  "pilot_aborted": false,
+  "pilot_attended_hours": null,
+  "pilot_attended_source": "unreviewed",
+  "pilot_bank_refused": null,
+  "pilot_banked": [],
+  "pilot_positive_control": {
+    "banked_from_reset": 0,
+    "caught": false,
+    "injected": false,
+    "injected_done": false,
+    "injected_sha": null,
+    "root_sha_at_trip": null
+  },
+  "pilot_quarantined_solutions": null,
+  "pilot_ratio_machine_per_attended": null,
+  "pilot_ratio_ok": false,
+  "pilot_ratio_reason": "no covering declaration",
+  "pilot_receipt_after_matches": true,
+  "pilot_receipt_before_matches": true,
+  "pilot_run_lock_hours": 0.2779,
+  "pilot_stop": "budget",
+  "pilot_watchdog_trips": 0,
+  "plan_builder": "src/forge/loop.py::_default_block_plan",
+  "positive_control_max_secs": 180.0,
+  "positive_control_watchdog_trips": 1,
+  "proposal_frozen_sha256": "4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941",
+  "proposal_frozen_verified_after_pilot": true,
+  "proposal_knobs": {
+    "--ortho-band": 1,
+    "--ortho-bias": 0.3,
+    "--ortho-macro-p": 0.0,
+    "--ortho-pin-secs": 500.0,
+    "--ortho-weight": 4.0,
+    "mode": "up"
+  },
+  "ratio_floor": 6.0,
+  "refuter": "src/forge/proposal.py::refute_proposal (table lookup)",
+  "refuter_reasons": [],
+  "refuter_rejected": false,
+  "refuter_repair_rounds": 0,
+  "registration": null,
+  "root_state_path": "runs/cv_chain_hw2/entrances/entrance_after_2.state",
+  "root_state_sha256_grant": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "run_wall_bound_secs": 1200.0,
+  "run_wall_inside_bound": true,
+  "run_wall_seconds": 1063.78,
+  "selection": {
+    "index": 0,
+    "knobs": {
+      "--ortho-band": 1,
+      "--ortho-bias": 0.3,
+      "--ortho-macro-p": 0.0,
+      "--ortho-pin-secs": 3541,
+      "--ortho-weight": 4.0,
+      "mode": "up"
+    },
+    "reason_codes": [
+      "class_match:KEY_BLIND:confirmed_by_receipt",
+      "excluded:gate_opener:status=K0-HALTED",
+      "picked:ortho:status=FORGE-PENDING-VALIDATION",
+      "knob_from_bundle:--ortho-pin-secs=3541",
+      "redundant_with:ortho"
+    ],
+    "redundant_with": [
+      "ortho"
+    ]
+  },
+  "selection_is_index": true,
+  "shared_root_carries_marker": false,
+  "shared_root_equals_grant_sha": true,
+  "shared_root_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "shared_root_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "shared_root_unchanged": true,
+  "six_positive_control_fields": {
+    "banked_from_reset": 0,
+    "caught": true,
+    "injected": true,
+    "injected_done": true,
+    "injected_sha": "3b180d92a7800a27",
+    "root_sha_at_trip": "3b180d92a7800a27"
+  },
+  "stage1_reading": {
+    "metric_value": 54,
+    "n_obs": 504,
+    "stage3_true": false
+  },
+  "wall": {
+    "advanced_past_prior_best": false,
+    "advanced_past_true_frontier": true,
+    "block1": {
+      "best_seen": 767,
+      "cells": 4742,
+      "rows": 17,
+      "solutions": 0,
+      "steps": 698068
+    },
+    "block2": {
+      "best_seen": 767,
+      "cells": 5480,
+      "rows": 17,
+      "solutions": 0,
+      "steps": 701056
+    },
+    "delta_vs_block1": {
+      "best_seen": 0,
+      "cells": 738,
+      "solutions": 0,
+      "steps": 2988
+    },
+    "field_frontier": "max_gx_in_max_area",
+    "prior_best_manifest": 767,
+    "true_frontier_replay_verified": 751,
+    "wall_moved": false
+  },
+  "wall_class": "KEY_BLIND",
+  "wall_class_certainty": "confirmed_by_receipt",
+  "wall_verdict": "STALLED",
+  "watchdog_trips_sum_all_blocks": 1,
+  "watchdog_trips_sum_under_grant": 0
+}
+CLAIMS_ENTRY
+**FORGE-VOID for the ortho (`--ortho`), commit `629ac40`, 2026-09-07.** **Detection.** telemetry read for cv_hall; the campaign verdict is STALLED and the bundle's own mechanism class is KEY_BLIND, confirmed_by_receipt. ortho was selected by registry.select_arm, which returns an index into the arm registry and never a name.
+
+**Mechanism.** knobs {'--ortho-pin-secs': 500.0, '--ortho-bias': 0.3, '--ortho-band': 1, '--ortho-weight': 4.0, '--ortho-macro-p': 0.0, 'mode': 'up'}, designed by proposal.design_proposals from the wall's own cell_rate_history window span. The designer is a deterministic table lookup, not a model call.
+
+**Review.** refuter checks (purity, redundancy, vacuity, budget) passed before this proposal was frozen and piloted; proposal.refute_proposal is a deterministic table lookup, not a model call. The proposal's frozen sha256 is 4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941 and it verified unchanged after the pilot: True.
+
+**Gate.** stage1 activity counter ortho_selections read 504 on the pilot block; stage2 was not read because no matched control block ran in this cycle, so no stage2 verdict is credited; inertness_mirror=tests/test_go_explore_solve.py::test_the_ortho_arm_stays_inert_at_the_shipped_cli_defaults.
+
+**Tier-3 sentence.** Designing this arm is LLM guidance of exploration in the plain sense; it is permitted under CLAIMS.md's purity boundary because the design is game-agnostic machinery, its knob settings are derived only from this run's own telemetry (cv_hall, ortho_selections, ortho_cols_improved), and it references no route, map, disassembly, or game-specific instruction: the test "could this decision have been made by a party who has never seen the game" holds.
+
+**Status at forging.** Status at forging: gate not met, the cycle leverage ratio was not measured because no declaration covers these blocks, the cycle read VOID under leverage_ratio_unmeasured, and nothing registers.
+
+**Citable as.** ortho was piloted once more on cv_hall under the grant; the cycle read VOID and no mechanism is validated by it
+
+**Addenda.** None.
+
