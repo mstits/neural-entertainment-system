@@ -1,0 +1,25 @@
+run zelda_l1 run 6 cell R6-6
+cell R6-6
+position 6
+arm router_on
+launched_utc 2026-09-08T22:12:39Z
+t0_epoch 1788905559.640631
+solver_pid 23180
+seed 9012
+room_bias 0.25
+workers 8
+minutes 60
+max_steps 6000000
+resume_archive none
+hw_flags none
+repo_commit a63f1f0c69970ade4ca407a4716fb7ee33279866
+profile_path configs/zelda_l1_roomgraph_run3.yaml
+profile_sha256 abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8
+root_path docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin
+root_sha256 528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0
+rom_path roms/Legend of Zelda, The (USA) (Rev A).nes
+rom_sha256 89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e
+solver_path scripts/go_explore_solve.py
+solver_sha256 dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10
+out_dir /Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell6/run6/R6-6
+argv caffeinate -is .venv/bin/python scripts/go_explore_solve.py --out /Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell6/run6/R6-6 --root-state docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin --profile configs/zelda_l1_roomgraph_run3.yaml --workers 8 --minutes 60 --seed 9012 --max-steps 6000000 --room-bias 0.25
