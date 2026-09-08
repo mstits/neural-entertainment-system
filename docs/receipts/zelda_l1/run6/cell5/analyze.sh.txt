@@ -1,0 +1,20 @@
+#!/bin/zsh
+# Post-run adjudication for run 6 cell R6-5.
+# rooms_frame_test.py is byte-identical to the copy runs 4 and 5 committed
+# (sha256 22a14d86a2eeafc359c1b10a4e0dbfb1c57b0161bb773d650e65cae131594b75),
+# which is what makes this cell's primary the same reading as theirs.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell5"
+OUT="$S/run6/R6-5"
+P="$R/.venv/bin/python"
+ROOT="$R/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+cd "$R"
+
+"$P" "$S/scripts/rooms_frame_test.py" "$OUT/room_index.json" "$ROOT" "$S/rooms_frame_test.json" \
+  > "$S/rooms_frame_test.stdout.txt"
+
+"$P" "$S/scripts/cell5_report.py" "$OUT" "$S" "$S/rooms_frame_test.json" "$S/R6-5_report.json" \
+  | tee "$S/R6-5_report.stdout.txt"
+
+print -r -- "analysis done"
