@@ -1,0 +1,8 @@
+# pre-launch record for run 6 cell R6-2
+checked_utc 2026-09-08T18:10:49Z
+loadavg_raw { 2.60 4.88 7.12 }
+loadavg_1min 2.60
+loadavg_1min_limit 8
+loadavg_under_limit true
+pgrep_f_go_explore_solve_raw <empty>
+solver_processes_running 0

@@ -1,0 +1,38 @@
+#!/bin/zsh
+# Stage run 6 cell R6-2's receipts into the repo. Copies only; no commit here.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell2"
+OUT="$S/run6/R6-2"
+D="$R/docs/receipts/zelda_l1/run6/cell2"
+mkdir -p "$D"
+
+# Section 8's four required solver artifacts
+cp "$OUT/progress.jsonl"      "$D/progress.jsonl"
+cp "$OUT/room_index.json"     "$D/room_index.json"
+cp "$OUT/archive.stats.json"  "$D/archive.stats.json"
+cp "$OUT/roots.json"          "$D/roots.json"
+cp "$OUT/stasis.json"         "$D/stasis.json"
+
+# Section 13's per-cell additions
+cp "$S/seed.txt"              "$D/seed.txt"
+cp "$S/root_verify.txt"       "$D/root_verify.txt"
+cp "$S/prelaunch_check.txt"   "$D/prelaunch_check.txt"
+cp "$S/loadavg_timeline.txt"  "$D/loadavg_timeline.txt"
+cp "$S/R6-2.stdout.log"       "$D/R6-2.stdout.log"
+cp "$S/rooms_frame_test.json" "$D/rooms_frame_test.json"
+
+# the adjudication, and every script as run, verbatim
+cp "$S/R6-2_report.json"            "$D/R6-2_report.json"
+cp "$S/R6-2_report.stdout.txt"      "$D/R6-2_report.stdout.txt"
+cp "$S/rooms_frame_test.stdout.txt" "$D/rooms_frame_test.stdout.txt"
+cp "$S/scripts/launch.sh"           "$D/launch.sh.txt"
+cp "$S/scripts/loadavg_logger.sh"   "$D/loadavg_logger.sh.txt"
+cp "$S/scripts/analyze.sh"          "$D/analyze.sh.txt"
+cp "$S/scripts/stage.sh"            "$D/stage.sh.txt"
+cp "$S/scripts/cell2_report.py"     "$D/cell2_report.py.txt"
+cp "$S/scripts/rooms_frame_test.py" "$D/rooms_frame_test.py.txt"
+
+chmod 644 "$D"/*
+print -r -- "staged to $D"
+ls -la "$D"

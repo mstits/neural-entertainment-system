@@ -1,0 +1,323 @@
+{
+  "run": "zelda_l1 run 6",
+  "cell": "R6-2",
+  "position": 2,
+  "arm": "router_on",
+  "seed": 1234,
+  "room_bias": 0.25,
+  "minutes": 60,
+  "workers": 8,
+  "max_steps": 6000000,
+  "profile": "configs/zelda_l1_roomgraph_run3.yaml",
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell2/run6/R6-2",
+  "scratch_dir": "/Volumes/backup 2026/agent-scratch/zelda-run6-2026-09-08/cell2",
+  "progress_rows": 60,
+  "progress_sha256": "72fc085832850426e73c2157ab4656a16b471d43fcb490beb598ba29758fe57f",
+  "room_index_sha256": "c083f0152c704fc368a48b7c03da46717c838d6be0509680a0ba7311e5d856b4",
+  "rooms_frame_test_sha256": "8750bd418823314a5e0faa33615bdef13d38617551335f807b18071a308c014b",
+  "seed_txt_sha256": "b1f56bae9ba402687a526d19eedba8af464f01a09035c129e5414eba858843e7",
+  "baselines_rederived_from_committed_receipts": {
+    "run2_registered": {
+      "n60": 30,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 2,
+      "F1b_points": [
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        23
+      ],
+      "deepest_confirmed_ordinal": 25,
+      "deepest_confirmed_distance": 4
+    },
+    "run3": {
+      "n60": 12,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 5
+    },
+    "run4": {
+      "n60": 13,
+      "lit_level_1_at_60": 9,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        9
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 6,
+      "committed_report_agrees": true
+    },
+    "run5": {
+      "n60": 10,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        4
+      ],
+      "deepest_confirmed_ordinal": 9,
+      "deepest_confirmed_distance": 5,
+      "committed_report_agrees": true
+    }
+  },
+  "at_60_minutes": {
+    "note": "a 60-minute cell's end-of-run index IS its 60-minute index, so no room_index_min60.json snapshot is taken and no ordinal's bbox can grow after the mark",
+    "progress_row": {
+      "schema_version": 1,
+      "t": "2026-09-08T12:10:51",
+      "elapsed_s": 3601,
+      "cells": 34259,
+      "max_area": 255,
+      "sel_deep": 0,
+      "max_gx_in_max_area": 240,
+      "max_sect": 16,
+      "solutions": 0,
+      "best_sol_actions": null,
+      "steps": 5592032,
+      "sps": 1553,
+      "stall_flat_windows": 0,
+      "c_local": 1915,
+      "c_local_band": 1915,
+      "c_local_delta": 11,
+      "c_local_band_delta": 11,
+      "c_local_elasticity": 0.4681,
+      "stasis_armed": false,
+      "door_macros_injected": 1299,
+      "max_room": 255,
+      "rooms": 44,
+      "rooms_flat_windows": 3,
+      "edges_pan": 6,
+      "edges_fade": 58,
+      "warps_vetoed": 12240,
+      "aliased": 16,
+      "room_cap_hits": 0,
+      "settle_rejects": 14413,
+      "artic": 14,
+      "router_picks": 21750,
+      "route_macros_injected": 25340,
+      "room_edges_committed": 26961,
+      "room_edges_dropped": 0,
+      "room_restore_transits": 0,
+      "one_way_door_kills": 35
+    },
+    "elapsed_s": 3601,
+    "ended_on": "clock",
+    "cells": 34259,
+    "ordinals_reported": 44,
+    "ordinals_from_index": 44,
+    "graph_from_index": {
+      "root_ordinal": 0,
+      "n_ordinals": 44,
+      "reached_directed": 27,
+      "depth_directed": 11
+    },
+    "deepest_frame_confirmed_dungeon_room": {
+      "deepest_confirmed_ordinal": 36,
+      "deepest_confirmed_distance": 11,
+      "deepest_confirmed_room_hash": "d63f6a2202bbef10",
+      "confirmed_ordinals_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        17,
+        18,
+        21,
+        24,
+        25,
+        27,
+        29,
+        30,
+        33,
+        35,
+        36,
+        38,
+        39,
+        40
+      ],
+      "confirmed_ordinals_not_reached": [
+        5,
+        12,
+        19,
+        22,
+        26,
+        32,
+        37,
+        41
+      ]
+    },
+    "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": 32,
+    "lit_level_1_ordinals": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      21,
+      22,
+      24,
+      25,
+      26,
+      27,
+      29,
+      30,
+      32,
+      33,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41
+    ],
+    "distinct_at_rest_screens_F1b": 7,
+    "F1b_points": [
+      [
+        -256,
+        -1086
+      ],
+      [
+        -256,
+        -724
+      ],
+      [
+        0,
+        -1086
+      ],
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -1086
+      ],
+      [
+        256,
+        -724
+      ]
+    ],
+    "F1b_moving_ordinals": [
+      1,
+      10,
+      15,
+      16,
+      18,
+      24,
+      25,
+      29,
+      30,
+      35,
+      38,
+      40
+    ],
+    "router_picks": 21750,
+    "route_macros_injected": 25340,
+    "s8_near_side_share_proxy": {
+      "ratio": 1.1650574712643678,
+      "band": ">=0.5",
+      "registered_reading": "the near test is not the binding constraint"
+    },
+    "one_way_door_kills": 35,
+    "death_kills": null,
+    "telemetry": {
+      "rooms": 44,
+      "edges_pan": 6,
+      "edges_fade": 58,
+      "warps_vetoed": 12240,
+      "room_edges_committed": 26961,
+      "room_edges_dropped": 0,
+      "room_cap_hits": 0,
+      "settle_rejects": 14413,
+      "steps": 5592032,
+      "sps": 1553,
+      "rooms_flat_windows": 3,
+      "sel_deep": 0,
+      "max_area": 255,
+      "solutions": 0,
+      "door_macros_injected": 1299
+    }
+  },
+  "loadavg_1min": {
+    "samples": 16,
+    "min": 2.6,
+    "max": 10.43,
+    "mean": 7.2494
+  }
+}
