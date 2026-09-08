@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Bank the flagship tape's action-alphabet gap.
+
+Compares the full_tape.npy action bytes against the two action_space
+bitmask sets declared in configs/mario_1_1_v27_seed3.yaml (the 6-way
+alphabet the flagship campaign trained/replayed under) and
+configs/smb_4_4_micro.yaml (the wider 11-way alphabet).
+
+Both sets are derived from the YAMLs through the same
+action_space_to_bitmasks() / BUTTON_NAME_TO_BIT encoding the trainer
+and replayer use (src/training/profile_utils.py), not hardcoded, so a
+wrong encoding in either config would change the printed sets rather
+than silently reproducing the expected numbers.
+
+Run from the repo root:
+    .venv/bin/python docs/receipts/full_run/action_alphabet.py.txt
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+
+def repo_root() -> Path:
+    # Walk up from cwd, then from this file's own location, until we
+    # find a directory containing src/training/profile_utils.py, so
+    # this runs correctly both from its committed location under
+    # docs/receipts/full_run/ (cwd == repo root, the documented
+    # invocation) and from any other cwd, and so the src.training
+    # import below resolves regardless of the caller's cwd.
+    marker = Path("src") / "training" / "profile_utils.py"
+    for base in [Path.cwd().resolve(), Path(__file__).resolve()]:
+        for candidate in [base, *base.parents]:
+            if (candidate / marker).exists():
+                return candidate
+    raise SystemExit(
+        "could not locate repo root from cwd "
+        f"{Path.cwd()} or file {Path(__file__).resolve()}"
+    )
+
+
+sys.path.insert(0, str(repo_root()))
+from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
+
+
+def main() -> None:
+    root = repo_root()
+    receipts_dir = root / "docs" / "receipts" / "full_run"
+
+    tape = np.load(receipts_dir / "full_tape.npy")
+    receipts = json.loads((receipts_dir / "receipts.json").read_text())
+
+    flagship_cfg = yaml.safe_load(
+        (root / "configs" / "mario_1_1_v27_seed3.yaml").read_text()
+    )
+    wide_cfg = yaml.safe_load(
+        (root / "configs" / "smb_4_4_micro.yaml").read_text()
+    )
+
+    six_way = set(action_space_to_bitmasks(flagship_cfg["action_space"]))
+    eleven_way = set(action_space_to_bitmasks(wide_cfg["action_space"]))
+
+    assert len(six_way) == 6, f"expected 6 masks in flagship config, got {len(six_way)}: {sorted(six_way)}"
+    assert len(eleven_way) == 11, f"expected 11 masks in wide config, got {len(eleven_way)}: {sorted(eleven_way)}"
+
+    values = tape.tolist()
+    distinct = sorted(set(values))
+
+    outside_6 = sum(1 for v in values if v not in six_way)
+    outside_11 = sum(1 for v in values if v not in eleven_way)
+
+    print(f"tape steps: {len(values)}")
+    print(f"distinct masks observed: {len(distinct)} -> {distinct}")
+    print(f"6-way set (mario_1_1_v27_seed3.yaml): {sorted(six_way)}")
+    print(f"11-way set (smb_4_4_micro.yaml): {sorted(eleven_way)}")
+    print(f"outside 6-way: {outside_6} outside 11-way: {outside_11}")
+
+    outside_11_masks = sorted({v for v in values if v not in eleven_way})
+    print(f"masks outside 11-way: {outside_11_masks}")
+
+    # Per-level breakdown against receipts.json's end_step boundaries.
+    prev = 0
+    rows = []
+    for lv in receipts["levels"]:
+        end = lv["end_step"]
+        seg = values[prev:end]
+        n = len(seg)
+        out6 = sum(1 for v in seg if v not in six_way)
+        pct = (100.0 * out6 / n) if n else 0.0
+        rows.append((lv["level"], prev, end, n, out6, pct))
+        prev = end
+
+    assert prev == len(values), f"level end_steps cover {prev} of {len(values)} tape steps"
+
+    for level, start, end, n, out6, pct in rows:
+        print(f"level {level}: steps {start}-{end} ({n}) outside_6way={out6} ({pct:.1f}%)")
+
+    min_row = min(rows, key=lambda r: r[5])
+    max_row = max(rows, key=lambda r: r[5])
+    print(f"min outside-6way%: {min_row[0]} {min_row[5]:.1f}%")
+    print(f"max outside-6way%: {max_row[0]} {max_row[5]:.1f}%")
+    print(f"tape_sha256: {receipts['tape_sha256']}")
+
+
+if __name__ == "__main__":
+    main()

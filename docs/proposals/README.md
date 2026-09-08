@@ -141,6 +141,19 @@ These are operational handoff notes, not designs. Each is accurate only for the 
 
 ---
 
+## 12. Flagship-tape imitation-learning pre-registration
+
+`docs/receipts/full_run/full_tape.npy` is a complete, verified 32-level
+clear (31,202 steps, cold boot). Before any campaign turns it into a
+LEARNED-ledger policy, this section tracks the pre-registration that
+checks the idea against the project's own banked negatives first.
+
+| Doc | Date | Status |
+|---|---|---|
+| `FLAGSHIP_TAPE_PREREG_2026-09-08.md` | 2026-09-08 | **ACTIVE (STOP record, no campaign authorized).** Checks a flagship-tape BC-clone attempt against three banked negatives (`DOSSIER_V3_2026-07-23.md:186-190`, `CLAIMS.md:1629-1645`, `CLAIMS.md:1950-1979`) and finds the mechanism identical to all three; the only actual difference is the action alphabet (11-way vs the 6-way every LEARNED checkpoint uses), a lineage cost rather than a fix. Declares the pass bar (0.68 pooled, two seeds) and the ledger tier (Tier 1) a real attempt would need, for whichever later document proposes DAgger relabelling instead of static cloning. |
+
+---
+
 ## Notes on accuracy for future readers
 
 - Several documents in this directory are **living documents amended in

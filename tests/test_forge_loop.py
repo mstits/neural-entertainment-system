@@ -223,6 +223,60 @@ def test_gate_reports_control_crossing_as_falsifier():
     assert gate["verdict"] == "MECHANISM_FAIL"
 
 
+def test_stage2_is_unreachable_from_the_five_committed_pilot_readings():
+    """The five committed cv_hall ortho pilots (blocks 1-5) read
+    ortho_cols_improved 53, 54, 53, 53, 54 -- three 53s and two 54s.
+    Every ordered pairing of one reading as pilot against another as
+    control tops out at delta 1 (54 vs 53, six of the twenty pairs);
+    the rest land at delta 0. Against stage 2's threshold of 8
+    (registry.py's ``ortho_cols_improved>=8``), stage 2 was
+    arithmetically unreachable from these five readings before block 1
+    even launched -- not a property of any one block's pairing.
+    Corrupt: `delta >= threshold` to `delta >= threshold - 8` at
+    loop.py:220 (the same corruption `test_gate_validated_only_over_
+    threshold` guards) -- the effective threshold drops to 0 and every
+    delta>=0 pair (14 of the 20, all but the six delta==-1 pairs) flips
+    to MECHANISM_VALIDATED, failing this test. That corruption is not
+    scoped to this fixture: it also fails
+    test_gate_validated_only_over_threshold and
+    test_gate_reports_control_crossing_as_falsifier and
+    test_gate_discard_rows_also_carry_forge_void_marker, because all
+    four exercise the same shared threshold check.
+    """
+    block_dirs = sorted(
+        ROOT.glob("docs/receipts/forge/cv_hall/block[1-5]_ortho_*")
+    )
+    progress_paths = [d / "pilot_0" / "progress.jsonl" for d in block_dirs]
+    if len(block_dirs) < 5 or not all(p.exists() for p in progress_paths):
+        pytest.skip("docs/receipts/forge/cv_hall block1-5 pilot_0/progress.jsonl "
+                     "receipt tree not present")
+
+    readings = []
+    for progress in progress_paths:
+        last_row = json.loads(progress.read_text().splitlines()[-1])
+        readings.append(last_row["ortho_cols_improved"])
+
+    assert readings == [53, 54, 53, 53, 54]
+
+    proposal = _gate_proposal(threshold=8)
+    max_delta = 0
+    for i in range(len(readings)):
+        for j in range(len(readings)):
+            if i == j:
+                continue
+            pilot = {"n_obs": 1, "metric_value": readings[i],
+                      "stage3_true": False}
+            control = {"n_obs": 1, "metric_value": readings[j],
+                        "stage3_true": False}
+            gate = loop_mod.forge_gate(proposal, pilot, control)
+            max_delta = max(max_delta, abs(readings[i] - readings[j]))
+            assert gate["verdict"] == "MECHANISM_FAIL", (
+                f"pilot={readings[i]} control={readings[j]} -> "
+                f"{gate['verdict']}"
+            )
+    assert max_delta == 1
+
+
 # ---------------------------------------------------------------------
 # refute_proposal -- the four fixed refuter checks
 # ---------------------------------------------------------------------
