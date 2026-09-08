@@ -1,0 +1,247 @@
+"""Adjudication for run 6 cell R6-3, by the method section 13 of
+docs/receipts/zelda_l1/run6/PREREG_2026-09-08.md names.
+
+Method-matched or it is not a comparison: runs 2 to 5's own 60-minute values
+are re-derived from their committed receipts and ASSERTED before any run 6
+number is reported, which is the check run5_report.py already performs.
+
+Reported for this cell:
+  * primary   F1b, distinct at-rest lit LEVEL-1 screens at 60 minutes, by the
+              run 4 frame test. For a 60-minute cell the end-of-run index IS
+              the 60-minute index, so no snapshot is taken and no bbox can
+              grow after the mark.
+  * secondary deepest frame-confirmed dungeon room (directed BFS distance from
+              the root ordinal over room_index.json adj, restricted to lit
+              LEVEL-1 ordinals), cells, router_picks, route_macros_injected,
+              the S-8 near-side share proxy, and the shipped telemetry.
+
+    python cell3_report.py <out_dir> <scratch_dir> <rooms_frame_test.json> <report.json>
+"""
+import hashlib
+import json
+import sys
+from collections import deque
+from pathlib import Path
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+RCPT = REPO / "docs/receipts/zelda_l1"
+
+# Section 13's baseline tables, quoted here only so the re-derivation has
+# something to be asserted AGAINST. Every number below is recomputed from the
+# committed receipts; a mismatch aborts before a single run 6 value is written.
+BASE_F1B = {"run2_registered": 2, "run3": 3, "run4": 3, "run5": 3}
+BASE_LIT = {"run2_registered": 8, "run3": 8, "run4": 9, "run5": 8}
+BASE_DEPTH = {"run2_registered": (25, 4), "run3": (10, 5), "run4": (10, 6), "run5": (9, 5)}
+BASE_CELLS = {"run3": 28737, "run4": 23358, "run5": 22782}
+IDX60 = {"run2_registered": "room_index.json", "run3": "room_index_min60.json",
+         "run4": "room_index_min60.json", "run5": "room_index_min60.json"}
+
+
+def sha256(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def forward_adj(index):
+    fwd = {}
+    for s_, d in (index.get("adj") or {}).items():
+        for t_ in d:
+            fwd.setdefault(int(s_), set()).add(int(t_))
+    return fwd
+
+
+def bfs(index, root=0):
+    fwd = forward_adj(index)
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+
+def at_rest(meta, ordinals):
+    """F1b: distinct meta.bbox points whose two corners are equal."""
+    groups, moving = {}, []
+    for o in ordinals:
+        m = meta.get(str(o))
+        b = tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+        if b is None:
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            groups.setdefault((b[0], b[1]), []).append(int(o))
+        else:
+            moving.append(int(o))
+    return len(groups), sorted(groups), sorted(moving)
+
+
+def lit_ordinals(frame_test):
+    return sorted(int(o) for o in (frame_test.get("dungeon_ordinals") or []))
+
+
+def rederive_baselines():
+    """Runs 2 to 5 at their own 60-minute mark, from their own committed files."""
+    out = {}
+    for run in ("run2_registered", "run3", "run4", "run5"):
+        ft = json.loads((RCPT / run / "rooms_frame_test.json").read_text())
+        idx = json.loads((RCPT / run / IDX60[run]).read_text())
+        n60 = len(idx["hashes"])
+        sel = [o for o in lit_ordinals(ft) if o < n60]
+        f1b, pts, moving = at_rest(idx.get("meta") or {}, sel)
+        dist = bfs(idx)
+        reached = {o: dist[o] for o in sel if o in dist}
+        deep = max(reached.items(), key=lambda kv: kv[1]) if reached else (None, None)
+        out[run] = {"n60": n60, "lit_level_1_at_60": len(sel), "F1b_at_60": f1b,
+                    "F1b_points": [list(p) for p in pts], "moving_ordinals": moving,
+                    "deepest_confirmed_ordinal": deep[0],
+                    "deepest_confirmed_distance": deep[1]}
+        assert f1b == BASE_F1B[run], (run, "F1b", f1b, BASE_F1B[run])
+        assert len(sel) == BASE_LIT[run], (run, "lit", len(sel), BASE_LIT[run])
+        assert (deep[0], deep[1]) == BASE_DEPTH[run], (run, "depth", deep, BASE_DEPTH[run])
+
+    # Independent check on the re-derivation: runs 4 and 5's own committed
+    # reports carry the same two numbers, written by a different script.
+    for run in ("run4", "run5"):
+        a = json.loads((RCPT / run / f"{run}_report.json").read_text())["at_60_minutes"]
+        assert a["distinct_at_rest_screens_F1b"] == out[run]["F1b_at_60"], run
+        assert a["deepest_frame_confirmed_dungeon_room"]["deepest_confirmed_distance"] \
+            == out[run]["deepest_confirmed_distance"], run
+        assert a["cells"] == BASE_CELLS[run], run
+        out[run]["committed_report_agrees"] = True
+    return out
+
+
+def main():
+    out_dir, scratch, ft_path, dest = (Path(a) for a in sys.argv[1:5])
+
+    baselines = rederive_baselines()      # asserts before anything below runs
+
+    rows = [json.loads(l) for l in (out_dir / "progress.jsonl").read_text().splitlines() if l.strip()]
+    final = rows[-1]
+    ft = json.loads(ft_path.read_text())
+    idx = json.loads((out_dir / "room_index.json").read_text())
+    meta = idx.get("meta") or {}
+    n = len(idx["hashes"])
+
+    sel = [o for o in lit_ordinals(ft) if o < n]
+    f1b, pts, moving = at_rest(meta, sel)
+
+    dist = bfs(idx)
+    reached = {o: dist[o] for o in sel if o in dist}
+    deep_ord, deep_d = max(reached.items(), key=lambda kv: kv[1]) if reached else (None, None)
+    hashes = idx["hashes"]
+    deep_hash = hashes[deep_ord] if deep_ord is not None and deep_ord < len(hashes) else None
+
+    picks = final.get("router_picks")
+    injected = final.get("route_macros_injected")
+    # S-8's near-side share proxy: route_macros_injected / router_picks, with the
+    # registered bands >= 0.5 and <= 0.05. Undefined when the router never picked,
+    # which is the router-off arm by construction.
+    if picks:
+        ratio = injected / picks
+        band = ">=0.5" if ratio >= 0.5 else ("<=0.05" if ratio <= 0.05 else "between")
+        reading = {">=0.5": "the near test is not the binding constraint",
+                   "<=0.05": "the near test is selective and S-8's near claim does not hold at near: 24",
+                   "between": "reported as measured, with no verdict either way"}[band]
+    else:
+        ratio, band = None, "undefined"
+        reading = ("router_picks is 0, so the ratio is undefined. This is the "
+                   "router-off arm at --room-bias 0.0; the proxy is defined "
+                   "only for a router-on cell.")
+
+    ended_on = "clock" if final.get("steps", 0) < 6000000 else "step_ceiling"
+
+    la = [l for l in (scratch / "loadavg_timeline.txt").read_text().splitlines()
+          if l.strip() and not l.startswith("#")]
+    one_min = []
+    for l in la:
+        try:
+            one_min.append(float(l.split("{")[1].split()[0]))
+        except (IndexError, ValueError):
+            pass
+
+    report = {
+        "run": "zelda_l1 run 6",
+        "cell": "R6-3",
+        "position": 3,
+        "arm": "router_off",
+        "seed": 5678,
+        "room_bias": 0.0,
+        "minutes": 60,
+        "workers": 8,
+        "max_steps": 6000000,
+        "profile": "configs/zelda_l1_roomgraph_run3.yaml",
+        "out_dir": str(out_dir),
+        "scratch_dir": str(scratch),
+        "progress_rows": len(rows),
+        "progress_sha256": sha256(out_dir / "progress.jsonl"),
+        "room_index_sha256": sha256(out_dir / "room_index.json"),
+        "rooms_frame_test_sha256": sha256(ft_path),
+        "seed_txt_sha256": sha256(scratch / "seed.txt"),
+        "baselines_rederived_from_committed_receipts": baselines,
+        "at_60_minutes": {
+            "note": ("a 60-minute cell's end-of-run index IS its 60-minute index, "
+                     "so no room_index_min60.json snapshot is taken and no ordinal's "
+                     "bbox can grow after the mark"),
+            "progress_row": final,
+            "elapsed_s": final.get("elapsed_s"),
+            "ended_on": ended_on,
+            "cells": final.get("cells"),
+            "ordinals_reported": final.get("rooms"),
+            "ordinals_from_index": n,
+            "graph_from_index": {
+                "root_ordinal": 0,
+                "n_ordinals": n,
+                "reached_directed": len(dist),
+                "depth_directed": max(dist.values()) if dist else None,
+            },
+            "deepest_frame_confirmed_dungeon_room": {
+                "deepest_confirmed_ordinal": deep_ord,
+                "deepest_confirmed_distance": deep_d,
+                "deepest_confirmed_room_hash": deep_hash,
+                "confirmed_ordinals_reached_from_root": sorted(reached),
+                "confirmed_ordinals_not_reached": sorted(set(sel) - set(reached)),
+            },
+            "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": len(sel),
+            "lit_level_1_ordinals": sel,
+            "distinct_at_rest_screens_F1b": f1b,
+            "F1b_points": [list(p) for p in pts],
+            "F1b_moving_ordinals": moving,
+            "router_picks": picks,
+            "route_macros_injected": injected,
+            "s8_near_side_share_proxy": {
+                "ratio": ratio, "band": band, "registered_reading": reading,
+            },
+            "one_way_door_kills": final.get("one_way_door_kills"),
+            "death_kills": final.get("death_kills"),
+            "telemetry": {k: final.get(k) for k in (
+                "rooms", "edges_pan", "edges_fade", "warps_vetoed",
+                "room_edges_committed", "room_edges_dropped", "room_cap_hits",
+                "settle_rejects", "steps", "sps", "rooms_flat_windows",
+                "sel_deep", "max_area", "solutions", "door_macros_injected")},
+        },
+        "loadavg_1min": {
+            "samples": len(one_min),
+            "min": min(one_min) if one_min else None,
+            "max": max(one_min) if one_min else None,
+            "mean": round(sum(one_min) / len(one_min), 4) if one_min else None,
+        },
+    }
+    Path(dest).write_text(json.dumps(report, indent=2) + "\n")
+
+    a = report["at_60_minutes"]
+    print("baselines asserted:", json.dumps(
+        {r: (v["lit_level_1_at_60"], v["F1b_at_60"], v["deepest_confirmed_distance"])
+         for r, v in baselines.items()}))
+    print(f"R6-3 elapsed_s={a['elapsed_s']} ended_on={ended_on} steps={final.get('steps')} sps={final.get('sps')}")
+    print(f"R6-3 PRIMARY F1b={a['distinct_at_rest_screens_F1b']} points={a['F1b_points']}")
+    print(f"R6-3 lit LEVEL-1 ordinals={len(sel)} {sel}")
+    print(f"R6-3 deepest confirmed ordinal={deep_ord} distance={deep_d}")
+    print(f"R6-3 cells={a['cells']} router_picks={picks} route_macros_injected={injected}")
+    print(f"R6-3 S-8 proxy ratio={ratio} band={band}")
+
+
+if __name__ == "__main__":
+    main()
