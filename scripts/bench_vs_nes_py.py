@@ -7,6 +7,14 @@ Reports frames/sec and multiples-of-realtime for:
   3. Parallel: 12 nes_core workers (Pool) vs 12 nes-py subprocesses
 
 The Pool number is the one that actually drives training throughput.
+
+The parallel nes-py timer opens only after all workers have reset and signalled
+ready (see `_nes_py_worker` / `bench_nes_py_parallel` below), the same ready/start
+barrier used by `scripts/bench_vs_nes_py_sweep.py`, so 12 process spawns, 12
+`from nes_py import NESEnv` imports and 12 ROM loads do not sit inside nes-py's
+denominator while nes_core's Pool construction sits outside nes_core's. Before
+2026-09-08 the timer opened at `Process.start()`, biasing the parallel multiples
+upward by an unrecorded amount; see docs/receipts/bench/nes_py_2026-09-08.md.
 """
 from __future__ import annotations
 
@@ -21,7 +29,7 @@ sys.path.insert(0, str(REPO))
 
 ROM = str(REPO / "roms" / "CONTRA.NES")
 FRAMES_SINGLE = 1200
-STEPS_PARALLEL = 200
+STEPS_PARALLEL = 2000
 
 
 def bench_nes_py_single(frame_skip: int) -> float:
@@ -52,12 +60,23 @@ def bench_nes_core_single(frame_skip: int) -> float:
     return FRAMES_SINGLE / el
 
 
-def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
-    """nes-py worker for multiprocess parallel test."""
+def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, ready_ev: mp.Event, start_ev: mp.Event, done_ev: mp.Event):
+    """nes-py worker for multiprocess parallel test.
+
+    Resets, does a 2-step warm-up, signals ready, then waits on the shared
+    start barrier before the timed loop -- ported from
+    scripts/bench_vs_nes_py_sweep.py:30-46 so the parent's timer can open
+    after every worker has finished setup instead of before any of them start.
+    """
     from nes_py import NESEnv
 
     env = NESEnv(rom)
     env.reset()
+    for _ in range(2):
+        for _ in range(frame_skip):
+            env.step(0)
+    ready_ev.set()
+    start_ev.wait()
     for _ in range(n_steps):
         for _ in range(frame_skip):
             env.step(0)
@@ -67,17 +86,34 @@ def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
 
 def bench_nes_py_parallel(num_workers: int, frame_skip: int) -> float:
     ctx = mp.get_context("spawn")
-    evs = [ctx.Event() for _ in range(num_workers)]
+    ready = [ctx.Event() for _ in range(num_workers)]
+    start = ctx.Event()
+    done = [ctx.Event() for _ in range(num_workers)]
     procs = [
-        ctx.Process(target=_nes_py_worker, args=(ROM, STEPS_PARALLEL, frame_skip, evs[i]))
+        ctx.Process(
+            target=_nes_py_worker,
+            kwargs=dict(
+                rom=ROM,
+                n_steps=STEPS_PARALLEL,
+                frame_skip=frame_skip,
+                ready_ev=ready[i],
+                start_ev=start,
+                done_ev=done[i],
+            ),
+        )
         for i in range(num_workers)
     ]
-    t0 = time.perf_counter()
     for p in procs:
         p.start()
+    for ev in ready:
+        ev.wait()
+    t0 = time.perf_counter()
+    start.set()
+    for ev in done:
+        ev.wait()
+    el = time.perf_counter() - t0
     for p in procs:
         p.join()
-    el = time.perf_counter() - t0
     total_frames = num_workers * STEPS_PARALLEL * frame_skip
     return total_frames / el
 

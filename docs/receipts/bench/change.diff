@@ -1,0 +1,129 @@
+diff --git a/scripts/bench_vs_nes_py.py b/scripts/bench_vs_nes_py.py
+index 2d93f98..b18e8ec 100644
+--- a/scripts/bench_vs_nes_py.py
++++ b/scripts/bench_vs_nes_py.py
+@@ -7,6 +7,14 @@ Reports frames/sec and multiples-of-realtime for:
+   3. Parallel: 12 nes_core workers (Pool) vs 12 nes-py subprocesses
+ 
+ The Pool number is the one that actually drives training throughput.
++
++The parallel nes-py timer opens only after all workers have reset and signalled
++ready (see `_nes_py_worker` / `bench_nes_py_parallel` below), the same ready/start
++barrier used by `scripts/bench_vs_nes_py_sweep.py`, so 12 process spawns, 12
++`from nes_py import NESEnv` imports and 12 ROM loads do not sit inside nes-py's
++denominator while nes_core's Pool construction sits outside nes_core's. Before
++2026-09-08 the timer opened at `Process.start()`, biasing the parallel multiples
++upward by an unrecorded amount; see docs/receipts/bench/nes_py_2026-09-08.md.
+ """
+ from __future__ import annotations
+ 
+@@ -21,7 +29,7 @@ sys.path.insert(0, str(REPO))
+ 
+ ROM = str(REPO / "roms" / "CONTRA.NES")
+ FRAMES_SINGLE = 1200
+-STEPS_PARALLEL = 200
++STEPS_PARALLEL = 2000
+ 
+ 
+ def bench_nes_py_single(frame_skip: int) -> float:
+@@ -52,12 +60,23 @@ def bench_nes_core_single(frame_skip: int) -> float:
+     return FRAMES_SINGLE / el
+ 
+ 
+-def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
+-    """nes-py worker for multiprocess parallel test."""
++def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, ready_ev: mp.Event, start_ev: mp.Event, done_ev: mp.Event):
++    """nes-py worker for multiprocess parallel test.
++
++    Resets, does a 2-step warm-up, signals ready, then waits on the shared
++    start barrier before the timed loop -- ported from
++    scripts/bench_vs_nes_py_sweep.py:30-46 so the parent's timer can open
++    after every worker has finished setup instead of before any of them start.
++    """
+     from nes_py import NESEnv
+ 
+     env = NESEnv(rom)
+     env.reset()
++    for _ in range(2):
++        for _ in range(frame_skip):
++            env.step(0)
++    ready_ev.set()
++    start_ev.wait()
+     for _ in range(n_steps):
+         for _ in range(frame_skip):
+             env.step(0)
+@@ -67,17 +86,34 @@ def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
+ 
+ def bench_nes_py_parallel(num_workers: int, frame_skip: int) -> float:
+     ctx = mp.get_context("spawn")
+-    evs = [ctx.Event() for _ in range(num_workers)]
++    ready = [ctx.Event() for _ in range(num_workers)]
++    start = ctx.Event()
++    done = [ctx.Event() for _ in range(num_workers)]
+     procs = [
+-        ctx.Process(target=_nes_py_worker, args=(ROM, STEPS_PARALLEL, frame_skip, evs[i]))
++        ctx.Process(
++            target=_nes_py_worker,
++            kwargs=dict(
++                rom=ROM,
++                n_steps=STEPS_PARALLEL,
++                frame_skip=frame_skip,
++                ready_ev=ready[i],
++                start_ev=start,
++                done_ev=done[i],
++            ),
++        )
+         for i in range(num_workers)
+     ]
+-    t0 = time.perf_counter()
+     for p in procs:
+         p.start()
++    for ev in ready:
++        ev.wait()
++    t0 = time.perf_counter()
++    start.set()
++    for ev in done:
++        ev.wait()
++    el = time.perf_counter() - t0
+     for p in procs:
+         p.join()
+-    el = time.perf_counter() - t0
+     total_frames = num_workers * STEPS_PARALLEL * frame_skip
+     return total_frames / el
+ 
+diff --git a/README.md b/README.md
+index 24b01b6..1168b94 100644
+--- a/README.md
++++ b/README.md
+@@ -1094,11 +1094,26 @@ numbers will vary with chip, macOS version, and background load.
+ - `fs=1` single-env, full render: **0.72–0.75×** nes-py. LaiNES still wins this
+   workload; the per-pixel bandwidth gap is the last open lever.
+ - `fs=4` single-env: **1.23–1.25×** nes-py. Beats parity.
+-- `fs=4` 12-parallel (training workload): up to **3.72×** nes-py.
+-- `fs=16` 12-parallel (aggressive RL cadence): up to **3.58×** nes-py.
+-
+-Parallel training throughput is the headline number and the workload the trainer
+-actually runs. Reproduce with `make bench-scaling` / `make bench-hot`.
++- `fs=4` 12-parallel (training workload): **0.56×** nes-py (mean of 7 reps,
++  2000 steps/worker; nes-py 14,779 fps, nes_core 8,256 fps).
++- `fs=16` 12-parallel (aggressive RL cadence): **0.63×** nes-py (mean of 7
++  reps, 2000 steps/worker; nes-py 14,392 fps, nes_core 9,027 fps).
++
++The two 12-parallel figures were higher, and read the other direction, before
++2026-09-08. The old harness opened nes-py's timer at `Process.start()`, before 12
++process spawns, 12 `nes_py` imports and 12 ROM loads, work with no equivalent in
++nes_core's Pool timer (which opens after construction, reset and a warm-up). A
++ready/start barrier now opens nes-py's timer only once all 12 workers have reset
++and signalled ready, matching nes_core's post-warm-up start. Under that corrected
++harness, nes_core's 12-worker Pool measures slower than 12 nes-py subprocesses at
++both frame_skip settings, not faster. See `docs/receipts/bench/nes_py_2026-09-08.md`
++for the 56 raw reps (7 per condition, 4 conditions, asymmetric vs. barrier) and the
++superseded historical figures in `CHANGELOG.md:704-705` and
++`docs/session_recap_2026-04-21.md:21,138`.
++
++Parallel throughput is the workload the trainer actually runs, and today nes_core
++loses there; the single-env numbers above are its real edge over nes-py. Reproduce
++with `.venv/bin/python scripts/bench_vs_nes_py.py`.
+ 
+ **Save/restore latency** (full 21,164-byte `nes::State` blob; benched in
+ `runs/emulator_bench_2026-07-20.json` via `scripts/bench_save_restore.py`):

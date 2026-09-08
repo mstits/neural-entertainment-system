@@ -1,0 +1,17 @@
+{
+  "variant": "barrier",
+  "steps": 200,
+  "frame_skip": 16,
+  "num_workers": 12,
+  "nes_py_fps": 15025.047616548458,
+  "nes_core_fps": 10672.691796055413,
+  "el_py": 2.555732333101332,
+  "el_core": 3.597967666806653,
+  "multiple": 0.7103266537605246,
+  "loadavg_1m": 4.45,
+  "loadavg_before": 4.45,
+  "loadavg_mid": 4.45,
+  "loadavg_after": 5.46,
+  "rom_sha256": "26541a5550ee22deeb3d5484e4a96130219b58cff74d068fb1eb6567fa5e5519",
+  "repo_head": "3a2d6864af43f9a369b4c304a7964993c067ccd3"
+}
