@@ -10,6 +10,7 @@ only exercised via progress_line() through a duck-typed stand-in.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import json
 import sys
@@ -122,6 +123,81 @@ def test_progress_line_does_not_crash_and_reports_stall_state(tmp_path) -> None:
     Solver.progress_line(fake, 10.0)
     lines = (tmp_path / "progress.jsonl").read_text().splitlines()
     assert json.loads(lines[-1])["stall_flat_windows"] == 0
+
+
+def test_progress_line_reports_sel_deep_zero_when_the_deep_pool_is_empty(
+        tmp_path) -> None:
+    # `_sel_deep` is only ever assigned inside select()'s deep-arm branch
+    # (go_explore_solve.py:6941, `self._sel_deep = deep`), so an empty pool
+    # and "never reached that branch yet" both read as len 0 here, and a
+    # duck-typed stand-in that predates the attribute (this suite's own
+    # `_fake_solver`) must not raise trying to read it.
+    fake = _fake_solver(tmp_path, n_cells=5)
+    fake._sel_deep = []
+    Solver.progress_line(fake, 10.0)
+    lines = (tmp_path / "progress.jsonl").read_text().splitlines()
+    assert json.loads(lines[-1])["sel_deep"] == 0
+
+    fake_no_attr = _fake_solver(tmp_path, n_cells=5)  # no _sel_deep at all
+    Solver.progress_line(fake_no_attr, 10.0)
+    lines = (tmp_path / "progress.jsonl").read_text().splitlines()
+    assert json.loads(lines[-1])["sel_deep"] == 0
+
+
+class _FakeRoomIndex:
+    # Duck-typed stand-in for the room-graph index progress_line() reads
+    # under `idx.lock` (go_explore_solve.py:9114-9124): a plain lock-free
+    # context manager plus the handful of attributes that block touches.
+    def __init__(self, n_ordinals: int) -> None:
+        self.lock = contextlib.nullcontext()
+        self.adj: dict = {}
+        self.ordinals = list(range(n_ordinals))
+        self.warp_count = 0
+        self.meta: dict = {}
+        self.cap_hits = 0
+
+
+def test_progress_line_reports_rooms_flat_windows_from_the_room_index(
+        tmp_path) -> None:
+    # F1's falsifier is "rooms unchanged for N consecutive 60s samples
+    # while steps rises" (run 5: 46 samples, docs/receipts/zelda_l1/run5/
+    # progress.jsonl). The archive-fed `stall_flat_windows` cannot see it
+    # because cells keep minting from in-room churn, so grow `archive`
+    # between the two calls (cells NOT flat) while holding the room
+    # index's `ordinals` length fixed (rooms flat), and confirm the two
+    # counters move independently: rooms_flat_windows climbs while
+    # stall_flat_windows stays put.
+    fake = _fake_solver(tmp_path, n_cells=5)
+    fake.room_fp = object()
+    fake.room_index = _FakeRoomIndex(n_ordinals=5)
+
+    Solver.progress_line(fake, 10.0)
+    fake.archive = list(range(7))  # cells grew; room ordinals unchanged
+    Solver.progress_line(fake, 20.0)
+
+    lines = (tmp_path / "progress.jsonl").read_text().splitlines()
+    first, second = json.loads(lines[-2]), json.loads(lines[-1])
+    assert first["rooms_flat_windows"] == 0
+    assert second["rooms_flat_windows"] == 1
+    assert first["stall_flat_windows"] == 0
+    assert second["stall_flat_windows"] == 0
+
+
+def test_death_kill_roots_counts_distinct_source_cells() -> None:
+    # _death_terminal (go_explore_solve.py:6455) is Solver's second
+    # terminal arm: it pops `_death_exit` and, on the newly added path,
+    # adds the settle's `key` to `_death_kill_keys` before bumping
+    # `_death_kills`. Two kills from the SAME source cell must count as
+    # 2 kills but 1 distinct root.
+    fake = SimpleNamespace(_death_kills=0, _death_kill_keys=set())
+    ctx1 = {"_death_exit": True, "key": "room3"}
+    ctx2 = {"_death_exit": True, "key": "room3"}
+
+    assert Solver._death_terminal(fake, ctx1) is True
+    assert Solver._death_terminal(fake, ctx2) is True
+
+    assert fake._death_kills == 2
+    assert len(fake._death_kill_keys) == 1
 
 
 def _confluence_game(lives_addr: int = 0x00) -> GenericGame:

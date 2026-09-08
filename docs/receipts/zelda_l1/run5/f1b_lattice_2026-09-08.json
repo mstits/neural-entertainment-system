@@ -1,0 +1,158 @@
+{
+  "run3": {
+    "count_as_committed": 3,
+    "count_lattice": 3,
+    "off_lattice": [],
+    "ordinals_with_a_moving_bbox_excluded": [
+      1,
+      14,
+      15,
+      17
+    ],
+    "points_as_committed": [
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -724
+      ]
+    ],
+    "points_lattice": [
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -724
+      ]
+    ]
+  },
+  "run4": {
+    "count_as_committed": 6,
+    "count_lattice": 6,
+    "off_lattice": [],
+    "ordinals_with_a_moving_bbox_excluded": [
+      1,
+      9,
+      13,
+      15,
+      19,
+      26,
+      28,
+      31
+    ],
+    "points_as_committed": [
+      [
+        -256,
+        -724
+      ],
+      [
+        0,
+        -1086
+      ],
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -1086
+      ],
+      [
+        256,
+        -724
+      ]
+    ],
+    "points_lattice": [
+      [
+        -256,
+        -724
+      ],
+      [
+        0,
+        -1086
+      ],
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -1086
+      ],
+      [
+        256,
+        -724
+      ]
+    ]
+  },
+  "run5": {
+    "count_as_committed": 4,
+    "count_lattice": 3,
+    "off_lattice": [
+      [
+        16,
+        [
+          102,
+          -724
+        ]
+      ]
+    ],
+    "ordinals_with_a_moving_bbox_excluded": [
+      1,
+      4,
+      13
+    ],
+    "points_as_committed": [
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        102,
+        -724
+      ],
+      [
+        256,
+        -724
+      ]
+    ],
+    "points_lattice": [
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -724
+      ]
+    ]
+  }
+}

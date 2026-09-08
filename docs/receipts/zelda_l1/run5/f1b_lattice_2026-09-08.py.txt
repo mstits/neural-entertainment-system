@@ -1,0 +1,115 @@
+"""BL-25: does a 256 by 181 px lattice predicate on F1b's at-rest points change
+any of the three committed counts.
+
+at_rest_screens() below, lines for lines, is run5_report.py.txt:150-171 (sha256
+56e2e0e41565dfe717b35b61c184a8aad13c1515e417dc05b60ef6ac3a9fcb7b as committed).
+It is not imported and not edited in place; it is copied so this script has no
+runtime dependency on that file and so a later edit to the committed report
+cannot silently change what this receipt measured.
+
+lattice_at_rest_screens() is the one addition: the same grouping, plus the
+predicate `x % 256 == 0 and (y + 724) % 181 == 0` on the at-rest point. A point
+that fails it is not grouped and not silently dropped -- it is reported in
+`off_lattice`, keyed by its ordinal, so a lattice failure is visible rather
+than absorbed into a lower count with no trace.
+
+Run 3, run 4 and run 5 are each re-derived here from their own committed
+`rooms_frame_test.json` (`dungeon_ordinals`) and `room_index.json` (`meta`),
+the same two files and the same two fields run5_report.py.txt itself reads for
+F1b. No number is quoted from any report.
+
+    python f1b_lattice_2026-09-08.py.txt
+
+Reads only committed receipts; writes only f1b_lattice_2026-09-08.json beside
+itself. Takes no arguments -- the three runs it re-derives are fixed.
+"""
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent          # docs/receipts/zelda_l1/run5
+ZELDA = HERE.parent                              # docs/receipts/zelda_l1
+RUNS = {"run3": ZELDA / "run3", "run4": ZELDA / "run4", "run5": HERE}
+DEST = HERE / "f1b_lattice_2026-09-08.json"
+
+
+def bbox_of(index_meta, ordinal):
+    m = index_meta.get(str(ordinal))
+    return tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+
+
+def at_rest_screens(index_meta, ordinals):
+    """F1b, and F8's number. Distinct at-rest coordinate points among
+    `ordinals`: the ordinals whose bbox has both corners equal, grouped by that
+    point."""
+    groups, moving = {}, []
+    for o in ordinals:
+        b = bbox_of(index_meta, o)
+        if b is None:
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            groups.setdefault((b[0], b[1]), []).append(int(o))
+        else:
+            moving.append(int(o))
+    return {
+        "count": len(groups),
+        "screens": [{"point": list(k), "ordinals": sorted(v)}
+                    for k, v in sorted(groups.items())],
+        "ordinals_with_a_moving_bbox_excluded": sorted(moving),
+        "distinct_bbox_unfiltered": len({bbox_of(index_meta, o) for o in ordinals
+                                         if bbox_of(index_meta, o) is not None}),
+    }
+
+
+def on_lattice(point):
+    x, y = point
+    return x % 256 == 0 and (y + 724) % 181 == 0
+
+
+def lattice_at_rest_screens(index_meta, ordinals):
+    """Same grouping as at_rest_screens(), with the lattice predicate applied
+    to the at-rest point before it is grouped. A point that fails the
+    predicate is excluded from `screens`/`count` and reported by ordinal in
+    `off_lattice` instead of being merged or dropped silently."""
+    groups, moving, off_lattice = {}, [], []
+    for o in ordinals:
+        b = bbox_of(index_meta, o)
+        if b is None:
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            pt = (b[0], b[1])
+            if on_lattice(pt):
+                groups.setdefault(pt, []).append(int(o))
+            else:
+                off_lattice.append([int(o), list(pt)])
+        else:
+            moving.append(int(o))
+    return {
+        "count": len(groups),
+        "screens": [{"point": list(k), "ordinals": sorted(v)}
+                    for k, v in sorted(groups.items())],
+        "off_lattice": sorted(off_lattice, key=lambda pair: pair[0]),
+        "ordinals_with_a_moving_bbox_excluded": sorted(moving),
+    }
+
+
+result = {}
+for name, run_dir in RUNS.items():
+    ft = json.loads((run_dir / "rooms_frame_test.json").read_text())
+    idx = json.loads((run_dir / "room_index.json").read_text())
+    meta = idx["meta"]
+    dungeon = sorted(int(o) for o in (ft.get("dungeon_ordinals") or []))
+
+    committed = at_rest_screens(meta, dungeon)
+    lattice = lattice_at_rest_screens(meta, dungeon)
+
+    result[name] = {
+        "count_as_committed": committed["count"],
+        "points_as_committed": [s["point"] for s in committed["screens"]],
+        "count_lattice": lattice["count"],
+        "points_lattice": [s["point"] for s in lattice["screens"]],
+        "off_lattice": lattice["off_lattice"],
+        "ordinals_with_a_moving_bbox_excluded": committed["ordinals_with_a_moving_bbox_excluded"],
+    }
+
+DEST.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+print(json.dumps(result, indent=2, sort_keys=True))

@@ -44,9 +44,11 @@ from __future__ import annotations
 
 import json
 import pickle
+import re
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from src.forge.registry import ARMS
 from src.forge.stall import REPO, load_wall_manifest
 
 #: Trailing window, in progress records, the 60 s-cadence stall watchdog
@@ -329,6 +331,109 @@ def _classify_mechanism(manifest: dict, repo: Path, frontier_shape: dict) -> lis
     return classes
 
 
+#: A block-index row's ``block`` field for a pilot cycle ends
+#: ``-pilot_<n>``; everything before that is the block directory name
+#: under ``runs/forge/<wall_id>/`` that holds the frozen
+#: ``pilot_<n>_plan.json`` this reads (append_block_index,
+#: ``block.py:335`` -- BLOCK_INDEX_ROW_FIELDS itself is untouched here).
+_PILOT_BLOCK_RE = re.compile(r"^(?P<block>.+)-pilot_(?P<n>\d+)$")
+
+
+def _knob_value(raw: str):
+    """One argv value parsed to ``int`` or ``float`` where it reads as a
+    number, left as its original string otherwise -- an arm's primary
+    mode value (e.g. ``"up"``) is never numeric, so it always falls
+    through unparsed."""
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return raw
+
+
+def _arm_trial_from_argv(argv: list) -> Optional[tuple]:
+    """``(Arm, knobs)`` for the first ``ARMS`` entry whose own flag
+    appears in ``argv`` set to a value other than its ``off_value`` --
+    ``None`` if the cmd this plan recorded never actually armed a
+    registered mechanism. ``knobs`` carries the primary value under
+    ``"mode"`` (matching ``registry.py``'s own ``_DEFAULT_PRIMARY_VALUE``
+    convention) plus every one of that arm's registered secondary knobs
+    the argv also set, each parsed to a number."""
+    flag_values: dict[str, str] = {}
+    for i, tok in enumerate(argv):
+        if isinstance(tok, str) and tok.startswith("--") and i + 1 < len(argv):
+            nxt = argv[i + 1]
+            if not (isinstance(nxt, str) and nxt.startswith("--")):
+                flag_values[tok] = nxt
+    for arm in ARMS:
+        value = flag_values.get(arm.flag)
+        if value is None or value == arm.off_value:
+            continue
+        knobs: dict[str, Any] = {"mode": value}
+        for flag in arm.knobs:
+            if flag in flag_values:
+                knobs[flag] = _knob_value(flag_values[flag])
+        return arm, knobs
+    return None
+
+
+def _arms_tried(wall_id: str, repo: Path) -> tuple[list[dict], Optional[str]]:
+    """Every prior pilot trial for ``wall_id`` that the shared block
+    index (``runs/forge/blocks.jsonl``) already names, read from each
+    pilot's own frozen ``pilot_<n>_plan.json`` -- never from that
+    pilot's ``cycle_receipt.json``, which carries no ``knobs`` key. A
+    missing or unreadable index is a named gap, not a silent ``[]``; a
+    row this wall's own plan file cannot resolve (a different wall's
+    block, a corrupt plan, a cmd that never armed a registered
+    mechanism) is skipped rather than guessed at, so a real gap is
+    reported exactly once, at the index, and not once per row."""
+    index_path = repo / "runs" / "forge" / "blocks.jsonl"
+    try:
+        lines = index_path.read_text().splitlines()
+    except OSError:
+        return [], ("arms_tried: runs/forge/blocks.jsonl not found -- no "
+                     "block-index trial history available for this wall")
+
+    tried: list[dict] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not row.get("grant_entry"):
+            continue
+        match = _PILOT_BLOCK_RE.match(row.get("block", ""))
+        if not match:
+            continue
+        block_base, pilot_n = match.group("block"), match.group("n")
+        plan_path = (repo / "runs" / "forge" / wall_id / block_base
+                     / f"pilot_{pilot_n}_plan.json")
+        try:
+            plan = json.loads(plan_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        cmd = plan.get("cmd")
+        if not isinstance(cmd, list):
+            continue
+        found = _arm_trial_from_argv(cmd)
+        if found is None:
+            continue
+        arm, knobs = found
+        tried.append({
+            "arm": arm.name,
+            "knobs": knobs,
+            "block": block_base,
+            "receipt": f"runs/forge/{wall_id}/{block_base}/pilot_{pilot_n}/block_receipt.json",
+        })
+    return tried, None
+
+
 def build_bundle(wall_id: str, verdict: dict, *, repo: Path = REPO) -> dict:
     """Everything a designer may see about ``wall_id``: the verdict, the
     frontier's key-axis shape, the trailing cell-rate series, mechanism
@@ -339,12 +444,15 @@ def build_bundle(wall_id: str, verdict: dict, *, repo: Path = REPO) -> dict:
     frontier_shape, frontier_gap = _frontier_shape(manifest, repo)
     cell_rate_history, cell_rate_gap = _cell_rate_history(manifest, repo)
     mechanism_class = _classify_mechanism(manifest, repo, frontier_shape)
+    arms_tried, arms_tried_gap = _arms_tried(wall_id, repo)
 
     missing: list[str] = list(verdict.get("missing", []))
     if frontier_gap:
         missing.append(frontier_gap)
     if cell_rate_gap:
         missing.append(cell_rate_gap)
+    if arms_tried_gap:
+        missing.append(arms_tried_gap)
     missing.append(
         "ram_observables: not run tonight -- the RAM-observable discovery "
         "module is referenced as a library, not called (FORGE_SPEC_2026-09-01.md §2b Files)")
@@ -356,6 +464,6 @@ def build_bundle(wall_id: str, verdict: dict, *, repo: Path = REPO) -> dict:
         "cell_rate_history": cell_rate_history,
         "ram_observables": {"certainty": "not_probed", "data": None},
         "mechanism_class": mechanism_class,
-        "arms_tried": [],
+        "arms_tried": arms_tried,
         "missing": missing,
     }

@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT))
 from src.forge.bundle import (  # noqa: E402
     CERTAINTIES, MECHANISM_CLASSES, _axis_profile, build_bundle,
 )
+from src.forge.proposal import refute_proposal  # noqa: E402
+from src.forge.registry import select_arm  # noqa: E402
 
 _PATH_RE = re.compile(r"^[A-Za-z0-9_./\-]+(:\d+(-\d+)?)?$")
 
@@ -117,6 +119,39 @@ def _cv_hall_fixture(repo: Path) -> None:
         "missing": ["replay_verified_frontier: fixture gap"],
         "members": [{"dir": "member_a", "shape": "progress"}],
     })
+
+
+#: The four real ortho pilot cycles cv_hall actually ran, committed
+#: under docs/receipts/ -- source of truth for the argv the arms_tried
+#: fixture below copies, so the fixture can never silently drift from
+#: what actually shipped (CLAIMS.md:223-242's own trial).
+_REAL_ORTHO_PILOT_DIRS = sorted(
+    (ROOT / "docs" / "receipts" / "forge" / "cv_hall").glob("block[2-5]_ortho_*"))
+
+
+def _arms_tried_block_index_fixture(repo: Path, wall_id: str) -> None:
+    """Four pilot cycles under one grant entry, each `pilot_0_plan.json`
+    holding the real `cmd` argv from one of the four committed cv_hall
+    ortho pilots (`docs/receipts/forge/cv_hall/block{2..5}_ortho_*/
+    pilot_0_plan.json`) -- byte-for-byte, not hand-transcribed."""
+    forge_dir = repo / "runs" / "forge"
+    forge_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for n, real_dir in enumerate(_REAL_ORTHO_PILOT_DIRS):
+        real_plan = json.loads((real_dir / "pilot_0_plan.json").read_text())
+        block_base = f"block{n}_arms_tried_fixture"
+        block_dir = forge_dir / wall_id / block_base
+        block_dir.mkdir(parents=True, exist_ok=True)
+        (block_dir / "pilot_0_plan.json").write_text(
+            json.dumps({"cmd": real_plan["cmd"]}))
+        rows.append({
+            "block": f"{block_base}-pilot_0",
+            "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+            "receipt_path": str(block_dir / "pilot_0" / "block_receipt.json"),
+            "run_lock_hours": 0.1, "written_at": "2026-09-08T00:00:00",
+        })
+    (forge_dir / "blocks.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n")
 
 
 def _contra_fixture(repo: Path) -> None:
@@ -338,3 +373,105 @@ def test_bundle_string_fields_are_controlled_vocabulary_or_paths(tmp_path):
     assert bundle["arms_tried"] == []
     assert isinstance(bundle["missing"], list)
     assert all(isinstance(m, str) for m in bundle["missing"])
+
+
+def test_bundle_arms_tried_is_built_from_the_block_index_and_pilot_plans(tmp_path):
+    """Four block-index rows ending `-pilot_0`, each with a
+    `grant_entry` and a `pilot_0_plan.json` holding the real cv_hall
+    ortho argv, must become four `arms_tried` entries -- read from the
+    plan's own `cmd`, never from `cycle_receipt.json` (no `knobs` key
+    there at all).
+
+    Revert-verify: change `_arms_tried` to return `[]` unconditionally
+    (the pre-fix behaviour) -- `len(bundle["arms_tried"]) == 4` fails.
+    Also revert-verify the parsing half: in `_knob_value`, drop the
+    `int(raw)` attempt and always return `float(raw)` for anything that
+    parses -- `isinstance(entry["knobs"]["--ortho-pin-secs"], float)`
+    still holds (500.0 is a float either way) but
+    `--ortho-band`'s value would silently become `1.0` instead of `1`;
+    tightening this test to also assert
+    `entry["knobs"]["--ortho-band"] == 1 and
+    isinstance(entry["knobs"]["--ortho-band"], int)` catches that
+    drift.
+    """
+    _cv_hall_fixture(tmp_path)
+    _arms_tried_block_index_fixture(tmp_path, "cv_fixture")
+    verdict = {"verdict": "STALLED", "kind": "campaign",
+               "wall_id": "cv_fixture", "missing": []}
+    bundle = build_bundle("cv_fixture", verdict, repo=tmp_path)
+
+    assert len(bundle["arms_tried"]) == 4
+    for entry in bundle["arms_tried"]:
+        assert entry["arm"] == "ortho"
+        assert entry["knobs"]["mode"] == "up"
+        assert entry["knobs"]["--ortho-pin-secs"] == 500.0
+        assert isinstance(entry["knobs"]["--ortho-pin-secs"], float)
+        assert entry["knobs"]["--ortho-band"] == 1
+        assert isinstance(entry["knobs"]["--ortho-band"], int)
+        assert _is_path_like(entry["receipt"]), entry["receipt"]
+
+
+def test_bundle_arms_tried_is_empty_with_a_reason_when_no_block_index_exists(tmp_path):
+    """No `runs/forge/blocks.jsonl` at all (every other fixture's
+    shape) must yield `arms_tried == []` plus one named gap in
+    `missing` -- never a silent empty list indistinguishable from "no
+    trials happened".
+
+    Revert-verify: in `_arms_tried`, change the `except OSError` branch
+    to `return [], None` (swallow the gap) -- the `any(...)` assertion
+    below fails since no line in `missing` mentions `blocks.jsonl`.
+    """
+    _contra_fixture(tmp_path)
+    bundle = build_bundle("contra_fixture", {"missing": []}, repo=tmp_path)
+
+    assert bundle["arms_tried"] == []
+    assert any("blocks.jsonl" in m for m in bundle["missing"]), bundle["missing"]
+
+
+def test_populated_arms_tried_is_read_by_select_arm_and_the_refuter(tmp_path):
+    """A populated `arms_tried` must reach both downstream consumers
+    the spec names (Section 3): `select_arm`'s own redundancy note, and
+    `refute_proposal`'s redundancy check. Selection itself does not
+    change -- `index` is resolved before `_redundant_with` runs
+    (registry.py:280 before :307) -- but the refuter now actually has
+    something to refute against, which is this row's entire behavioural
+    payload.
+
+    Revert-verify: pass `bundle["arms_tried"]` as `[]` into
+    `refute_proposal` regardless of what `_arms_tried` built (i.e.
+    silently drop the wiring one call up) -- `result["rejected"]` at
+    the exact-match knobs would read `False` instead of `True`, and
+    this test's central assertion fails.
+    """
+    _cv_hall_fixture(tmp_path)
+    _arms_tried_block_index_fixture(tmp_path, "cv_fixture")
+    verdict = {"verdict": "STALLED", "kind": "campaign",
+               "wall_id": "cv_fixture", "missing": []}
+    bundle = build_bundle("cv_fixture", verdict, repo=tmp_path)
+    assert len(bundle["arms_tried"]) == 4
+
+    empty_bundle = dict(bundle)
+    empty_bundle["arms_tried"] = []
+
+    sel_populated = select_arm(bundle)
+    sel_empty = select_arm(empty_bundle)
+    assert sel_populated["index"] == sel_empty["index"]
+    assert "redundant_with:ortho" in sel_populated["reason_codes"]
+    assert "redundant_with:ortho" not in sel_empty["reason_codes"]
+
+    proposal = {
+        "knobs": {"mode": "up", "--ortho-pin-secs": 500.0,
+                  "--ortho-bias": 0.3, "--ortho-band": 1,
+                  "--ortho-weight": 4.0, "--ortho-macro-p": 0.0},
+        "gate": {"stage2": {"metric": "ortho_cols_improved", "threshold": 8}},
+    }
+    exact_match = refute_proposal(proposal, arms_tried=bundle["arms_tried"],
+                                   budget={"max_secs": 1200}, arm_name="ortho")
+    assert exact_match["rejected"] is True
+    assert any(r.startswith("redundancy") for r in exact_match["reasons"])
+
+    far_proposal = json.loads(json.dumps(proposal))
+    far_proposal["knobs"]["--ortho-pin-secs"] = 120.0
+    far_result = refute_proposal(far_proposal, arms_tried=bundle["arms_tried"],
+                                  budget={"max_secs": 1200}, arm_name="ortho")
+    assert far_result["rejected"] is False

@@ -4551,6 +4551,8 @@ class Solver:
         # when the door block declares `game_over` AND enables it.
         self._death_arm = None
         self._death_kills = 0             # lineages ended at a GAME OVER
+        self._death_kill_keys = set()     # distinct source cells behind
+                                           # _death_kills (BL-3, 2026-09-08)
         # Where the ordinal bytes sit in a threaded psig tail (negative
         # offsets from the end + the room_sig arity), so _assign can
         # seed _room_ord from the restored cell's lineage (§2 lockstep
@@ -6459,9 +6461,25 @@ class Solver:
 
         Popped, not read, for the same reason: the flag describes ONE
         settle. Counted here rather than at the settle so `death_kills`
-        reports lineages ended, not frames that read as GAME OVER."""
+        reports lineages ended, not frames that read as GAME OVER.
+
+        `key`, unlike `_death_exit`, is read rather than popped and fed
+        into `_death_kill_keys` (a set) BEFORE the counter increments,
+        so `death_kill_roots` answers the question `death_kills` alone
+        cannot: whether the kills trace back to a handful of recurring
+        source cells or to as many distinct cells as there are kills.
+
+        getattr + lazy init, same as `_rooms_stall` in `explore()`: the
+        duck-typed Solver stand-ins the room-graph test suites build
+        (`_door_solver` et al., "the same stand-in pattern the rest of
+        the solver suite uses") set `_death_kills` but predate this
+        attribute, and must not have to know about it to keep working."""
         if not c.pop("_death_exit", False):
             return False
+        death_kill_keys = getattr(self, "_death_kill_keys", None)
+        if death_kill_keys is None:
+            death_kill_keys = self._death_kill_keys = set()
+        death_kill_keys.add(c.get("key"))
         self._death_kills += 1
         return True
 
@@ -8558,6 +8576,17 @@ class Solver:
         acts = np.zeros(args.workers, dtype=np.uint8)
         self.t0 = last_progress = last_flush = time.time()
         self._stall = {"last_cells": 0, "last_t": self.t0, "flat_windows": 0}
+        # Same shape, fed `rooms` instead of `cells` (BL-3, 2026-09-08): F1's
+        # falsifier is "rooms unchanged for N consecutive 60s samples while
+        # steps rises" and the archive-fed `_stall` above cannot see it,
+        # because within-room x/y/overlay churn keeps minting cells whether
+        # or not a new room is ever found (run 5: `cells` 1,732 -> 20,100
+        # while `rooms` sat at 8 for 46 samples straight and the archive
+        # stall counter stayed 0 throughout). progress_line() also
+        # lazy-inits this on first use, so a stand-in that never runs
+        # explore() is not required to set it up.
+        self._rooms_stall = {"last_cells": 0, "last_t": self.t0,
+                             "flat_windows": 0}
         deadline = self.t0 + args.minutes * 60 if args.minutes > 0 else None
         while not self.stop:
             # Pin clock read ONCE per step rather than once per worker:
@@ -8931,6 +8960,15 @@ class Solver:
             "elapsed_s": round(elapsed),
             "cells": n_cells,
             "max_area": self.max_area,
+            # Deep-selection-arm pool size, beside max_area because the two
+            # are read together (lens-nondeterminism.md, 2026-09-07): with
+            # the sentinel area 255 excluded, `_sel_deep` empty for the
+            # whole run means the deep arm never had a population to draw
+            # from, no matter what max_area itself says. getattr guards a
+            # solver that hasn't reached its first select() call yet, and
+            # the duck-typed progress_line stand-ins in the tests, which
+            # predate this attribute entirely.
+            "sel_deep": len(getattr(self, "_sel_deep", ())),
             "max_gx_in_max_area": self.max_gx_in_area.get(self.max_area, 0),
             "max_sect": self.max_sect,
             "solutions": self.n_solutions,
@@ -9087,6 +9125,21 @@ class Solver:
                 kinds = [e["kind"] for dsts in idx.adj.values()
                          for e in dsts.values()]
                 line["rooms"] = len(idx.ordinals)
+                # F1's own falsifier, made readable live instead of only
+                # at post-mortem (lens-planning-vs-acting.md, 2026-09-07):
+                # a second update_stall() state fed `rooms` rather than
+                # `cells`, so a run that has stopped finding new rooms
+                # shows it here even while `stall_flat_windows` (fed by
+                # the ever-growing archive) reads 0 the whole time.
+                # getattr + lazy init: `explore()` sets this up beside
+                # `_stall`, but a progress_line() called directly (tests,
+                # or any future duck-typed stand-in) should not have to.
+                rooms_stall = getattr(self, "_rooms_stall", None)
+                if rooms_stall is None:
+                    rooms_stall = self._rooms_stall = {
+                        "last_cells": 0, "last_t": 0.0, "flat_windows": 0}
+                update_stall(rooms_stall, line["rooms"], time.time())
+                line["rooms_flat_windows"] = rooms_stall["flat_windows"]
                 line["edges_pan"] = sum(1 for k in kinds if k == "pan")
                 line["edges_fade"] = sum(1 for k in kinds if k == "fade")
                 line["warps_vetoed"] = idx.warp_count
@@ -9116,6 +9169,14 @@ class Solver:
             # a single merged counter is not.
             if getattr(self, "_death_arm", None) is not None:
                 line["death_kills"] = getattr(self, "_death_kills", 0)
+                # Whether the kills trace back to a handful of recurring
+                # source cells or to as many distinct cells as there are
+                # kills (lens-cell-design-abstraction.md finding 3,
+                # 2026-09-07), the question `death_kills` alone leaves
+                # open. `_death_kill_keys` is the set `_death_terminal`
+                # builds.
+                line["death_kill_roots"] = len(
+                    getattr(self, "_death_kill_keys", ()))
         # Fabricated-clear telemetry: silent while nothing has been rejected
         # (so ordinary runs' progress lines are unchanged), loud the moment a
         # candidate fails to reproduce — the four-game detector gate reads
