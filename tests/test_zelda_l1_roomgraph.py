@@ -459,15 +459,31 @@ def test_no_byte_outside_the_declared_band_moves_while_the_play_area_holds():
     """The band is a MEASUREMENT, and this is the measurement, run over
     every checked-in Zelda room-graph fixture at test time.
 
-    Group every rendered frame by a PLAY-AREA-ONLY hash (the band
-    zeroed). Inside a group the room did not change, so any byte that
-    still moves is status overlay by construction. Over 1388 frames from
-    eight fixtures that is exactly three bytes - 214, 215, 216 - and all
-    three are inside the declared band. `configs/zelda_roomfp.yaml`
-    masks byte 214 alone, which is why 215 forks its rooms on an HP
-    change (test_the_overlay_band_is_masked_out_of_room_identity).
+    Group every rendered frame by a PLAY-AREA-ONLY hash over NAMETABLE
+    0's play area alone (`room_fp_keep_mask([[256, 1024]])`, not the
+    full-snapshot HUD_BAND mask this test used before). Inside a group
+    nametable 0's play area did not change, so any byte in nametable 0
+    that still moves is status overlay by construction; over 1389
+    frames from nine fixtures that is exactly three bytes - 214, 215,
+    216 - and all three are inside the declared band.
+    `configs/zelda_roomfp.yaml` masks byte 214 alone, which is why 215
+    forks its rooms on an HP change
+    (test_the_overlay_band_is_masked_out_of_room_identity).
+
+    This assertion is SCOPED TO NAMETABLE 0 ([0, 1024)) on purpose.
+    Nametable 1 ([1024, 2048), the PPU's off-screen page during a
+    horizontal scroll) is not part of the grouping key above, so bytes
+    there move inside a held-nametable-0 group as a matter of course -
+    that is not overlay drift, it is a receipted, separate mechanism
+    pinned by
+    test_the_off_screen_nametable_moves_inside_a_held_nametable_0_group
+    below. A grouping mask and an assertion that share one band would
+    make this test tautological (members agree outside the band by
+    construction); scoping the grouping key to nametable 0's play area
+    while widening the assertion's target is what keeps it able to
+    fail.
     """
-    play_only = room_fp_mask(HUD_BAND)
+    play_only = room_fp_keep_mask([[256, 1024]])
     groups: dict[int, list] = {}
     frames = 0
     for path in sorted(FIX.glob("zelda*.npz")):
@@ -484,15 +500,88 @@ def test_no_byte_outside_the_declared_band_moves_while_the_play_area_holds():
         compared += len(members)
         a = np.stack(members)
         moved |= (a != a[0]).any(axis=0)
-    assert compared >= 1353, "the survey compared almost nothing"
+    assert compared >= 1369, "the survey compared almost nothing"
+    idx = set(np.nonzero(moved)[0].tolist())
+    nt0_idx = {i for i in idx if i < 1024}
+    in_band = {i for i in nt0_idx
+               if any(lo <= i < hi for lo, hi in HUD_BAND)}
+    assert nt0_idx - in_band == set(), (
+        f"bytes outside the declared status-overlay band move in "
+        f"nametable 0 while its play area holds: "
+        f"{sorted(nt0_idx - in_band)} - the band is wrong, or play-field "
+        f"content is being masked out of room identity")
+    assert nt0_idx == {214, 215, 216}
+
+
+def test_the_off_screen_nametable_moves_inside_a_held_nametable_0_group():
+    """RECEIPT, not a guard: pins BL-16's off-screen-nametable mechanism
+    so a change to it is a change to the model, not silence.
+
+    Nametable 1 (bytes [1024, 2048)) is off-screen VRAM the PPU keeps
+    writing during a horizontal scroll regardless of what nametable 0's
+    play area shows, and it is excluded from the grouping key in
+    test_no_byte_outside_the_declared_band_moves_while_the_play_area_holds
+    above. Measured the same way (group by
+    `room_fp_keep_mask([[256, 1024]])`, diff within a group) over the
+    same nine fixtures: 752 bytes outside the declared HUD_BAND move,
+    every one of them in [1280, 2047] - nametable 1's play area, never
+    its own HUD mirror at [1024, 1280).
+
+    Attribution is the REVERSE of a room-approach-vs-death split: the
+    two death fixtures (zelda_death_fs4, zelda_death_full_fs4)
+    contribute 0 out-of-band bytes each, because a death screen has no
+    off-screen page to hold. Every out-of-band byte comes from the
+    three fixtures that pan across a room boundary:
+    zelda_l1_parent_east (752), zelda_l1_parent_west (752),
+    zelda_east_exit (396). Excluding the death fixtures from the survey
+    cannot turn this receipt from red to green - they were never where
+    the movement comes from.
+    """
+    play_only = room_fp_keep_mask([[256, 1024]])
+    groups: dict[int, list] = {}
+    per_fixture: dict[str, int] = {}
+    frames = 0
+    for path in sorted(FIX.glob("zelda*.npz")):
+        nt, _, _, lines, _ = load_capture(path)
+        fixture_moved = np.zeros(2048, dtype=bool)
+        fixture_groups: dict[int, list] = {}
+        for f in nt[lines >= 200]:
+            key = nt_fingerprint(f, play_only)
+            fixture_groups.setdefault(key, []).append(f)
+            groups.setdefault(key, []).append(f)
+            frames += 1
+        for members in fixture_groups.values():
+            if len(members) < 2:
+                continue
+            a = np.stack(members)
+            fixture_moved |= (a != a[0]).any(axis=0)
+        fixture_idx = set(np.nonzero(fixture_moved)[0].tolist())
+        fixture_in_band = {i for i in fixture_idx
+                            if any(lo <= i < hi for lo, hi in HUD_BAND)}
+        per_fixture[path.stem] = len(fixture_idx - fixture_in_band)
+    assert frames >= 1388
+    moved = np.zeros(2048, dtype=bool)
+    compared = 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        compared += len(members)
+        a = np.stack(members)
+        moved |= (a != a[0]).any(axis=0)
+    assert compared >= 1369
     idx = set(np.nonzero(moved)[0].tolist())
     in_band = {i for i in idx
                if any(lo <= i < hi for lo, hi in HUD_BAND)}
-    assert idx - in_band == set(), (
-        f"bytes outside the declared status-overlay band move while the "
-        f"play area holds: {sorted(idx - in_band)} - the band is wrong, "
-        f"or play-field content is being masked out of room identity")
-    assert idx == {214, 215, 216}
+    out_of_band = idx - in_band
+    assert in_band == {214, 215, 216}
+    assert len(out_of_band) == 752
+    assert min(out_of_band) == 1280
+    assert max(out_of_band) == 2047
+    assert per_fixture["zelda_l1_parent_east_fs4"] == 752
+    assert per_fixture["zelda_l1_parent_west_fs4"] == 752
+    assert per_fixture["zelda_east_exit_fs4"] == 396
+    assert per_fixture["zelda_death_fs4"] == 0
+    assert per_fixture["zelda_death_full_fs4"] == 0
 
 
 # ---------------------------------------------------------------------
