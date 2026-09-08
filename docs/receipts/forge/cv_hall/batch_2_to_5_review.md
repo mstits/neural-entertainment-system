@@ -321,6 +321,34 @@ reviewer needs to be marked as such in the row and read as unreviewed by
 the arithmetic, the way an index row with no `grant_entry` already is.
 That is a change to the code and it is not made here.
 
+> **FORWARD CORRECTION, 2026-09-08.** The paragraph above is left as
+> written, and the change it declines to make is now made. Under
+> Matthew's ruling of 2026-09-08 09:30, "a machine-written attendance
+> declaration does not count as review", `append_attended` takes a
+> `writer` field, `attend.py` takes a `--writer machine` door that
+> writes without `--i-am-a-human-reviewing`, and
+> `resolve_attended_hours` reads a block covered only by such a row as
+> unreviewed under a reason of its own.
+>
+> Row 6 of `runs/forge/attended.jsonl` supersedes row 5, the
+> declaration this review wrote, as machine-written. Both rows stay on
+> disk; the log is append-only and nothing here is edited in place. The
+> file's sha256 moved from
+> `29c6811e8e0f5ef7f62a0ead046c27db739d44bd5462fd6cc06ffb7293be4dfc` to
+> `3473ec18e0f1e8fddd94d030f2ec014a65310100e3870f82f8ffb2a5b58bb99f`.
+>
+> The pin in `batch_2_to_5_review.SHA256SUMS` beside this file stays at
+> the old hash on purpose. It is the record of the file as reviewed, not
+> a claim about the file today, and moving it would erase the only
+> committed evidence of what row 5 said when this review read it.
+>
+> The eight blocks row 5 covered now read `attended_source`
+> `unreviewed` and `ratio_reason` `covering declaration is
+> machine-written`. Nothing above changes: all four cycles were already
+> VOID, nothing was registered, nothing was banked, and the 24.8777 was
+> already recorded rather than used. What moves is that the arithmetic
+> now refuses the number instead of a reviewer refusing it by hand.
+
 ## Files
 
 - `runs/forge/attended.jsonl`, 5 rows, the fifth being the declaration

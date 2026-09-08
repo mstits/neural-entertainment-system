@@ -200,6 +200,24 @@ ATTENDED_SOURCES = ("declared", "measured")
 ATTENDED_ROW_FIELDS = ("author", "minutes", "source", "covers",
                        "grant_entry", "written_at")
 
+#: ``writer`` is additive to ``ATTENDED_ROW_FIELDS``, not part of it: a
+#: row with no ``writer`` key is read exactly as every row was before
+#: this existed, and every field above stays required. The one value it
+#: may hold marks a declaration an automated process wrote rather than
+#: a person declaring their own review minutes (BL-5, Matthew's ruling
+#: of 2026-09-08 09:30: "a machine-written attendance declaration does
+#: not count as review"). ``append_attended`` refuses any other value.
+#: ``_attended_rows`` reads it two ways: a row it is set on never
+#: counts as a review in ``resolve_attended_hours`` (see
+#: ``RATIO_REASON_MACHINE_WRITTEN``), and it SUPERSEDES an earlier row
+#: naming the exact same ``covers`` -- the correction for a
+#: machine-written row that predates this field and cannot be edited in
+#: place (the log is git-tracked and hash-pinned by a committed
+#: receipt) is a new row naming the same batch, not a rewrite of the
+#: old one.
+ATTENDED_WRITER_MACHINE = "machine"
+ATTENDED_WRITERS = (ATTENDED_WRITER_MACHINE,)
+
 #: The row ``run_block`` appends to the block index for every block that
 #: reaches its receipt: which block, the machine-hours it held the run
 #: lock, the grant entry it ran under, and where its receipt is. Machine
@@ -233,6 +251,12 @@ RATIO_REASON_ZERO_MINUTES = "covering declaration is zero minutes"
 #: above: a reason that named the wrong cause would send a reader
 #: looking for a missing review that is not missing.
 RATIO_REASON_ZERO_SHARE = "block took no share of the covering declaration"
+#: A declaration exists, names this block, and was written by a machine
+#: (BL-5). Distinct from ``RATIO_REASON_NO_DECLARATION``: that reason
+#: says no row names this block at all, this one says a row does and it
+#: does not count, which sends a reader to the right question --
+#: "who reviewed this" rather than "did anyone write anything down".
+RATIO_REASON_MACHINE_WRITTEN = "covering declaration is machine-written"
 
 POLL_INTERVAL_S = 0.5
 TERM_GRACE_S = 10.0
@@ -469,7 +493,8 @@ def append_attended(attended_log: Path, *, author: Optional[str] = None,
                      end: Optional[str] = None,
                      who: Optional[str] = None,
                      checked: Optional[str] = None,
-                     block: Optional[str] = None) -> Path:
+                     block: Optional[str] = None,
+                     writer: Optional[str] = None) -> Path:
     """Append one review declaration to ``attended_log`` and return its
     path.
 
@@ -477,8 +502,11 @@ def append_attended(attended_log: Path, *, author: Optional[str] = None,
     spec Clause D) and a person declares them once over a batch of
     blocks (Matthew's ruling of 2026-09-04 09:30, spec Clause E). The
     row is ``{author, minutes, source, covers, grant_entry,
-    written_at}``: ``author`` is the person the minutes belong to,
-    ``minutes`` is their own number for the whole sitting, ``source`` is
+    written_at}``, plus ``writer`` when given (BL-5, additive --
+    ``ATTENDED_WRITERS`` names the one value it may hold and a row that
+    omits it reads exactly as it always has): ``author`` is the person
+    the minutes belong to, ``minutes`` is their own number for the
+    whole sitting, ``source`` is
     ``"declared"`` or ``"measured"``, ``covers`` lists the block ids
     that sitting covered, ``grant_entry`` is the one grant all of them
     ran under, and ``written_at`` stamps when the row was written -- a
@@ -583,6 +611,11 @@ def append_attended(attended_log: Path, *, author: Optional[str] = None,
         raise AttendedSourceError(
             "attended declaration grant_entry must be a non-empty grant "
             f"anchor when given, got {grant_entry!r}")
+    if writer is not None and writer not in ATTENDED_WRITERS:
+        raise AttendedSourceError(
+            f"attended declaration writer must be one of {ATTENDED_WRITERS} "
+            f"when given, got {writer!r}. Omit it entirely for a human "
+            "declaration -- there is no value that means that.")
     grants_by_block = _block_grants(block_index or DEFAULT_BLOCK_INDEX)
     unknown = [c for c in covers if c not in grants_by_block]
     if unknown:
@@ -625,6 +658,8 @@ def append_attended(attended_log: Path, *, author: Optional[str] = None,
     row = {"author": author, "minutes": float(minutes), "source": source,
            "covers": list(covers), "grant_entry": covered_grant,
            "written_at": written_at or now_fn()}
+    if writer is not None:
+        row["writer"] = writer
     with open(path, "a") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     return path
@@ -947,9 +982,32 @@ def _attended_rows(attended_log: Path) -> list:
     ``tests/test_forge_block.py::test_attended_hours_ignore_a_wall_clock_row_written_past_the_api``
     fails by name when this filter is loosened.
 
+    A row whose ``writer`` key is present and not one of
+    ``ATTENDED_WRITERS`` is ignored the same way; one that is absent
+    reads as a human declaration, exactly as it always has.
+
     A missing file or an unparseable line contributes nothing and never
     raises: an attended-log read is telemetry for the ratio, not a gate
     input that can refuse a block (see ``run_block``'s ratio handling).
+
+    **A machine-written row SUPERSEDES an earlier row naming the exact
+    same batch** (BL-5). ``covers`` is not a natural key on disk --
+    nothing stops the same batch being named twice -- and an ordinary
+    second declaration over an unchanged batch really is a second
+    review, so it is summed rather than replacing the first (see the
+    zero-minute row in
+    ``test_attended_hook_records_a_declaration_and_the_blocks_it_covers``,
+    which still counts after an identical-``covers`` row precedes it).
+    A machine-written row is different: it exists to correct a row that
+    predates ``writer`` and cannot be edited in place (the log is
+    git-tracked and hash-pinned by a committed receipt), so the honest
+    fix is a new row naming the same ``covers``, and that new row
+    replaces the old one's standing rather than adding a second review
+    beside it. The match is on ``(covers as a set, grant_entry)``, not
+    list order, so the append does not have to reproduce the original
+    row's block ordering.
+    ``tests/test_forge_block.py::test_a_machine_written_row_supersedes_the_declaration_it_names``
+    fails by name when this collapse is removed.
     """
     try:
         lines = Path(attended_log).read_text().splitlines()
@@ -985,8 +1043,21 @@ def _attended_rows(attended_log: Path) -> list:
         grant = row.get("grant_entry")
         if not isinstance(grant, str) or not grant.strip():
             continue
+        writer = row.get("writer")
+        if writer is not None and writer not in ATTENDED_WRITERS:
+            continue
         row["covers"] = list(covers)
         rows.append(row)
+
+    def _batch_key(r):
+        return (frozenset(r["covers"]), r["grant_entry"])
+
+    machine_batches = {_batch_key(r) for r in rows
+                       if r.get("writer") == ATTENDED_WRITER_MACHINE}
+    if machine_batches:
+        rows = [r for r in rows
+                if r.get("writer") == ATTENDED_WRITER_MACHINE
+                or _batch_key(r) not in machine_batches]
     return rows
 
 
@@ -1067,6 +1138,18 @@ def resolve_attended_hours(attended_log: Path, *, block: str,
     instead of the inflated number padding would have produced.
     ``tests/test_forge_block.py::test_proration_counts_only_the_declarations_own_grant``
     fails by name when this scoping is removed.
+
+    **A machine-written declaration does not count as review** (BL-5,
+    Matthew's ruling of 2026-09-08 09:30). Filtered out here, after
+    grant scoping and before the share arithmetic: a block covered only
+    by ``writer="machine"`` rows reads ``(None, "unreviewed",
+    RATIO_REASON_MACHINE_WRITTEN)`` rather than
+    ``RATIO_REASON_NO_DECLARATION`` -- the two are different facts, one
+    row-on-disk-that-does-not-count and one no-row-at-all, and the
+    reason says which. A block covered by both kinds reads only the
+    human ones; the machine rows contribute nothing to the sum below.
+    ``tests/test_forge_block.py::test_a_machine_written_row_supersedes_the_declaration_it_names``
+    fails by name when this filter is removed.
     """
     decls = declarations_covering(attended_log, block)
     if not decls:
@@ -1085,6 +1168,13 @@ def resolve_attended_hours(attended_log: Path, *, block: str,
         if my_grant is not None else []
     if not decls:
         return None, ATTENDED_SOURCE_UNREVIEWED, RATIO_REASON_NO_DECLARATION
+    machine_decls = [row for row in decls
+                     if row.get("writer") == ATTENDED_WRITER_MACHINE]
+    if machine_decls:
+        decls = [row for row in decls if row not in machine_decls]
+        if not decls:
+            return (None, ATTENDED_SOURCE_UNREVIEWED,
+                    RATIO_REASON_MACHINE_WRITTEN)
     mine = float(hours_by_block.get(block, 0.0))
     hours = 0.0
     for row in decls:

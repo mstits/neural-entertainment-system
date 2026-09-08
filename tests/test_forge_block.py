@@ -57,10 +57,12 @@ sys.path.insert(0, str(ROOT))
 import src.forge.block as block_module  # noqa: E402
 from src.forge.block import (  # noqa: E402
     ATTENDED_SOURCE_UNREVIEWED,
+    ATTENDED_WRITER_MACHINE,
     BLOCK_INDEX_ROW_FIELDS,
     GRANT_POSITIVE_CONTROL_FIELDS,
     GRANT_RECEIPT_FIELDS,
     DEFAULT_CLAIMS_PATH,
+    RATIO_REASON_MACHINE_WRITTEN,
     RATIO_REASON_NO_DECLARATION,
     AttendedSourceError,
     ReceiptFieldError,
@@ -2198,6 +2200,148 @@ def test_proration_counts_only_the_declarations_own_grant(tmp_path):
                                     block_index=index)
     assert ungranted["attended_hours"] is None
     assert ungranted["ratio_reason"] == RATIO_REASON_NO_DECLARATION
+
+
+# ---------------------------------------------------------------------
+# BL-5 (Matthew's ruling of 2026-09-08 09:30): "a machine-written
+# attendance declaration does not count as review"
+# ---------------------------------------------------------------------
+
+def test_a_machine_written_declaration_reads_as_unreviewed(tmp_path):
+    """``writer="machine"`` is additive: a row written without it (the
+    first block here) reads exactly as every declaration always has,
+    and a row written with it (the second) is real minutes on disk that
+    still reads unreviewed, under its own reason rather than the
+    no-declaration one -- a row that does not count is not the same
+    fact as no row at all.
+
+    ``append_attended`` also refuses any ``writer`` value that is not
+    ``"machine"``, the same way it refuses an unknown ``source``: the
+    field has exactly one meaning and no synonym for "human" is needed
+    because omitting it already means that.
+
+    Revert-verify (live, this session): remove the ``machine_decls``
+    filter in ``resolve_attended_hours`` and this fails by name -- the
+    second block's ``ratio_reason`` reads ``None`` and ``ratio_ok`` is
+    ``True`` at 12.0, the same as the first block, instead of
+    ``RATIO_REASON_MACHINE_WRITTEN``. Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    append_block_index(index, block="human-reviewed", run_lock_hours=1.0,
+                       grant_entry=GRANT_ENTRY)
+    append_block_index(index, block="machine-written", run_lock_hours=1.0,
+                       grant_entry=GRANT_ENTRY)
+
+    append_attended(log, author="matthew", minutes=5.0, source="declared",
+                    covers=["human-reviewed"], block_index=index)
+    append_attended(log, author="orchestrator", minutes=5.0,
+                    source="measured", covers=["machine-written"],
+                    block_index=index, writer=ATTENDED_WRITER_MACHINE)
+
+    rows = [json.loads(line) for line in log.read_text().splitlines()
+           if line.strip()]
+    assert "writer" not in rows[0], (
+        "a declaration written without `writer` must not gain one")
+    assert rows[1]["writer"] == "machine"
+
+    reviewed = read_block_leverage("human-reviewed", attended_log=log,
+                                   block_index=index)
+    assert reviewed["ratio"] == 12.0
+    assert reviewed["ratio_ok"] is True
+    assert reviewed["ratio_reason"] is None
+
+    machine = read_block_leverage("machine-written", attended_log=log,
+                                  block_index=index)
+    assert machine["attended_hours"] is None
+    assert machine["attended_source"] == ATTENDED_SOURCE_UNREVIEWED
+    assert machine["ratio"] is None
+    assert machine["ratio_ok"] is False
+    assert machine["ratio_reason"] == RATIO_REASON_MACHINE_WRITTEN
+    assert machine["ratio_reason"] != RATIO_REASON_NO_DECLARATION, (
+        "a row that does not count as review is not the same fact as "
+        "no row at all")
+
+    for bad in ("human", "ci-bot", "", "declared"):
+        with pytest.raises(AttendedSourceError):
+            append_attended(log, author="matthew", minutes=1.0,
+                            source="declared", covers=["human-reviewed"],
+                            block_index=index, writer=bad)
+
+
+def test_a_machine_written_row_supersedes_the_declaration_it_names(tmp_path):
+    """The ledger problem BL-5 exists to fix: a batch was already
+    reviewed under a declaration that turns out to be machine-written,
+    and the log the declaration lives in is append-only (git-tracked
+    and hash-pinned by a committed receipt, so an in-place edit would
+    silently break the pin). The honest correction is a new row naming
+    the SAME batch and marked ``writer="machine"`` -- it supersedes the
+    old row's standing rather than adding a second (fictitious) review
+    beside it, and the match is by the set of covered blocks, not list
+    order, so the correcting row need not reproduce the original's
+    ordering.
+
+    Both rows stay on disk (the log is still append-only; nothing is
+    rewritten), but only the superseding row decides the reading.
+
+    Revert-verify (live, this session): remove the ``machine_batches``
+    collapse in ``_attended_rows`` and this fails by name -- the block's
+    ``ratio`` comes back at 12.0 and ``ratio_ok`` True, the original
+    human reading, instead of unreviewed. Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    for block in ("blk-a", "blk-b"):
+        append_block_index(index, block=block, run_lock_hours=0.5,
+                           grant_entry=GRANT_ENTRY)
+
+    append_attended(log, author="orchestrator", minutes=5.0,
+                    source="measured", covers=["blk-a", "blk-b"],
+                    block_index=index,
+                    now_fn=lambda: "2026-09-07T18:49:18")
+
+    before = read_block_leverage("blk-a", attended_log=log,
+                                 block_index=index)
+    assert before["ratio"] == 12.0
+    assert before["ratio_ok"] is True
+    assert before["attended_source"] == "measured"
+
+    # The superseding row: same batch, reverse order, marked machine.
+    append_attended(log, author="orchestrator", minutes=5.0,
+                    source="measured", covers=["blk-b", "blk-a"],
+                    block_index=index, writer=ATTENDED_WRITER_MACHINE,
+                    now_fn=lambda: "2026-09-08T09:41:00")
+
+    lines = [ln for ln in log.read_text().splitlines() if ln.strip()]
+    assert len(lines) == 2, (
+        "the original row must still be on disk -- nothing is edited")
+
+    after_a = read_block_leverage("blk-a", attended_log=log,
+                                  block_index=index)
+    after_b = read_block_leverage("blk-b", attended_log=log,
+                                  block_index=index)
+    for reading in (after_a, after_b):
+        assert reading["attended_hours"] is None
+        assert reading["attended_source"] == ATTENDED_SOURCE_UNREVIEWED
+        assert reading["ratio"] is None
+        assert reading["ratio_ok"] is False
+        assert reading["ratio_reason"] == RATIO_REASON_MACHINE_WRITTEN
+
+    # A second declaration that does NOT reproduce the machine row's
+    # exact covers is an ordinary additional review, not a supersession
+    # -- the collapse is scoped to an exact batch match.
+    log2 = tmp_path / "attended_partial.jsonl"
+    append_attended(log2, author="orchestrator", minutes=5.0,
+                    source="measured", covers=["blk-a", "blk-b"],
+                    block_index=index)
+    append_attended(log2, author="orchestrator", minutes=1.0,
+                    source="measured", covers=["blk-a"],
+                    block_index=index, writer=ATTENDED_WRITER_MACHINE)
+    partial = read_block_leverage("blk-b", attended_log=log2,
+                                  block_index=index)
+    assert partial["ratio_reason"] is None, (
+        "a machine row covering a DIFFERENT batch must not supersede "
+        "a declaration it does not name")
 
 
 # ---------------------------------------------------------------------

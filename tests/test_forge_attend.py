@@ -164,3 +164,44 @@ def test_the_cli_requires_the_three_fields_a_declaration_is(tmp_path, missing):
 
     assert result.returncode == 2
     assert not log.exists()
+
+
+def test_writer_machine_writes_without_the_human_flag(tmp_path):
+    """BL-5 (Matthew's ruling of 2026-09-08 09:30): the other door. An
+    automated caller that marks itself ``--writer machine`` writes
+    without ``--i-am-a-human-reviewing`` and without a terminal on
+    stdin -- it is not claiming to be a person, so the tripwire that
+    exists to stop that false claim does not apply to it. The row lands
+    with ``"writer": "machine"``, and the reading the command prints
+    for it shows ``ratio None``, not a number: the honest declaration
+    does not buy the block a leverage reading.
+
+    Revert-verify (live, this session): delete the ``and args.writer is
+    None`` clause from the interactivity check in ``main`` and this
+    fails by name -- the run returns ``EXIT_NOT_INTERACTIVE`` instead of
+    0, and the log stays empty. Restored, re-passed.
+    """
+    log, index = _seed(tmp_path)
+
+    result = _run(["--author", "orchestrator", "--minutes", "2.85",
+                   "--source", "measured", "--covers", "c1-pilot_0",
+                   "--writer", "machine",
+                   "--attended-log", log, "--block-index", index])
+
+    assert result.returncode == 0, result.stderr
+    rows = _rows(log)
+    assert len(rows) == 1
+    assert rows[0]["writer"] == "machine"
+    assert rows[0]["author"] == "orchestrator"
+    assert "ratio None" in result.stdout
+    assert "ratio_ok False" in result.stdout
+
+    # An unrecognized --writer value is a usage error, the same as an
+    # unrecognized --source: the flag has one meaning and argparse
+    # refuses anything else before append_attended is ever called.
+    bad = _run(["--author", "orchestrator", "--minutes", "2.85",
+               "--source", "measured", "--covers", "c1-pilot_0",
+               "--writer", "human",
+               "--attended-log", log, "--block-index", index])
+    assert bad.returncode == 2
+    assert len(_rows(log)) == 1, "the bad-writer call must not have appended"

@@ -39,10 +39,23 @@ entered a deliberate one, and it can make an automated writer leave a
 mark. Everything past that is the reviewer's word, which is what the
 ruling of 2026-09-04 09:30 asked for.
 
+THE OTHER DOOR, FOR AN HONEST MACHINE (BL-5, Matthew's ruling of
+2026-09-08 09:30: "a machine-written attendance declaration does not
+count as review"). ``--writer machine`` writes without
+``--i-am-a-human-reviewing`` and without a terminal on stdin -- it does
+not need the tripwire above, because it does not claim to be a human in
+the first place. The row it writes carries ``"writer": "machine"``, and
+``resolve_attended_hours`` reads a block covered only by such a row as
+unreviewed. This is the honest version of the gap the tripwire above
+was built for: before this existed, an automated caller either passed
+``--i-am-a-human-reviewing`` (a false claim) or was refused outright
+with no way to leave a true one.
+
 Exit codes: 0 wrote the declaration, 2 bad usage (argparse), 3 refused
-because stdin is not a terminal and the flag was absent, 4 refused by
-``append_attended`` (unknown block id, covers list spanning two grants,
-a superseded row shape).
+because stdin is not a terminal and neither the human flag nor
+``--writer machine`` was given, 4 refused by ``append_attended``
+(unknown block id, covers list spanning two grants, a superseded row
+shape).
 """
 from __future__ import annotations
 
@@ -52,6 +65,7 @@ from pathlib import Path
 
 from src.forge.block import (
     ATTENDED_SOURCES,
+    ATTENDED_WRITERS,
     AttendedSourceError,
     DEFAULT_ATTENDED_LOG,
     DEFAULT_BLOCK_INDEX,
@@ -106,9 +120,18 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"default {DEFAULT_BLOCK_INDEX}")
     p.add_argument("--i-am-a-human-reviewing", action="store_true",
                    dest="human",
-                   help="required when stdin is not a terminal. It asserts "
-                        "that a person spent these minutes; it does not "
-                        "prove it, and nothing here can.")
+                   help="required when stdin is not a terminal, unless "
+                        "--writer machine is given. It asserts that a "
+                        "person spent these minutes; it does not prove it, "
+                        "and nothing here can.")
+    p.add_argument("--writer", default=None, choices=ATTENDED_WRITERS,
+                   help="machine marks this declaration as one an "
+                        "automated process wrote rather than a person "
+                        "reviewing (BL-5). Such a row writes without "
+                        "--i-am-a-human-reviewing and stdin need not be a "
+                        "terminal, and every block it covers reads as "
+                        "unreviewed -- it does not count toward the "
+                        "leverage ratio.")
     return p
 
 
@@ -116,7 +139,8 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(
         list(sys.argv[1:]) if argv is None else list(argv))
 
-    if not _stdin_is_a_terminal() and not args.human:
+    if (not _stdin_is_a_terminal() and not args.human
+            and args.writer is None):
         print(
             "[attend] refused: stdin is not a terminal, so this looks like "
             "an automated caller.\n"
@@ -128,7 +152,9 @@ def main(argv=None) -> int:
             "re-run with\n"
             "         --i-am-a-human-reviewing (spec "
             "FORGE_SPEC_2026-09-01.md, Clause E\n"
-            "         amendment of 2026-09-07).",
+            "         amendment of 2026-09-07). If nobody reviewed this and "
+            "the row should say\n"
+            "         so, re-run with --writer machine instead (BL-5).",
             file=sys.stderr)
         return EXIT_NOT_INTERACTIVE
 
@@ -138,7 +164,8 @@ def main(argv=None) -> int:
         path = append_attended(
             attended_log, author=args.author, minutes=args.minutes,
             source=args.source, covers=args.covers,
-            grant_entry=args.grant_entry, block_index=block_index)
+            grant_entry=args.grant_entry, block_index=block_index,
+            writer=args.writer)
     except AttendedSourceError as exc:
         print(f"[attend] refused: {exc}", file=sys.stderr)
         return EXIT_REFUSED

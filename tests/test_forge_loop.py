@@ -1485,6 +1485,58 @@ def test_leverage_reads_the_declaration_written_after_the_blocks(tmp_path):
     assert reviewed["stop_reason"] is None
 
 
+def test_a_machine_written_declaration_does_not_unlock_leverage(tmp_path):
+    """BL-5 (Matthew's ruling of 2026-09-08 09:30): the same four
+    twenty-minute blocks as
+    ``test_leverage_reads_the_declaration_written_after_the_blocks``,
+    but the ten-minute declaration covering them is ``writer="machine"``
+    rather than a person's. Where a human declaration takes the cycle
+    from unreviewed to ``ratio_ok`` True at 8.0, an identical
+    machine-written one leaves it exactly where it started: unreviewed,
+    ``leverage_ratio_unmeasured``, every block named in
+    ``unreviewed_blocks``. Machine hours went up by the same real number
+    either way; only the human declaration is a review.
+
+    This is the live BL-5 ledger fix in miniature: appending a
+    machine-marked row over an already-run batch must not read as
+    review, which is the one thing that would let a validated proposal
+    register on the strength of a declaration nobody stood behind.
+
+    Revert-verify (live, this session): pass ``writer=None`` where this
+    test passes ``writer=block_mod.ATTENDED_WRITER_MACHINE`` below and
+    this fails by name -- ``ratio_ok`` reads True at 8.0 instead of
+    unreviewed, reproducing the reviewed half of the sibling test.
+    Restored, re-passed.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+    blocks = []
+    for i in range(4):
+        block_id = f"c_mach-pilot_{i}"
+        block_mod.append_block_index(
+            index, block=block_id, run_lock_hours=1200.0 / 3600.0,
+            grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01")
+        blocks.append((f"pilot_{i}", _receipt(
+            cycle_id=block_id, attended_hours=None, run_lock_hours=0.3333,
+            ratio_reason=block_mod.RATIO_REASON_NO_DECLARATION)))
+
+    block_mod.append_attended(
+        log, author="orchestrator", minutes=10.0, source="measured",
+        covers=[f"c_mach-pilot_{i}" for i in range(4)], block_index=index,
+        writer=block_mod.ATTENDED_WRITER_MACHINE)
+
+    result = loop_mod.leverage(blocks, attended_log=log, block_index=index)
+    assert result["attended_hours"] is None
+    assert result["ratio"] is None
+    assert result["ratio_ok"] is False
+    assert result["ratio_reason"] == block_mod.RATIO_REASON_NO_DECLARATION
+    assert result["unreviewed_blocks"] == [f"pilot_{i}" for i in range(4)]
+    assert result["stop_reason"] == loop_mod.STOP_RATIO_UNMEASURED
+    # The machine hours are real either way -- what the row failed to
+    # buy is the review, not the run.
+    assert result["run_lock_hours"] == 1.3332
+
+
 def test_cycle_voids_when_no_attended_hour_was_logged(tmp_path):
     """Clause B's zero-attended case, decided rather than left to the
     arithmetic: with nothing in the attended log the ratio is undefined,
