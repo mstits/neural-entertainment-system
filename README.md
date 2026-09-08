@@ -2,7 +2,7 @@
 
 A macOS / Apple-Silicon NES emulator built to be pointed at a game and left to
 beat it. A purpose-built Rust core (`nes_core`, Mesen-checked fidelity,
-microsecond save-states, 37 mappers, 793 of 796 library ROMs booting into a
+microsecond save-states, 37 mappers, 790 of 796 library ROMs booting into a
 live screen) is driven from Python by two systems that share it: a generic
 Go-Explore **solver** that searches its way through a game live on stream, and
 a PPO **trainer** whose policies are graded by the strictest published
@@ -179,9 +179,9 @@ Neither ledger means anything on an emulator that drifts. The core is gated by
 against the Nintendulator golden trace), a **33-ROM Mesen-oracle lockstep**,
 **149 differential parity tests** (`make parity`), and a differential fuzz of
 the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B+ instructions
-with zero divergence. 793 of 796 library ROMs boot into a live screen
-(2026-09-02 census: two static screens, one truncated dump; receipt
-`docs/receipts/rom_census/mapper105_boot_fix_2026-09-02.md`).
+with zero divergence. 790 of 796 library ROMs boot into a live screen
+(2026-09-08 census: five static screens, one truncated dump; receipt
+`docs/receipts/rom_census/full_census_2026-09-08.md`).
 Cross-checked against Mesen 2 under real input on two banked tapes
 (2026-09-01): 12,000 frames of the Super Mario Bros run and 6,964 frames of the
 Bubble Bobble rounds 1-3 chain. On both, nes_core and Mesen agree on lives and
@@ -559,11 +559,14 @@ deterministic core. Artifacts: `docs/receipts/full_run/`.
   divergence (`nes_core/SECURITY.md`), and falling back to the interpreter for any unported opcode. (The
   full public blargg CPU/PPU/APU test-ROM gauntlet is **not yet run** end-to-end;
   see *Accuracy status* below.)
-- Broad compatibility: as of the 2026-09-02 census, **793 of 796 ROMs
-  (99.6%)** boot into a live screen; two boot to a static screen (Jackal,
-  SMB+Tetris+NWC) and the one load failure is a truncated dump
-  (`Yoshi (USA).nes`). Receipt:
-  `docs/receipts/rom_census/mapper105_boot_fix_2026-09-02.md`.
+- Broad compatibility: as of the 2026-09-08 census, **790 of 796 ROMs
+  (99.2%)** boot into a live screen, at least one framebuffer change over
+  3000 frames under a scripted Start/A-burst-plus-random-input schedule,
+  which measures "not frozen at boot," not playability; five boot to a
+  static screen (Addams Family - Pugsley's Scavenger Hunt, Death Race, King
+  Neptune's Adventure, Mach Rider, Mario Bros) and the one load failure is a
+  truncated dump (`Yoshi (USA).nes`). Receipt:
+  `docs/receipts/rom_census/full_census_2026-09-08.md`.
   Unsupported mappers and malformed headers fail cleanly at load time with a
   `RuntimeError` instead of crashing the trainer.
 - A reinforcement-learning trainer that runs many NES instances in parallel
@@ -870,8 +873,8 @@ above).
   not a shipping result.
 
 The emulator itself is the mature layer: byte-exact CPU (nestest, registers +
-CYC), the 149-test parity gate green, a 33-ROM Mesen-oracle lockstep, 793 of
-796 library ROMs (99.6%) booting into a live screen, and a differential fuzz of
+CYC), the 149-test parity gate green, a 33-ROM Mesen-oracle lockstep, 790 of
+796 library ROMs (99.2%) booting into a live screen, and a differential fuzz of
 the ASM core against the pure-Rust reference with zero divergence over 2.8B+
 instructions. Recent
 fidelity fixes (MMC5/MMC1-SUROM/MMC3 banking, PPU forced-blank backdrop +
@@ -1113,10 +1116,10 @@ events), so the median/p99 above, not the mean, describe the common case.
 
 The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
 
-- **37 mappers** implemented, covering **99.6%** of the 796-ROM library
-  (live-screen boot, 2026-09-02 census: 793 of 796 = 99.623%, rounded to one
+- **37 mappers** implemented, covering **99.2%** of the 796-ROM library
+  (live-screen boot, 2026-09-08 census: 790 of 796 = 99.246%, rounded to one
   decimal place; receipt
-  `docs/receipts/rom_census/mapper105_boot_fix_2026-09-02.md`). Every
+  `docs/receipts/rom_census/full_census_2026-09-08.md`). Every
   supported mapper passes at 100% on its carts.
 - Discrete logic: NROM (0), UxROM (2), CNROM (3), AxROM (7), Colordreams (11,
   66), CPROM (13), BNROM / NINA-001 (34), NTDEC 2722 / SMB2j (40), Caltron
@@ -1234,7 +1237,7 @@ numbers.
 
 What this release **does** ship:
 
-- A fast Rust NES emulator with 37 mappers (793/796 ROMs boot to a live
+- A fast Rust NES emulator with 37 mappers (790/796 ROMs boot to a live
   screen), byte-exact CPU validation via nestest (8,991 instructions,
   registers + cycle count) and a 33-ROM Mesen-oracle lockstep, plus an
   AArch64 ASM 6502 core (differential-fuzzed against the pure-Rust
@@ -1265,8 +1268,10 @@ What this release **does not** ship:
 - **A converged DreamerV3 policy.** The world-model scaffold trains end-to-end
   but has not been converged to beat PPO on these games: open research.
 - **All 796 library ROMs booting.** One load failure (`Yoshi (USA).nes`) is a
-  truncated dump, not an emulator bug; two ROMs (mappers 2, 37) load but
-  freeze on a static screen and are open emulator issues.
+  truncated dump, not an emulator bug; five ROMs (Addams Family - Pugsley's
+  Scavenger Hunt and King Neptune's Adventure, mapper 1; Mach Rider and
+  Mario Bros, mapper 0; Death Race, mapper 11) load but freeze on a static
+  screen and are open emulator issues.
 - **A completed public accuracy gauntlet.** nestest (registers + CYC), the
   33-ROM Mesen-oracle lockstep, and the 149-test parity gate pass; the full
   public **blargg CPU/PPU/APU test-ROM suite** has not yet been run end-to-end

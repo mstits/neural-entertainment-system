@@ -1,0 +1,797 @@
+path,name,bytes,md5,mapper,sub_mapper,nes20,status,frames_run,wall_ms,error,motion,static_distinct_hashes,static_first_change_frame
+roms/.ines_sanitized/zelda.nes,zelda.nes,131088,d3f453931146e95b04a31647de80fdab,1,0,False,ok,300,5701.1237079277635,,live,214,36
+roms/.test_roms/nestest.nes,nestest.nes,24592,f68432958cd80e78f364f8727679a170,0,0,False,ok,300,4526.627667015418,,live,132,2
+roms/10-Yard Fight.nes,10-Yard Fight.nes,40976,bd2c15391b0641d43a35e83f5fce073a,0,0,False,ok,300,4825.174665777013,,live,1192,2
+"roms/1942 (Japan, USA).nes","1942 (Japan, USA).nes",40976,0b66fdf88964235c434daff62837af60,0,0,False,ok,300,5155.5039579980075,,live,452,5
+roms/1943 - The Battle of Midway (USA).nes,1943 - The Battle of Midway (USA).nes,131088,190d10a3685f87ba32135ac595283f36,2,0,False,ok,300,5949.115082854405,,live,718,6
+roms/3-D WorldRunner (USA).nes,3-D WorldRunner (USA).nes,131088,29e5e1a5f8b400773ef9d959044456b2,2,0,False,ok,300,5851.893417071551,,live,2327,20
+roms/720 Degrees (USA).nes,720 Degrees (USA).nes,131088,bb9f640237a953b4753df9d2a8dc31b3,1,0,False,ok,300,5962.263874942437,,live,332,5
+roms/8 Eyes (USA).nes,8 Eyes (USA).nes,262160,b1680d0aa5416fc14cd256907f8add1f,4,0,False,ok,300,6141.491832910106,,live,1782,4
+roms/Abadox - The Deadly Inner War (USA).nes,Abadox - The Deadly Inner War (USA).nes,262160,84f06d39c96d4b875ba558654cd1b464,1,0,False,ok,300,5662.512250011787,,live,1259,2
+roms/Action 52 (USA) (Rev A) (Unl).nes,Action 52 (USA) (Rev A) (Unl).nes,2097168,fb292af0e15cc20298dbce5caa40d075,228,0,False,ok,300,4880.2516248542815,,live,97,33
+"roms/Addams Family, The (USA).nes","Addams Family, The (USA).nes",262160,4891ff6840da3f608618c100bc064bba,1,0,False,ok,300,5819.3212079349905,,live,830,4
+"roms/Addams Family, The - Pugsley's Scavenger Hunt (USA).nes","Addams Family, The - Pugsley's Scavenger Hunt (USA).nes",262160,67d870aaa3fd90109383a52be3887c6e,1,0,False,ok,300,3705.899457912892,,static,1,
+roms/Advanced Dungeons & Dragons - DragonStrike (USA).nes,Advanced Dungeons & Dragons - DragonStrike (USA).nes,524304,5ee1587c34a475fd8bc372f04e4961e1,4,0,False,ok,300,5949.013707926497,,live,764,4
+roms/Advanced Dungeons & Dragons - Heroes of the Lance (USA).nes,Advanced Dungeons & Dragons - Heroes of the Lance (USA).nes,262160,4f46d1de7d0afba7c04361e499748382,1,0,False,ok,300,5439.647249877453,,live,312,5
+roms/Advanced Dungeons & Dragons - Hillsfar (USA).nes,Advanced Dungeons & Dragons - Hillsfar (USA).nes,262160,b1c2df446373777bb72ee2337ced5792,1,0,False,ok,300,5610.366499982774,,live,786,4
+roms/Advanced Dungeons & Dragons - Pool of Radiance (USA).nes,Advanced Dungeons & Dragons - Pool of Radiance (USA).nes,655376,859542620628afcc2b7103b7a27bd72f,4,0,False,ok,300,5667.99245798029,,live,590,8
+roms/Adventure Island 3 (USA).nes,Adventure Island 3 (USA).nes,262160,c517ca2fd6199fde0ba4b3847d9bbecf,4,0,False,ok,300,6146.420957986265,,live,355,6
+roms/Adventure Island II (USA).nes,Adventure Island II (USA).nes,262160,4ccf65a4f658fd237e774d29addc3a5c,4,0,False,ok,300,5943.992499960586,,live,312,9
+roms/Adventures in the Magic Kingdom (USA).nes,Adventures in the Magic Kingdom (USA).nes,262160,c1eda7b38bd8fb314285ddcc766a2458,1,0,False,ok,300,6197.255917126313,,live,199,6
+"roms/Adventures of Bayou Billy, The (USA).nes","Adventures of Bayou Billy, The (USA).nes",262160,1c23920f24486210043c074c0150ff6f,1,0,False,ok,300,6266.616624779999,,live,334,4
+roms/Adventures of Dino Riki (USA).nes,Adventures of Dino Riki (USA).nes,65552,c3263d7de9fd9aa6bdc416526399314e,3,0,False,ok,300,5257.763374829665,,live,1062,3
+"roms/Adventures of Gilligan's Island, The (USA).nes","Adventures of Gilligan's Island, The (USA).nes",131088,f1b2b46f62705a96409e0754f5a309b9,2,0,False,ok,300,5948.616333073005,,live,641,13
+roms/Adventures of Lolo (USA).nes,Adventures of Lolo (USA).nes,65552,bd377b49dcc269c6270ec0ea6336baf5,1,0,False,ok,300,5777.403000043705,,live,203,2
+roms/Adventures of Lolo 2 (USA).nes,Adventures of Lolo 2 (USA).nes,65552,6ea5a463d04ddc42e9483dcfef86b0cf,4,0,False,ok,300,4137.15024990961,,live,6,4
+roms/Adventures of Lolo 3 (USA).nes,Adventures of Lolo 3 (USA).nes,262160,dc79b80fad740bafd7f485dd5d413740,1,0,False,ok,300,5796.928582945839,,live,98,3
+"roms/Adventures of Rad Gravity, The (USA).nes","Adventures of Rad Gravity, The (USA).nes",262160,37f89eee52ec642d38ff0ae3e2979c39,1,0,False,ok,300,5887.866500066593,,live,779,38
+"roms/Adventures of Rocky and Bullwinkle and Friends, The (USA).nes","Adventures of Rocky and Bullwinkle and Friends, The (USA).nes",262160,4d5d47ead8d560c919640c4fdadadfb5,4,0,False,ok,300,5733.04449999705,,live,80,2
+roms/Adventures of Tom Sawyer (USA).nes,Adventures of Tom Sawyer (USA).nes,262160,d67839baa5ce728213b247e03e2d7244,1,0,False,ok,300,5586.942041059956,,live,904,3
+roms/After Burner (USA) (Unl).nes,After Burner (USA) (Unl).nes,393232,05a060c597e1e5dc251a4ad309eced65,68,0,False,ok,300,5273.921541171148,,live,1751,5
+roms/Air Fortress (USA).nes,Air Fortress (USA).nes,163856,30a0b2dfbc6018e4abcc9a89d5107b83,1,0,False,ok,300,5954.234540928155,,live,957,5
+roms/Airwolf (USA).nes,Airwolf (USA).nes,163856,897d8c76da605d233212d01025b3327e,1,0,False,ok,300,5682.637416059151,,live,1490,2
+roms/Al Unser Jr. Turbo Racing (USA).nes,Al Unser Jr. Turbo Racing (USA).nes,262160,0c39b1e2114b93821e1081a0b446f401,1,0,False,ok,300,5687.647957820445,,live,352,21
+roms/Aladdin (Europe).nes,Aladdin (Europe).nes,262160,0a4152a81309d82a58d8782e41e5d103,7,0,False,ok,300,5240.6312499661,,live,63,6
+roms/Alfred Chicken (USA).nes,Alfred Chicken (USA).nes,131088,2eecae9e49165a67f2015cbe946dcc98,2,0,False,ok,300,5452.685124939308,,live,746,3
+roms/Alien 3 (USA).nes,Alien 3 (USA).nes,262160,76e7bc449ae572c68a9fc4f397901924,4,0,False,ok,300,6096.7858750373125,,live,805,3
+roms/Alien Syndrome (USA) (Unl).nes,Alien Syndrome (USA) (Unl).nes,262160,66f4d31a0a0d66b2a85a88212ce159fe,118,0,False,ok,300,6492.823207983747,,live,1773,3
+roms/All-Pro Basketball (USA).nes,All-Pro Basketball (USA).nes,262160,3a7f356d42edce12678bd6459dff2488,1,0,False,ok,300,6073.038500035182,,live,1123,24
+roms/Alpha Mission (USA).nes,Alpha Mission (USA).nes,65552,6307b2766d33a38ae68c639019dc8890,3,0,False,ok,300,5435.003167018294,,live,1510,3
+roms/Amagon (USA).nes,Amagon (USA).nes,131088,d8bd241e27f2c1812751e4e92c7ec68e,2,0,False,ok,300,6088.102874811739,,live,626,11
+roms/American Gladiators (USA).nes,American Gladiators (USA).nes,262160,d696e93ca35b59e2af943c2a3a526488,1,0,False,ok,300,6041.815791046247,,live,270,38
+roms/Anticipation (USA).nes,Anticipation (USA).nes,65552,b6d2c6c3196dca33a689df4f02c9832e,1,0,False,ok,300,5898.38858298026,,live,531,2
+roms/Arch Rivals - A Basketbrawl! (USA).nes,Arch Rivals - A Basketbrawl! (USA).nes,131088,f2b2be3dfc30ee297fb62ee68fc56893,7,0,False,ok,300,5354.5261670369655,,live,145,3
+roms/Archon (USA).nes,Archon (USA).nes,131088,0f3b320959931b549eab42566aeadb63,2,0,False,ok,300,5985.83533288911,,live,1785,12
+roms/Arkanoid (USA).nes,Arkanoid (USA).nes,49168,0ccc1a2fe5214354c3fd75a6c81550cc,3,0,False,ok,300,5300.613709026948,,live,375,3
+roms/Arkista's Ring (USA).nes,Arkista's Ring (USA).nes,65552,797383138b0590ce00ed0f6fdea14053,3,0,False,ok,300,5513.495290884748,,live,565,3
+"roms/Asterix (Europe) (En,Fr,De,Es,It).nes","Asterix (Europe) (En,Fr,De,Es,It).nes",131088,87cf2dbd01609ed6fff6a1a022f41c72,2,0,False,ok,300,6342.244082828984,,live,1603,6
+roms/Astyanax (USA).nes,Astyanax (USA).nes,262160,94eafd1d52c7296cd5b9dad6316e5976,4,0,False,ok,300,6199.632082832977,,live,1325,6
+roms/Athena (USA).nes,Athena (USA).nes,131088,924d290aef716ae833de99d460e0fd37,2,0,False,ok,300,5425.173999974504,,live,553,148
+roms/Athletic World (USA).nes,Athletic World (USA).nes,65552,930371365f634becefa5538d0c3065c5,3,0,False,ok,300,5217.305124970153,,live,11,4
+roms/Attack of the Killer Tomatoes (USA).nes,Attack of the Killer Tomatoes (USA).nes,262160,5e0407d7e35334cccb2ac15aa71162d1,1,0,False,ok,300,5956.884416984394,,live,1634,2
+roms/Baby Boomer (USA) (Unl).nes,Baby Boomer (USA) (Unl).nes,81936,06d42e38b367823f7a44b18ec449e172,11,0,False,ok,300,5430.862374836579,,live,686,15
+roms/Back to the Future (USA).nes,Back to the Future (USA).nes,65552,a14e90da461526694c0620ce040eb169,3,0,False,ok,300,5175.485125044361,,live,618,3
+roms/Back to the Future Part II & III (USA).nes,Back to the Future Part II & III (USA).nes,262160,8829d7ab1efa5af5e309d4fb2b8574e3,1,0,False,ok,300,5720.862833084539,,live,1016,21
+roms/Bad Dudes (USA).nes,Bad Dudes (USA).nes,262160,b30a3f09b86f3adab09a36bfe674544c,4,0,False,ok,300,6140.2532500214875,,live,500,21
+roms/Bad News Baseball (USA).nes,Bad News Baseball (USA).nes,262160,7faf90637145b04a2f0c21d05960a7dc,1,0,False,ok,300,5966.107458109036,,live,376,8
+roms/Bad Street Brawler (USA).nes,Bad Street Brawler (USA).nes,131088,0c00d53cae957081e1c203ece3549ce9,1,0,False,ok,300,5754.596875049174,,live,1300,15
+roms/Balloon Fight (USA).nes,Balloon Fight (USA).nes,24592,70c309cb6b9ead20c06d554cf48b3993,0,0,False,ok,300,4840.512916911393,,live,2300,13
+roms/Bandai Golf - Challenge Pebble Beach (USA).nes,Bandai Golf - Challenge Pebble Beach (USA).nes,65552,1eb9657e9573a4e6f79575657dd2aca1,3,0,False,ok,300,5425.164208048955,,live,593,4
+roms/Bandit Kings of Ancient China (USA).nes,Bandit Kings of Ancient China (USA).nes,393232,65996893809d136cd6935252dece148b,5,0,False,ok,300,6228.290915954858,,live,42,15
+roms/Barbie (USA) (Rev A).nes,Barbie (USA) (Rev A).nes,262160,d09ff4d1649e9e1f048d4b82fe265d1a,1,0,False,ok,300,6056.8319170270115,,live,418,2
+"roms/Bard's Tale, The (USA).nes","Bard's Tale, The (USA).nes",131088,a4309fa076ebeddcb28a25f53746d4dc,1,0,False,ok,300,5824.655374977738,,live,3,6
+roms/Barker Bill's Trick Shooting (USA).nes,Barker Bill's Trick Shooting (USA).nes,196624,9059f13e69e0a8aceaf3a923fe51fc5f,1,0,False,ok,300,5990.513209020719,,live,325,6
+"roms/Baseball (USA, Europe).nes","Baseball (USA, Europe).nes",24592,576ab245b4f04c670ac312ab0d441697,0,0,False,ok,300,5005.379916168749,,live,509,1
+roms/Baseball Simulator 1.000 (USA).nes,Baseball Simulator 1.000 (USA).nes,262160,d474ca3fe3ceb6d1025a1260da313223,1,0,False,ok,300,5596.049708081409,,live,262,5
+roms/Baseball Stars (USA).nes,Baseball Stars (USA).nes,262160,657933b8730e30a080a85c4c04c15d38,1,0,False,ok,300,5743.841541931033,,live,192,7
+roms/Baseball Stars II (USA).nes,Baseball Stars II (USA).nes,393232,1bdb93e1377e28deb5f6e89ff6619948,4,0,False,ok,300,5969.429916935042,,live,475,10
+roms/Bases Loaded (USA) (Rev B).nes,Bases Loaded (USA) (Rev B).nes,327696,018aca63220b93506076f4784a27c0b8,1,0,False,ok,300,5989.534416003153,,live,1088,6
+roms/Bases Loaded 3 (USA).nes,Bases Loaded 3 (USA).nes,393232,375b68c8e71d7383335038692dcc9b53,4,0,False,ok,300,6161.691666813567,,live,611,20
+roms/Bases Loaded 4 (USA).nes,Bases Loaded 4 (USA).nes,393232,5f4cc27b9b114a93ebb59a76912d4911,4,0,False,ok,300,6169.105417095125,,live,1101,7
+roms/Bases Loaded II - Second Season (USA).nes,Bases Loaded II - Second Season (USA).nes,393232,ae27e56f5be0340965ea6035d90b4a15,1,0,False,ok,300,6037.413625046611,,live,550,6
+roms/Batman - Return of the Joker (USA).nes,Batman - Return of the Joker (USA).nes,393232,830111df30b8511562d4faca6aeb792d,69,0,False,ok,300,4179.780666949227,,live,2,3
+roms/Batman - The Video Game (USA).nes,Batman - The Video Game (USA).nes,262160,341f6fd28fcdc7e246ded2750dd1c1e9,4,0,False,ok,300,6135.920458007604,,live,802,6
+roms/Batman Returns (USA).nes,Batman Returns (USA).nes,393232,077aef22bae04dbf287ebbc03806da3c,4,0,False,ok,300,6267.7467910107225,,live,590,4
+roms/Battle Chess (USA).nes,Battle Chess (USA).nes,262160,8a67c9a6da2a20e6808a7c82a4839474,1,0,False,ok,300,5613.830749876797,,live,2,5
+"roms/Battle of Olympus, The (USA).nes","Battle of Olympus, The (USA).nes",131088,fd643d07b01072a1376353bd37b1f8c6,1,0,False,ok,300,5471.935249865055,,live,302,13
+roms/Battleship (USA).nes,Battleship (USA).nes,65552,ebaf268d47a21f47e04863a7d5413972,3,0,False,ok,300,5125.9967079386115,,live,300,16
+roms/Battletank (USA).nes,Battletank (USA).nes,65552,b8d3640437779169bb1b5346397791db,3,0,False,ok,300,5322.5736250169575,,live,929,2
+roms/Battletoads (USA).nes,Battletoads (USA).nes,262160,eefac97ac3b85048f3685e1623210efb,7,0,False,ok,300,5618.697709171101,,live,1308,3
+roms/Battletoads-Double Dragon (USA).nes,Battletoads-Double Dragon (USA).nes,262160,728a4c80306dd3debb8ba90868376255,7,0,False,ok,300,5363.356249872595,,live,741,6
+roms/Beauty and the Beast (Europe).nes,Beauty and the Beast (Europe).nes,393232,a360eafed210509c582193ce54f5a831,4,0,False,ok,300,6294.651166070253,,live,1400,2
+roms/Bee 52 (USA) (Unl).nes,Bee 52 (USA) (Unl).nes,65552,3602683fff8fc5b0dee5982422bc2d96,71,0,False,ok,300,5204.667916987091,,live,1101,22
+roms/Beetlejuice (USA).nes,Beetlejuice (USA).nes,131088,36f9c268d5152085c914eb732392848e,7,0,False,ok,300,5361.443917034194,,live,166,3
+roms/Best of the Best - Championship Karate (USA).nes,Best of the Best - Championship Karate (USA).nes,262160,e39ead8ebebfaca82c304eacda4b929a,2,0,False,ok,300,5766.807791078463,,live,301,16
+roms/Bible Adventures (USA) (v1.4) (Unl).nes,Bible Adventures (USA) (v1.4) (Unl).nes,131088,aa7d0c04976a94b8ad4ae9e26ee42bb8,11,0,False,ok,300,5418.447833973914,,live,144,1
+roms/Bible Buffet (USA) (v6.0) (Unl).nes,Bible Buffet (USA) (v6.0) (Unl).nes,262160,5d718486bd294124be7ba4905ecc112d,11,0,False,ok,300,5226.325999945402,,live,130,4
+roms/Big Nose Freaks Out (USA) (Unl).nes,Big Nose Freaks Out (USA) (Unl).nes,262160,3c84e8f6346d9f688b326460806af489,71,0,False,ok,300,5611.108333105221,,live,2268,23
+roms/Big Nose the Caveman (USA) (Unl).nes,Big Nose the Caveman (USA) (Unl).nes,262160,9b6969afca63121a131db93dd0df68cc,71,0,False,ok,300,5245.295958826318,,live,650,9
+roms/Bigfoot (USA).nes,Bigfoot (USA).nes,262160,1ea0a3e552583db9ca7c35a97e8c7176,1,0,False,ok,300,5772.313249995932,,live,1434,7
+roms/Bill & Ted's Excellent Video Game Adventure (USA).nes,Bill & Ted's Excellent Video Game Adventure (USA).nes,262160,170b97f5f1b86416efa71c0978a94b9d,1,0,False,ok,300,5453.690916998312,,live,238,4
+roms/Bill Elliott's NASCAR Challenge (USA).nes,Bill Elliott's NASCAR Challenge (USA).nes,393232,6cdcca9915d40321a31c0d5d412fb1d7,4,0,False,ok,300,6054.356209002435,,live,120,8
+roms/Bionic Commando (USA).nes,Bionic Commando (USA).nes,262160,cc2e2aa46f56efa41c95ab81de7e05fd,1,0,False,ok,300,6088.532249908894,,live,1317,12
+"roms/Black Bass, The (USA).nes","Black Bass, The (USA).nes",131088,d02150fa6f56149cc42f30cada691dcf,2,0,False,ok,300,5662.981915986165,,live,427,8
+roms/Blackjack (USA) (Unl).nes,Blackjack (USA) (Unl).nes,65552,5ad55872819615dc7b546cd1af52962f,79,0,False,ok,300,3499.3147919885814,,live,5,3
+roms/Blades of Steel (USA).nes,Blades of Steel (USA).nes,131088,037dc690f70fc8f59504f38eb3b02a1a,2,0,False,ok,300,6236.481082858518,,live,1660,7
+roms/Blaster Master (E).nes,Blaster Master (E).nes,262160,db37e37750352fb6c30f9eb714e90e9e,1,0,False,ok,300,5846.134917112067,,live,418,8
+roms/Blaster Master (USA).nes,Blaster Master (USA).nes,262160,12b0dbc4f2b22a50d0bb53c4929217f0,1,0,False,ok,300,6059.913957957178,,live,441,4
+"roms/Blue Marlin, The (USA).nes","Blue Marlin, The (USA).nes",262160,66cdb9c9ba8b2f609ce396195ef1c881,4,0,False,ok,300,5845.313207944855,,live,560,3
+"roms/Blues Brothers, The (USA).nes","Blues Brothers, The (USA).nes",131088,4b73a0499a798a4b754cf337a3dca291,2,0,False,ok,300,6150.776207912713,,live,673,19
+roms/Bo Jackson Baseball (USA).nes,Bo Jackson Baseball (USA).nes,393232,3f41df081c7799a6b33f3eb7ac1dec70,4,0,False,ok,300,5620.366542134434,,live,392,10
+roms/Bomberman (USA).nes,Bomberman (USA).nes,24592,0f9c8d3d3099c70368411f6df9ef49c1,0,0,False,ok,300,4794.808707898483,,live,370,4
+roms/Bomberman II (USA).nes,Bomberman II (USA).nes,131088,ffcc592a3f063c1dcc87cb5e0f81c8af,1,0,False,ok,300,5870.631041936576,,live,1255,1
+roms/Bonk's Adventure (USA).nes,Bonk's Adventure (USA).nes,393232,a5f808c245dc1a5e869bfd06e98d1b6f,4,0,False,ok,300,6158.291999949142,,live,908,5
+roms/Boulder Dash (USA).nes,Boulder Dash (USA).nes,65552,62fac46407453317683fcbdeffdb15ab,1,0,False,ok,300,5939.585125073791,,live,1480,4
+"roms/Boy and His Blob, A - Trouble on Blobolonia (USA).nes","Boy and His Blob, A - Trouble on Blobolonia (USA).nes",262160,f182863a759f547e59fe98b2142f1b37,1,0,False,ok,300,6182.995832990855,,live,1093,3
+roms/Bram Stoker's Dracula (USA).nes,Bram Stoker's Dracula (USA).nes,262160,d8c7ed973232990fa1b7542e6876bd3c,4,0,False,ok,300,4717.373583000153,,live,13,5
+roms/Break Time - The National Pool Tour (USA).nes,Break Time - The National Pool Tour (USA).nes,163856,767b7c38546bb2cde47c73571ac8b32f,1,0,False,ok,300,3848.812042037025,,live,2,10
+roms/BreakThru (USA).nes,BreakThru (USA).nes,262160,d38afb9f11346fa8a6a7860e6603aff0,1,0,False,ok,300,6160.147542133927,,live,1163,2
+roms/Bubble Bath Babes (USA) (Unl).nes,Bubble Bath Babes (USA) (Unl).nes,98320,9facecc44cfd8be8ad8f3bab1eb27cb6,3,0,False,ok,300,5411.226916126907,,live,1011,2
+roms/Bubble Bobble (USA).nes,Bubble Bobble (USA).nes,163856,629fceec5476cdd3faa371891905ea02,1,0,False,ok,300,6112.424416001886,,live,1457,2
+roms/Bubble Bobble Part 2 (USA).nes,Bubble Bobble Part 2 (USA).nes,262160,e5e004d9c545bc1b5a9318fd565aeba3,4,0,False,ok,300,6077.177540864795,,live,1245,22
+roms/Bucky O'Hare (USA).nes,Bucky O'Hare (USA).nes,262160,2c14a62966411eef03ecd66b061156d5,4,0,False,ok,300,5941.20612484403,,live,1168,3
+"roms/Bugs Bunny Birthday Blowout, The (USA).nes","Bugs Bunny Birthday Blowout, The (USA).nes",262160,7622e7d6a786eec7b09948e109c3400a,4,0,False,ok,300,5943.213334074244,,live,880,6
+"roms/Bugs Bunny Crazy Castle, The (USA).nes","Bugs Bunny Crazy Castle, The (USA).nes",98320,6bc8f54dc358aa35f6259715e5143b37,1,0,False,ok,300,5844.744292087853,,live,1312,3
+roms/Bump'n'Jump (USA).nes,Bump'n'Jump (USA).nes,65552,8e7811be263cf530adecf3368b9e6012,3,0,False,ok,300,5290.040000109002,,live,817,5
+roms/Burai Fighter (USA).nes,Burai Fighter (USA).nes,65552,958adbd66d632ebd7ca83a32d71a0fc6,4,0,False,ok,300,5980.0907908938825,,live,1202,6
+roms/BurgerTime (USA).nes,BurgerTime (USA).nes,24592,d2c42603a8ec74f51265c085ae26b9bb,0,0,False,ok,300,4609.64204207994,,live,10,35
+roms/CASTLEVA.NES,CASTLEVA.NES,131088,728e05f245ab8b7fe61083f6919dc485,2,0,False,ok,300,6573.279375210404,,live,1096,11
+roms/CONTRA.NES,CONTRA.NES,131088,5a5c2f4f1cafb1f55a8dc0d5ad4550e5,2,0,False,ok,300,6167.237790999934,,live,1343,9
+roms/Cabal (USA).nes,Cabal (USA).nes,131088,bff655ca46622be666e620a69f8ed683,7,0,False,ok,300,5421.767707914114,,live,1272,12
+roms/Caesars Palace (USA).nes,Caesars Palace (USA).nes,131088,899a8d8a8d05d5809a4e9d948ead32e0,2,0,False,ok,300,5426.171750063077,,live,129,5
+roms/California Games (USA).nes,California Games (USA).nes,131088,19a9d66a9d9c1c736316957c344eee95,2,0,False,ok,300,5552.2032501176,,live,448,9
+roms/Caltron - 6 in 1 (USA) (Unl).nes,Caltron - 6 in 1 (USA) (Unl).nes,393232,b493ed87c2d6956e2ce4886b3b4bbb72,41,0,False,ok,300,5124.1837500128895,,live,249,10
+roms/Capcom's Gold Medal Challenge '92 (USA).nes,Capcom's Gold Medal Challenge '92 (USA).nes,262160,368114ac21f3f867b42145198a4a0ba2,4,0,False,ok,300,6047.666999977082,,live,286,11
+roms/Captain America and the Avengers (USA).nes,Captain America and the Avengers (USA).nes,262160,f5d6c0ccc98ceba73d680b5fd1de8ab2,4,0,False,ok,300,5945.927165914327,,live,1485,3
+roms/Captain Comic - The Adventure (USA) (Unl).nes,Captain Comic - The Adventure (USA) (Unl).nes,131088,bb744b1500da4c97d1588b5fff5ecc86,11,0,False,ok,300,5455.628625117242,,live,616,2
+roms/Captain Planet and the Planeteers (USA).nes,Captain Planet and the Planeteers (USA).nes,262160,cb6933da55479c5ba077177dd283c90c,4,0,False,ok,300,5944.454582873732,,live,1562,6
+roms/Captain Skyhawk (USA) (Rev A).nes,Captain Skyhawk (USA) (Rev A).nes,131088,44beb044f7c2df6ed784ce4a60146c3c,7,0,False,ok,300,5414.897250011563,,live,1657,4
+roms/Casino Kid (USA).nes,Casino Kid (USA).nes,131088,366839321b927db9808ba7d13e4fa664,2,0,False,ok,300,5677.827416919172,,live,221,1
+roms/Casino Kid II (USA).nes,Casino Kid II (USA).nes,131088,11e9d80f217f597c11fbb4ef7a5483f1,2,0,False,ok,300,5767.552209086716,,live,917,1
+roms/Castelian (USA).nes,Castelian (USA).nes,131088,c9ab137a3fd7153569ec74b943644d18,2,0,False,ok,300,5689.500333042815,,live,480,2
+roms/Castle of Deceit (USA) (Unl).nes,Castle of Deceit (USA) (Unl).nes,131088,0c0d5dc31a5dac5a401fd06ec3456044,11,0,False,ok,300,5265.168958809227,,live,949,7
+roms/Castle of Dragon (USA).nes,Castle of Dragon (USA).nes,131088,72f043347389e8bc8d90e529e5c7ab6e,2,0,False,ok,300,6155.190583085641,,live,793,3
+roms/Castlequest (USA).nes,Castlequest (USA).nes,65552,984b76345481ffa372c3edf69a116352,3,0,False,ok,300,5240.890332963318,,live,1025,4
+roms/Castlevania (E).nes,Castlevania (E).nes,131088,ab930e91eb9bb51e8acbf7bf2187f369,2,0,False,ok,300,6332.061625085771,,live,1112,11
+roms/Castlevania (USA) (Rev A).nes,Castlevania (USA) (Rev A).nes,131088,728e05f245ab8b7fe61083f6919dc485,2,0,False,ok,300,6356.699874857441,,live,1096,11
+roms/Castlevania (USA).nes,Castlevania (USA).nes,131088,756170ba1e06fa26c60d10114dc6a5ae,2,0,False,ok,300,6339.588207891211,,live,1092,11
+roms/Castlevania II - Simon's Quest (USA).nes,Castlevania II - Simon's Quest (USA).nes,262160,755f9086b0567243b3ce25cc8a6dfd17,1,0,False,ok,300,6149.826791137457,,live,741,4
+roms/Castlevania III - Dracula's Curse (USA).nes,Castlevania III - Dracula's Curse (USA).nes,393232,bfc4d9791d9fe9c181dad794d66def4f,5,0,False,ok,300,6620.883374940604,,live,906,6
+roms/Caveman Games (USA).nes,Caveman Games (USA).nes,262160,5042f7646e7cf01a4a44543c13faacff,1,0,False,ok,300,5701.564375078306,,live,123,15
+roms/Challenge of the Dragon (USA) (Unl).nes,Challenge of the Dragon (USA) (Unl).nes,131088,c76e0754aaf151f9e8c25ed3769e2874,11,0,False,ok,300,5486.589750042185,,live,621,8
+roms/Championship Bowling (USA).nes,Championship Bowling (USA).nes,65552,64d6c109a571c7f6d582f4dfaec0eeaf,3,0,False,ok,300,5439.872666960582,,live,524,8
+roms/Championship Pool (USA).nes,Championship Pool (USA).nes,131088,72f6fe5d2cde57f0b3705e9d35a6f217,2,0,False,ok,300,5826.875125057995,,live,1152,1
+roms/Championship Rally (Europe).nes,Championship Rally (Europe).nes,262160,8fec068adeabec6a5db2e07564ec2f19,1,0,False,ok,300,5583.590249996632,,live,563,5
+roms/Cheetahmen II (USA) (Unl).nes,Cheetahmen II (USA) (Unl).nes,393232,d513689940c7b656bbac18d76a35b37e,228,0,False,ok,300,5327.944040996954,,live,99,29
+"roms/Chessmaster, The (USA).nes","Chessmaster, The (USA).nes",163856,3f9505d68d90b2e1429690c659b25e15,1,0,False,ok,300,5586.537375114858,,live,272,9
+roms/Chiller (USA) (Unl).nes,Chiller (USA) (Unl).nes,65552,01491e4dbea60bc6d53b95674ff2296f,11,0,False,ok,300,5548.359208041802,,live,654,6
+roms/Chip 'n Dale Rescue Rangers (USA).nes,Chip 'n Dale Rescue Rangers (USA).nes,262160,f0ed8c6d65164f761908bc892c01c65a,1,0,False,ok,300,6131.473042070866,,live,332,6
+roms/Chip 'n Dale Rescue Rangers 2 (USA).nes,Chip 'n Dale Rescue Rangers 2 (USA).nes,262160,71e7ef754a716ced5b306a1e5b6e93c1,1,0,False,ok,300,5387.574084103107,,live,277,4
+roms/Chris Evert & Ivan Lendl in Top Players' Tennis (USA).nes,Chris Evert & Ivan Lendl in Top Players' Tennis (USA).nes,262160,d94ac9b762c4aa4dc05cc09c904655d8,1,0,False,ok,300,5455.606375122443,,live,508,4
+roms/Chubby Cherub (USA).nes,Chubby Cherub (USA).nes,40976,4b3b120fa98dcae25fa88b29818572f8,0,0,False,ok,300,5083.029958186671,,live,898,3
+roms/Circus Caper (USA).nes,Circus Caper (USA).nes,262160,307f71a14ecf78ae7c2bf5a1489a5ef5,1,0,False,ok,300,6625.659792218357,,live,873,3
+roms/City Connection (USA).nes,City Connection (USA).nes,65552,0c8c3b335a4a24f5fd4f04d049d35ccf,3,0,False,ok,300,5747.912790859118,,live,1547,3
+roms/Clash at Demonhead (USA).nes,Clash at Demonhead (USA).nes,262160,fd2677e07cff48d5236a1ddc92dca342,1,0,False,ok,300,6397.070041159168,,live,594,5
+roms/Classic Concentration (USA).nes,Classic Concentration (USA).nes,131088,36041f8c18c1855336267c92ddd81408,2,0,False,ok,300,6609.602791955695,,live,502,11
+roms/Cliffhanger (USA).nes,Cliffhanger (USA).nes,262160,6c8788181ceffece90f33b3f51dfb170,4,0,False,ok,300,6846.508000046015,,live,339,2
+roms/Clu Clu Land.nes,Clu Clu Land.nes,24592,eeba6ef8992074c5ebbdf0ecd9468e10,0,0,False,ok,300,5875.8376247715205,,live,328,3
+roms/Cobra Command (USA).nes,Cobra Command (USA).nes,262160,df7da26b94e2b5e383c9e7286bef38cd,1,0,False,ok,300,6926.936459029093,,live,579,10
+roms/Cobra Triangle (USA).nes,Cobra Triangle (USA).nes,131088,81e7d9c694e20f75219b7c00ba66a618,7,0,False,ok,300,5868.56058309786,,live,1103,9
+roms/Code Name - Viper (USA).nes,Code Name - Viper (USA).nes,262160,eb0e97837dcf162772934fc64a42b2f8,4,0,False,ok,300,6458.053082926199,,live,999,8
+roms/Color a Dinosaur (USA).nes,Color a Dinosaur (USA).nes,131088,99dd1d23a46e68b7163dbc5bb69b9929,2,0,False,ok,300,5597.946499940008,,live,403,19
+roms/Commando (USA).nes,Commando (USA).nes,131088,7667cebf11c3d7a39575af91606bf412,2,0,False,ok,300,6519.328540889546,,live,968,4
+roms/Conan (USA).nes,Conan (USA).nes,131088,8c24f288a7e39f94595e375a00d423fc,2,0,False,ok,300,5282.884124899283,,live,523,19
+roms/Conflict (USA).nes,Conflict (USA).nes,262160,f6f7a8ef4b9c2f0ab1066272b47a5000,1,0,False,ok,300,5813.487833831459,,live,1035,4
+roms/Conquest of the Crystal Palace (USA).nes,Conquest of the Crystal Palace (USA).nes,262160,28cd4cd685b0f1b58d0aec9a8da325d8,4,0,False,ok,300,6002.554333070293,,live,788,5
+roms/Contra Force (USA).nes,Contra Force (USA).nes,262160,2f2cb4ec9936d23f370f9991e84cce98,4,0,False,ok,300,6062.419541878626,,live,101,4
+roms/Cool World (USA).nes,Cool World (USA).nes,262160,87fdb31c0918a9907121032c950f1267,1,0,False,ok,300,5929.408458992839,,live,920,4
+roms/Cowboy Kid (USA).nes,Cowboy Kid (USA).nes,524304,c5cea94ce8aebb70ef27eb7655bee014,4,0,False,ok,300,5736.159000080079,,live,586,7
+roms/Crackout (Europe).nes,Crackout (Europe).nes,131088,a4b859ce2ad39774e2a33a620d1aa02d,2,0,False,ok,300,5934.9343329668045,,live,896,6
+roms/Crash 'n' the Boys - Street Challenge (USA).nes,Crash 'n' the Boys - Street Challenge (USA).nes,262160,c4ab7ea3a9c8b25746d7c3ee9b922961,4,0,False,ok,300,5913.65029104054,,live,661,12
+roms/Crystal Mines (USA) (Unl).nes,Crystal Mines (USA) (Unl).nes,81936,6477c54b7340d77c25aa012480c0b321,11,0,False,ok,300,4785.140709020197,,live,138,3
+roms/Crystalis (USA).nes,Crystalis (USA).nes,393232,dda34025966a23ae854d7947a3177f57,4,0,False,ok,300,5627.961833029985,,live,841,3
+roms/Cyber Stadium Series - Base Wars (USA).nes,Cyber Stadium Series - Base Wars (USA).nes,262160,c6f4d04f074019db52cb7ffe03f16dca,4,0,False,ok,300,5748.399166157469,,live,392,9
+roms/Cyberball (USA).nes,Cyberball (USA).nes,262160,8332b0e583bb080cc67af04d55f096ea,4,0,False,ok,300,4825.46691596508,,live,290,5
+roms/Cybernoid - The Fighting Machine (USA).nes,Cybernoid - The Fighting Machine (USA).nes,65552,5db8bc3bd36484bb164eea6097a1e313,3,0,False,ok,300,5093.500584131107,,live,1656,21
+roms/Dance Aerobics (USA).nes,Dance Aerobics (USA).nes,98320,22b99b7be402e6227dc2f2b238601349,1,0,False,ok,300,5458.480041008443,,live,6,5
+roms/Danny Sullivan's Indy Heat (USA).nes,Danny Sullivan's Indy Heat (USA).nes,131088,f1781f33dc3e5a9fea34b7e3b890a5ac,7,0,False,ok,300,5281.006958102807,,live,322,2
+roms/Darkman (USA).nes,Darkman (USA).nes,262160,1af3892e97a8253784778e0d3a190d83,1,0,False,ok,300,5766.006958903745,,live,868,2
+roms/Darkwing Duck (USA).nes,Darkwing Duck (USA).nes,262160,eb9713d1cac3586601833d8df854114e,1,0,False,ok,300,5930.468624923378,,live,1131,6
+roms/Dash Galaxy in the Alien Asylum (USA).nes,Dash Galaxy in the Alien Asylum (USA).nes,65552,8576052dd76c3779250f69a9fce7d03e,3,0,False,ok,300,5065.251332940534,,live,1140,4
+roms/Day Dreamin' Davey (USA).nes,Day Dreamin' Davey (USA).nes,393232,119c456602da16e91df5c574c929a2f3,1,0,False,ok,300,6113.8248750939965,,live,584,7
+roms/Days of Thunder (USA).nes,Days of Thunder (USA).nes,393232,dd43d6ac1ce78b0162cc5bd2fd17087b,4,0,False,ok,300,5858.692083042115,,live,1645,4
+roms/Deadly Towers (USA).nes,Deadly Towers (USA).nes,131088,88e7f524dbcb89c76f1b80f40571f718,34,0,False,ok,300,5158.277125097811,,live,199,4
+roms/Death Race (USA) (Unl).nes,Death Race (USA) (Unl).nes,131088,a557611f4981a7bf2815365953755444,11,0,False,ok,300,3522.328833118081,,static,1,
+roms/Deathbots (USA) (Rev 1) (Unl).nes,Deathbots (USA) (Rev 1) (Unl).nes,131088,b8430825f5b8315d127cd84ecbb4df63,79,0,False,ok,300,4697.763291187584,,live,208,3
+roms/Defender II (USA).nes,Defender II (USA).nes,24592,e36bc14876da0e25c4ee2bba193002c4,0,0,False,ok,300,4782.805750146508,,live,1193,6
+roms/Defender of the Crown (USA).nes,Defender of the Crown (USA).nes,262160,6a664d771721116be8a72a3e83914164,1,0,False,ok,300,5802.298624999821,,live,35,4
+roms/Defenders of Dynatron City (USA).nes,Defenders of Dynatron City (USA).nes,262160,6a63c8fbf5e574dc180bca95077e20a2,4,0,False,ok,300,6021.926499903202,,live,327,5
+roms/Deja Vu (USA).nes,Deja Vu (USA).nes,393232,ed0a5c2ad1b301f1e29bf76223ec1053,4,0,False,ok,300,5841.121958801523,,live,857,7
+roms/Demon Sword - Release the Power (USA).nes,Demon Sword - Release the Power (USA).nes,262160,e734ad3125a2dc0d1d1f07becd2b6478,1,0,False,ok,300,6061.82699999772,,live,1869,5
+roms/Desert Commander (USA).nes,Desert Commander (USA).nes,262160,b780fefbbd3c85cbe65fcc05dab7c1d6,1,0,False,ok,300,5165.596750099212,,live,316,2
+roms/Destination Earthstar (USA).nes,Destination Earthstar (USA).nes,65552,73dd180f1605960c7da2225d9e8ec12a,3,0,False,ok,300,5376.950207864866,,live,1889,2
+roms/Destiny of an Emperor (USA).nes,Destiny of an Emperor (USA).nes,262160,516136715d9e29e889f3c9d7c7d12a42,1,0,False,ok,300,5986.217000056058,,live,677,9
+roms/Devil World (Europe).nes,Devil World (Europe).nes,24592,2f9c8345d73ec94d6dcd7220fb7b9e85,0,0,False,ok,300,4935.129000106826,,live,1345,3
+roms/Dick Tracy (USA).nes,Dick Tracy (USA).nes,131088,c730e42bd60ba9bd0bcb196ce1fc3cfe,2,0,False,ok,300,5635.589125100523,,live,529,2
+roms/Die Hard (USA).nes,Die Hard (USA).nes,262160,223a54da4f702db1ab0107fc5e64e386,1,0,False,ok,300,5383.57691699639,,live,177,3
+roms/Dig Dug II - Trouble in Paradise (USA).nes,Dig Dug II - Trouble in Paradise (USA).nes,40976,328b2c34d156e1c310495aebb7bf987c,0,0,False,ok,300,4819.549208972603,,live,824,2
+roms/Digger - The Legend of the Lost City (USA).nes,Digger - The Legend of the Lost City (USA).nes,131088,57eafb0d2ee63e4dbb3a66282d9e1221,7,0,False,ok,300,5412.26137499325,,live,644,2
+roms/Dirty Harry (USA).nes,Dirty Harry (USA).nes,393232,189afd9f1613014aace921d51c2e822f,4,0,False,ok,300,5458.072040928528,,live,221,9
+roms/Dizzy the Adventurer (USA) (Aladdin Compact Cartridge) (Unl).nes,Dizzy the Adventurer (USA) (Aladdin Compact Cartridge) (Unl).nes,131088,5d7333dbbdd9a3140c9d060dbdc2b820,71,0,False,ok,300,4891.460417071357,,live,310,35
+roms/Donkey Kong 3.nes,Donkey Kong 3.nes,24592,a2b5bddb4c7a5a39c8fac13e64494c9a,0,0,False,ok,300,4819.597333204001,,live,532,5
+roms/Donkey Kong Classics.nes,Donkey Kong Classics.nes,49168,0994ea979d8e06dfcb599389c8364787,3,0,False,ok,300,5326.901625143364,,live,143,2
+roms/Donkey Kong Jr. (World) (Rev A).nes,Donkey Kong Jr. (World) (Rev A).nes,24592,8b7c1e5b55a9e5fa23e895df2d682914,0,0,False,ok,300,4971.856042044237,,live,232,2
+roms/Donkey Kong Jr. Math.nes,Donkey Kong Jr. Math.nes,24592,1ca706896a8d4f2a2b5480d941130a4a,0,0,False,ok,300,4888.939166208729,,live,68,2
+roms/Donkey Kong.nes,Donkey Kong.nes,24592,6d4a94c344463e562344249e18e9b99f,0,0,False,ok,300,4854.164374992251,,live,181,2
+roms/Double Dare (USA).nes,Double Dare (USA).nes,262160,6f3f8f13e556e98dd641bdeffe652497,7,0,False,ok,300,5303.510625148192,,live,365,2
+roms/Double Dragon (E).nes,Double Dragon (E).nes,262160,b5fd0c7b91661ac245c99d61f1d6f425,1,0,False,ok,300,5855.087790871039,,live,321,5
+roms/Double Dragon (USA).nes,Double Dragon (USA).nes,262160,4ef4221310288831301d269993e146ec,1,0,False,ok,300,5950.220541097224,,live,321,5
+roms/Double Dragon II - The Revenge (USA) (Rev A).nes,Double Dragon II - The Revenge (USA) (Rev A).nes,262160,b2f092f2cbb17456109a4df0468fcdd5,4,0,False,ok,300,5980.271083069965,,live,1246,7
+roms/Double Dragon III - The Sacred Stones (USA).nes,Double Dragon III - The Sacred Stones (USA).nes,262160,bc5f135b34f7fcf06c4eaf72970f654b,4,0,False,ok,300,5883.452208014205,,live,782,7
+roms/Double Dribble (USA) (Rev A).nes,Double Dribble (USA) (Rev A).nes,131088,a18ad877abc0882d1bb72233b6fa5e99,2,0,False,ok,300,5893.823666963726,,live,1025,8
+roms/Double Strike - Aerial Attack Force (USA) (v1.1) (Unl).nes,Double Strike - Aerial Attack Force (USA) (v1.1) (Unl).nes,65552,57801b98f119214b364fa0c1d35cef8f,79,0,False,ok,300,5287.208207882941,,live,1731,1
+roms/Dr. Chaos (USA).nes,Dr. Chaos (USA).nes,131088,8eef8d42366abc43c0bbbc90bd0453df,2,0,False,ok,300,5516.729208873585,,live,352,2
+roms/Dr. Jekyll and Mr. Hyde (USA).nes,Dr. Jekyll and Mr. Hyde (USA).nes,163856,cb5e388f674f9fffa17930214fe3687f,1,0,False,ok,300,6019.605915993452,,live,305,5
+"roms/Dr. Mario (Japan, USA) (Rev A).nes","Dr. Mario (Japan, USA) (Rev A).nes",65552,9d961a26f2104e461667c6a1cc57ab21,1,0,False,ok,300,5972.397125093266,,live,346,9
+roms/Dragon Fighter (USA).nes,Dragon Fighter (USA).nes,262160,16bd158913f423f1812149951490e1d5,1,0,False,ok,300,6040.893791941926,,live,862,3
+roms/Dragon Power (USA).nes,Dragon Power (USA).nes,163856,4e9d128c63a41c8cc20ff1114a67a2dd,66,0,False,ok,300,5728.242625016719,,live,914,2
+roms/Dragon Spirit - The New Legend (USA).nes,Dragon Spirit - The New Legend (USA).nes,262160,3d012f801c162c7f0ca97d516c25bcd6,4,0,False,ok,300,6260.155333206058,,live,976,5
+roms/Dragon Warrior (USA) (Rev A).nes,Dragon Warrior (USA) (Rev A).nes,81936,e0413c76f69f5aca4a1f5336b86851b6,1,0,False,ok,300,6049.95479201898,,live,716,1
+roms/Dragon Warrior II (USA).nes,Dragon Warrior II (USA).nes,262160,ccdb4563c9004d862dcf3a98c7937c22,1,0,False,ok,300,6057.094790972769,,live,522,3
+roms/Dragon Warrior III (USA).nes,Dragon Warrior III (USA).nes,524304,16a03048ce659d3d733026b6b72f2470,1,0,False,ok,300,5974.5356249623,,live,764,2
+roms/Dragon Warrior IV (USA).nes,Dragon Warrior IV (USA).nes,524304,d8a1d610c93b96ad98e55e09dfcc7533,1,0,False,ok,300,5768.744583940133,,live,279,4
+roms/Dragon's Lair (USA).nes,Dragon's Lair (USA).nes,131088,7bb417bc023f48cf6184d9bc6b7e87f5,2,0,False,ok,300,5982.268208172172,,live,319,2
+roms/Dropzone (Europe).nes,Dropzone (Europe).nes,65552,3b420844b0714dd28a1066a471098432,3,0,False,ok,300,5473.340957891196,,live,1979,1
+roms/Duck Hunt.nes,Duck Hunt.nes,24592,fa382374eb4a93a719064ca6c5a4e78c,0,0,False,ok,300,4993.674375116825,,live,921,6
+roms/DuckTales (USA).nes,DuckTales (USA).nes,131088,b480855fff883b20ba403a2009a7f13c,2,0,False,ok,300,6767.754417145625,,live,1363,6
+roms/DuckTales 2 (USA).nes,DuckTales 2 (USA).nes,131088,b8592879590cddec02fe077217562d00,2,0,False,ok,300,6059.2753330711275,,live,709,14
+roms/Dudes With Attitude (USA) (Rev 1) (Unl).nes,Dudes With Attitude (USA) (Rev 1) (Unl).nes,65552,305ea31f3a1bfa85eb698f96097342f0,79,0,False,ok,300,5048.016041051596,,live,303,6
+roms/Dungeon Magic - Sword of the Elements (USA).nes,Dungeon Magic - Sword of the Elements (USA).nes,262160,5764fa1e710b6a9818cd13e66b1eb69e,1,0,False,ok,300,6007.776584010571,,live,399,5
+roms/Dusty Diamond's All-Star Softball (USA).nes,Dusty Diamond's All-Star Softball (USA).nes,262160,668f9649fe89ff30993e8a78313fb130,1,0,False,ok,300,5815.280582988635,,live,9,4
+roms/Dynowarz - Destruction of Spondylus (USA).nes,Dynowarz - Destruction of Spondylus (USA).nes,262160,9539cd44013c3a2a5fd6982c59e9bba8,1,0,False,ok,300,6136.613374808803,,live,1473,2
+roms/Elevator Action (USA).nes,Elevator Action (USA).nes,40976,370f5862746b67637087b3b4cd64b163,0,0,False,ok,300,4802.490415982902,,live,289,2
+roms/Eliminator Boat Duel (USA).nes,Eliminator Boat Duel (USA).nes,262160,3b74debfb73b6c2df4e986ea7a44ac34,1,0,False,ok,300,5880.64679200761,,live,1140,10
+"roms/Elite (Europe) (En,Fr,De).nes","Elite (Europe) (En,Fr,De).nes",131088,2c832d9fac3229cb7c32a5fe1dd65ad7,1,0,False,ok,300,5634.391583036631,,live,1664,8
+"roms/Empereur, L' (USA).nes","Empereur, L' (USA).nes",393232,f786fa0c6e82d032c399e0795e11ebdb,5,0,False,ok,300,6332.306292140856,,live,152,14
+"roms/Excitebike (Japan, USA).nes","Excitebike (Japan, USA).nes",24592,9b0727e0adb0a7b4f94e072b7cf28a5a,0,0,False,ok,300,4884.881583973765,,live,18,6
+roms/Exodus - Journey to the Promised Land (USA) (v5.0) (Unl).nes,Exodus - Journey to the Promised Land (USA) (v5.0) (Unl).nes,262160,28260abd8ec459ed60707694e8c4fe91,11,0,False,ok,300,4951.913708122447,,live,136,2
+roms/F-117A - Stealth Fighter (USA).nes,F-117A - Stealth Fighter (USA).nes,524304,dd5ef6ea48f538be7ec0ec40b217e611,4,0,False,ok,300,5926.341917132959,,live,519,4
+roms/F-15 Strike Eagle (USA).nes,F-15 Strike Eagle (USA).nes,524304,e0b8bb2d20d54bcfa01bee0da95f60ce,4,0,False,ok,300,5987.023332854733,,live,789,9
+roms/F15 City War (USA) (v1.1) (Unl).nes,F15 City War (USA) (v1.1) (Unl).nes,65552,7f9556be3ccf75b9c71316c6295a3e1a,79,0,False,ok,300,5593.000124907121,,live,1121,5
+roms/FF2_J.NES,FF2_J.NES,262160,802c219ccd89a93b5ef8ce27f29bd3c2,2,0,False,ok,300,5478.561541996896,,live,709,1
+roms/Family Feud (USA).nes,Family Feud (USA).nes,163856,e2297d6fbd42a09b162e84507acf4c04,1,0,False,ok,300,4162.268499843776,,live,7,4
+"roms/Fantastic Adventures of Dizzy, The (USA) (Unl).nes","Fantastic Adventures of Dizzy, The (USA) (Unl).nes",262160,6d737d70286a700c2f0352f22d95b688,71,0,False,ok,300,5276.947499951348,,live,81,9
+roms/Fantasy Zone (USA) (Unl).nes,Fantasy Zone (USA) (Unl).nes,131088,fa5dcc5882d8bb1c209f7c75d23c50c9,4,0,False,ok,300,5992.528792005032,,live,814,7
+roms/Faria - A World of Mystery & Danger! (USA).nes,Faria - A World of Mystery & Danger! (USA).nes,262160,7a01e068ab53e51b8da46db592a1fcf4,1,0,False,ok,300,5511.7581251543015,,live,240,4
+roms/Faxanadu (USA) (Rev A).nes,Faxanadu (USA) (Rev A).nes,262160,28eb470f84bcd54320fa890003d26402,1,0,False,ok,300,5892.0139581896365,,live,383,10
+roms/Felix the Cat (USA).nes,Felix the Cat (USA).nes,262160,936b0157a2a547235f991aa44d77cf9e,4,0,False,ok,300,6193.736708024517,,live,1027,21
+roms/Ferrari Grand Prix Challenge (USA).nes,Ferrari Grand Prix Challenge (USA).nes,262160,67206b17d7a669c44d47a1e05d955d83,1,0,False,ok,300,5902.552207931876,,live,671,3
+roms/Fester's Quest (USA).nes,Fester's Quest (USA).nes,262160,4f2fb7724e7f69b4a5e651b1e43432ad,1,0,False,ok,300,5191.838625119999,,live,155,2
+roms/Ff3.nes,Ff3.nes,524304,03440bd306fb71bdd7603f766624501d,4,0,False,ok,300,5526.983709074557,,live,562,2
+roms/Final Fantasy (USA).nes,Final Fantasy (USA).nes,262160,24ae5edf8375162f91a6846d3202e3d6,1,0,False,ok,300,5359.59729203023,,live,320,1
+roms/Fire 'n Ice (USA).nes,Fire 'n Ice (USA).nes,262160,d2181fab244df1e472c21acde28bab2f,4,0,False,ok,300,5818.827166920528,,live,476,3
+roms/Fisher-Price - Firehouse Rescue (USA).nes,Fisher-Price - Firehouse Rescue (USA).nes,65552,8828edfcf54e4b05827b0ff1b0831a4a,3,0,False,ok,300,5149.134292034432,,live,598,2
+roms/Fisher-Price - I Can Remember (USA).nes,Fisher-Price - I Can Remember (USA).nes,65552,cda9b5267e3241ddeeac4458e62fc945,3,0,False,ok,300,4949.440458090976,,live,431,2
+roms/Fisher-Price - Perfect Fit (USA).nes,Fisher-Price - Perfect Fit (USA).nes,65552,1363f9ad05d018a05e5be8eb376cd6fd,3,0,False,ok,300,4946.107167052105,,live,1262,3
+roms/Fist of the North Star (USA).nes,Fist of the North Star (USA).nes,131088,5560ab6bd04c8738728f55bbc23c992d,2,0,False,ok,300,6216.767749981955,,live,649,22
+roms/Flight of the Intruder (USA).nes,Flight of the Intruder (USA).nes,131088,d618405fa472c1f1c0c8e3754a498c4c,2,0,False,ok,300,5839.981999946758,,live,493,2
+"roms/Flintstones, The - The Rescue of Dino & Hoppy (USA).nes","Flintstones, The - The Rescue of Dino & Hoppy (USA).nes",393232,2a5c4d22312d8151d1582d8abdb9eb5e,4,0,False,ok,300,6141.0367919597775,,live,912,5
+"roms/Flintstones, The - The Surprise at Dinosaur Peak! (USA).nes","Flintstones, The - The Surprise at Dinosaur Peak! (USA).nes",393232,56ca85a5e49cafd91050afec60c10713,4,0,False,ok,300,5976.921292021871,,live,667,5
+roms/Flying Dragon - The Secret Scroll (USA).nes,Flying Dragon - The Secret Scroll (USA).nes,131088,f2c7d5583b87451825c977ade0ed2b16,2,0,False,ok,300,5752.436249982566,,live,948,9
+roms/Flying Warriors (USA).nes,Flying Warriors (USA).nes,262160,cb654601a4059c67177c0cb6414603cf,1,0,False,ok,300,5853.471334092319,,live,1802,7
+roms/Formula 1 Sensation (Europe).nes,Formula 1 Sensation (Europe).nes,262160,d1d8b7da8c3c529e57de0b573125de32,4,0,False,ok,300,6032.3095000348985,,live,482,6
+roms/Formula One - Built to Win (USA).nes,Formula One - Built to Win (USA).nes,262160,79348bbb6ab1952c1c823bfb6b6eca76,1,0,False,ok,300,5049.527958966792,,live,137,5
+roms/Fox's Peter Pan & the Pirates - The Revenge of Captain Hook (USA).nes,Fox's Peter Pan & the Pirates - The Revenge of Captain Hook (USA).nes,196624,c809e96a2bc4f9f671bbe3c4b3f25d1f,1,0,False,ok,300,5637.220542179421,,live,189,6
+roms/Frankenstein - The Monster Returns (USA).nes,Frankenstein - The Monster Returns (USA).nes,262160,c5b8631bc83ffd1f30c85c355ed592ab,1,0,False,ok,300,5760.061000008136,,live,587,6
+roms/Freedom Force (USA).nes,Freedom Force (USA).nes,262160,ab42d46ac83de2ad2d6c74c155c6d67f,1,0,False,ok,300,5647.873084060848,,live,169,9
+roms/Friday the 13th (USA).nes,Friday the 13th (USA).nes,65552,7b1f3ead3e05455f14babc5c6e9ff3a4,3,0,False,ok,300,4765.766541939229,,live,505,18
+roms/Fun House (USA).nes,Fun House (USA).nes,131088,1772bcc6eec66e422394c3e8787646fa,2,0,False,ok,300,5734.459416009486,,live,957,5
+roms/G.I. Joe - A Real American Hero (USA).nes,G.I. Joe - A Real American Hero (USA).nes,393232,fcb354cbdc180abc990da9317d619629,4,0,False,ok,300,5330.657124985009,,live,418,13
+roms/G.I. Joe - The Atlantis Factor (USA).nes,G.I. Joe - The Atlantis Factor (USA).nes,393232,680990800e767abf2d64a6cf8d8474d8,4,0,False,ok,300,5342.266541905701,,live,650,1
+roms/Galactic Crusader (USA) (Unl).nes,Galactic Crusader (USA) (Unl).nes,65552,2eebc980df26b883774c39c481dad360,11,0,False,ok,300,5006.181250093505,,live,2392,1
+roms/Galaga - Demons of Death (USA).nes,Galaga - Demons of Death (USA).nes,40976,52485ad0d6aaca08be2c1bd4c855a080,0,0,False,ok,300,4812.2080829925835,,live,2542,1
+roms/Galaxy 5000 (USA).nes,Galaxy 5000 (USA).nes,262160,b2500cf6125178a6021975f74b91bb8d,4,0,False,ok,300,5531.127749942243,,live,24,2
+roms/Gargoyle's Quest II (USA).nes,Gargoyle's Quest II (USA).nes,262160,8645942fbed0a79192543abf3840e508,4,0,False,ok,300,5933.675291016698,,live,675,4
+roms/Gauntlet (USA).nes,Gauntlet (USA).nes,196624,fd7321183afd8a0de24cb65b1d6263aa,4,0,False,ok,300,5902.126791188493,,live,59,11
+roms/Gauntlet II (USA).nes,Gauntlet II (USA).nes,262160,48790eae07087e165ca057a01705a205,4,0,False,ok,300,6007.414749823511,,live,1122,5
+roms/Gemfire (USA).nes,Gemfire (USA).nes,524304,e7bd3a5e342a32dfb6aac00630a5d6f5,5,0,False,ok,300,6317.410875111818,,live,262,14
+roms/Genghis Khan (USA).nes,Genghis Khan (USA).nes,262160,b639651a856794563559ddfde1a3681e,1,0,False,ok,300,5795.76591681689,,live,248,3
+roms/George Foreman's KO Boxing (USA).nes,George Foreman's KO Boxing (USA).nes,393232,650d9837e87d758d50b8de942eaa4c48,4,0,False,ok,300,5907.159958034754,,live,331,6
+roms/Ghostbusters (USA).nes,Ghostbusters (USA).nes,65552,734c4ff66aa541b202c2b2c51cab4bbb,3,0,False,ok,300,5233.2634171471,,live,642,26
+roms/Ghostbusters II (USA).nes,Ghostbusters II (USA).nes,262160,34831d40e08da527bc1b32f572c84561,1,0,False,ok,300,5878.613999811932,,live,24,33
+roms/Ghosts'n Goblins (USA).nes,Ghosts'n Goblins (USA).nes,131088,8c3c9b041392f8ef06f6b0c7432c589c,2,0,False,ok,300,5768.197207944468,,live,564,5
+roms/Ghoul School (USA).nes,Ghoul School (USA).nes,262160,57de5b9fcc2007f0e8500e25274401a1,1,0,False,ok,300,5111.868374980986,,live,192,2
+roms/Goal! (USA).nes,Goal! (USA).nes,393232,a58ee614f9bc3f59393180bb52689ddc,1,0,False,ok,300,5649.104584008455,,live,1375,2
+roms/Goal! Two (USA).nes,Goal! Two (USA).nes,262160,e8a6e40c2e93668895bbc0b58f208e50,118,0,False,ok,300,5789.671416860074,,live,619,19
+roms/Godzilla - Monster of Monsters! (USA).nes,Godzilla - Monster of Monsters! (USA).nes,262160,ceed379ad9dbcc75ccae5db3268c3d84,1,0,False,ok,300,5660.8370000030845,,live,357,3
+roms/Godzilla 2 - War of the Monsters (USA).nes,Godzilla 2 - War of the Monsters (USA).nes,262160,a54163ab8b1fe40c0cd81638357cc0d4,1,0,False,ok,300,5394.800208043307,,live,763,8
+roms/Golf (USA).nes,Golf (USA).nes,24592,f0d94f25db202c935cd8f1cdde10a0aa,0,0,False,ok,300,4738.74616692774,,live,682,1
+roms/Golf Grand Slam (USA).nes,Golf Grand Slam (USA).nes,262160,96d9f8c0dba2b53a249b88d7cd685dab,1,0,False,ok,300,5674.181750044227,,live,588,6
+roms/Golgo 13 - Top Secret Episode (USA).nes,Golgo 13 - Top Secret Episode (USA).nes,262160,c3d93cc8bd474289d255125beea4d99d,1,0,False,ok,300,5767.768542049453,,live,857,3
+"roms/Goonies II, The (USA).nes","Goonies II, The (USA).nes",131088,6ce1f32c9177b0b79b390b5ce6a2db52,2,0,False,ok,300,5131.236207904294,,live,220,13
+roms/Gotcha! - The Sport! (USA).nes,Gotcha! - The Sport! (USA).nes,65552,b2c30d47953df74cb3b60e4fed5c30da,3,0,False,ok,300,4941.185541916639,,live,809,5
+roms/Gradius (USA).nes,Gradius (USA).nes,65552,49c0ffbd6fca692e7c567b4d72ae0847,3,0,False,ok,300,4832.205791957676,,live,1627,4
+"roms/Great Waldo Search, The (USA).nes","Great Waldo Search, The (USA).nes",262160,6c65adcc168c838238b2189db61a2ba9,1,0,False,ok,300,5289.456167025492,,live,70,1
+roms/Greg Norman's Golf Power (USA).nes,Greg Norman's Golf Power (USA).nes,131088,da2649e1060d28d1fd33b9cec1d2d87f,1,0,False,ok,300,5049.418500158936,,live,113,9
+roms/Gremlins 2 - The New Batch (USA).nes,Gremlins 2 - The New Batch (USA).nes,393232,845dca95ab1008e045e2eb965e61556c,4,0,False,ok,300,5917.770583182573,,live,249,3
+"roms/Guardian Legend, The (USA).nes","Guardian Legend, The (USA).nes",131088,3fa50469878212f7feb8fa784404deac,2,0,False,ok,300,5467.9509999696165,,live,628,18
+roms/Guerrilla War (USA).nes,Guerrilla War (USA).nes,262160,8b71e0a0662bd476a08635fcad1629a5,1,0,False,ok,300,5832.785792183131,,live,276,2
+roms/Gumshoe.nes,Gumshoe.nes,163856,8f43e7d7bd3dbdf6d8adf3e046de3562,66,0,False,ok,300,5273.393040988594,,live,1261,7
+roms/Gun Nac (USA).nes,Gun Nac (USA).nes,262160,2b5c0dae29650691e67a08ea58f554e2,4,0,False,ok,300,4440.529499901459,,live,500,5
+roms/Gun.Smoke (USA).nes,Gun.Smoke (USA).nes,131088,20291670aa8d77217fbc0c7dcdc45250,2,0,False,ok,300,6154.207000043243,,live,585,13
+roms/Gyromite.nes,Gyromite.nes,40976,5195d1381e082d307fe62aa4d73c488b,0,0,False,ok,300,4656.866708071902,,live,161,6
+roms/Gyruss (USA).nes,Gyruss (USA).nes,65552,1b994bda62ba9a8bf0893133fa012831,3,0,False,ok,300,5205.760749988258,,live,1995,4
+roms/Hammerin' Harry (Europe).nes,Hammerin' Harry (Europe).nes,262160,059d645d85934b82392fca72574d7b5e,4,0,False,ok,300,5641.499707940966,,live,1077,8
+roms/Harlem Globetrotters (USA).nes,Harlem Globetrotters (USA).nes,262160,95dd60fa075d70cc1bd108cc8a2b1344,1,0,False,ok,300,5975.206499919295,,live,42,6
+roms/Hatris (USA).nes,Hatris (USA).nes,131088,0943e486b57d46ae00e7bb7ab67b1988,1,0,False,ok,300,5653.191083110869,,live,774,22
+roms/Heavy Barrel (USA).nes,Heavy Barrel (USA).nes,262160,0ae012c45606e0dcd6af51ec4dad20b5,4,0,False,ok,300,5774.299124954268,,live,1310,4
+roms/Heavy Shreddin' (USA).nes,Heavy Shreddin' (USA).nes,262160,881f7570c7a228fda35f6bcc5ea024bf,1,0,False,ok,300,5836.741624865681,,live,1594,4
+roms/High Speed (USA).nes,High Speed (USA).nes,196624,b472f97c9f85b13eaabc4400cfe3b7bd,119,0,False,ok,300,6265.418124850839,,live,1748,14
+roms/Hogan's Alley (World).nes,Hogan's Alley (World).nes,24592,dee8757582e0575c5f729aae60b1dcbb,0,0,False,ok,300,4829.870082903653,,live,620,4
+roms/Hollywood Squares (USA).nes,Hollywood Squares (USA).nes,131088,3f440c7068ea0d78139de1e596a5f3cc,2,0,False,ok,300,5924.28058385849,,live,451,4
+roms/Home Alone (USA) (Rev A).nes,Home Alone (USA) (Rev A).nes,262160,a4c7d9fd8c0691644039b9ed3f9701db,4,0,False,ok,300,5905.498083913699,,live,232,5
+roms/Home Alone 2 - Lost in New York (USA).nes,Home Alone 2 - Lost in New York (USA).nes,262160,69341dbb2715a3fa3de9a6209b536378,4,0,False,ok,300,6784.789874916896,,live,467,2
+roms/Hook (USA).nes,Hook (USA).nes,262160,24e7aa76fd3f0fef9031dd9c8d3e5cea,1,0,False,ok,300,5601.923542097211,,live,456,3
+roms/Hoops (USA).nes,Hoops (USA).nes,262160,c28547862cce2c60c10efe88efe31dd4,1,0,False,ok,300,5547.699792077765,,live,984,6
+roms/Hudson Hawk (USA).nes,Hudson Hawk (USA).nes,262160,34db58de82a102c28619f650014d7aec,1,0,False,ok,300,5001.544042024761,,live,353,16
+"roms/Hunt for Red October, The (USA) (Rev A).nes","Hunt for Red October, The (USA) (Rev A).nes",262160,92a038cf1fca32b2dc286564d95352f6,4,0,False,ok,300,5818.948749918491,,live,1598,4
+roms/Hydlide (USA).nes,Hydlide (USA).nes,40976,3df2bfdd6f134d637f6f16f0ae3ffcf7,0,0,False,ok,300,4837.183207971975,,live,425,2
+roms/Ice Climber.nes,Ice Climber.nes,24592,c9c94df2ebb19bd6d717b2cfbf977574,0,0,False,ok,300,4650.2469999250025,,live,415,5
+roms/Ice Hockey (USA).nes,Ice Hockey (USA).nes,40976,51be3c0db685f71f4a69c573345310a2,0,0,False,ok,300,4791.478666011244,,live,774,5
+roms/Ikari III - The Rescue (USA).nes,Ikari III - The Rescue (USA).nes,262160,c0a96264b9f8e4b7570c1c4c321cdba7,1,0,False,ok,300,5731.893042102456,,live,292,5
+roms/Ikari Warriors (USA) (Rev A).nes,Ikari Warriors (USA) (Rev A).nes,131088,ba3c7743be48ae513fa836c1eba526f9,2,0,False,ok,300,5754.032458178699,,live,463,18
+roms/Ikari Warriors II - Victory Road (USA).nes,Ikari Warriors II - Victory Road (USA).nes,262160,94edaed6f4a80e27dea80f34d16baf7f,1,0,False,ok,300,4901.831625029445,,live,128,19
+roms/Image Fight (USA).nes,Image Fight (USA).nes,262160,2e809b87455c6ed8239d289ca8cce2d4,4,0,False,ok,300,6178.280374966562,,live,1273,8
+"roms/Immortal, The (USA).nes","Immortal, The (USA).nes",393232,4c08787cbfcd8341d1d78d150b8a03d1,4,0,False,ok,300,5685.898083960637,,live,135,1
+roms/Impossible Mission II (USA) (Unl).nes,Impossible Mission II (USA) (Unl).nes,131088,0ce6e1e3c950e25ea8969991479e88d6,34,0,False,ok,300,3348.4553329180926,,live,2,11
+"roms/Incredible Crash Dummies, The (USA).nes","Incredible Crash Dummies, The (USA).nes",393232,b9c932f97c2f17034dfa29ff73accbef,4,0,False,ok,300,5906.524916179478,,live,1072,6
+roms/Indiana Jones and the Last Crusade (USA) (Taito).nes,Indiana Jones and the Last Crusade (USA) (Taito).nes,262160,a323fcf9dc1a581ed33d8e855204642a,1,0,False,ok,300,5492.229084018618,,live,351,3
+roms/Indiana Jones and the Temple of Doom (USA) (Rev A).nes,Indiana Jones and the Temple of Doom (USA) (Rev A).nes,196624,06022f6f366b5e0faac182a0c789d54e,4,0,False,ok,300,5797.834291122854,,live,594,3
+roms/Infiltrator (USA).nes,Infiltrator (USA).nes,262160,442b4bea7d58b6c8bbd0b635f06b049e,4,0,False,ok,300,5388.754666084424,,live,517,8
+roms/Iron Tank - The Invasion of Normandy (USA).nes,Iron Tank - The Invasion of Normandy (USA).nes,262160,dae763df85b5f2746b0ce26fa2cebbcf,1,0,False,ok,300,5303.2520830165595,,live,823,2
+roms/IronSword - Wizards & Warriors II (USA).nes,IronSword - Wizards & Warriors II (USA).nes,262160,cd28188ca6b0a4d1e7c34fa47285bec9,7,0,False,ok,300,4987.090500071645,,live,479,1
+roms/Isolated Warrior (USA).nes,Isolated Warrior (USA).nes,262160,b69780b6878c050a243b8a5e9bad83b5,4,0,False,ok,300,5457.366166869178,,live,1759,6
+roms/Ivan 'Ironman' Stewart's Super Off Road (USA).nes,Ivan 'Ironman' Stewart's Super Off Road (USA).nes,131088,c92a4fba5a8d328146e99402ff176735,7,0,False,ok,300,5052.156209014356,,live,342,3
+roms/Jack Nicklaus' Greatest 18 Holes of Major Championship Golf (USA).nes,Jack Nicklaus' Greatest 18 Holes of Major Championship Golf (USA).nes,131088,4f03a6eb4242e759fe783b44f01b387c,2,0,False,ok,300,5605.231959139928,,live,428,9
+roms/Jackal (USA).nes,Jackal (USA).nes,131088,c6c17bf18a51718859f9bd6aacb7ef58,2,0,False,ok,300,5985.717833973467,,live,1495,14
+roms/Jackie Chan's Action Kung Fu (USA).nes,Jackie Chan's Action Kung Fu (USA).nes,262160,4228196e1d200db26ac7bce4f55cdd5b,4,0,False,ok,300,5860.711416928098,,live,1314,15
+roms/James Bond Jr (USA).nes,James Bond Jr (USA).nes,262160,7829fa414b587d9eef1bb01c1a0d12ec,4,0,False,ok,300,5673.638042062521,,live,1500,3
+roms/Jaws (USA).nes,Jaws (USA).nes,65552,c6d090097f37ad89184b6f58feb36304,3,0,False,ok,300,5014.4877911079675,,live,798,3
+roms/Jeopardy! 25th Anniversary Edition (USA).nes,Jeopardy! 25th Anniversary Edition (USA).nes,131088,21d1ac7ce5fdf50b23fc65539ce76eca,7,0,False,ok,300,4964.522040914744,,live,584,3
+roms/Jeopardy! Junior Edition (USA).nes,Jeopardy! Junior Edition (USA).nes,131088,0d84c3d797344533eb9e0e83d9cf4a5b,7,0,False,ok,300,4991.447708103806,,live,628,3
+"roms/Jetsons, The - Cogswell's Caper (USA).nes","Jetsons, The - Cogswell's Caper (USA).nes",393232,43347c89a1b8e89009a94195c2d361a0,4,0,False,ok,300,5597.677625017241,,live,1191,14
+roms/Jimmy Connors Tennis (USA).nes,Jimmy Connors Tennis (USA).nes,131088,1bddc3b9473d6bd1e5cad34a805845de,2,0,False,ok,300,5440.002291928977,,live,335,3
+roms/Joe & Mac (USA).nes,Joe & Mac (USA).nes,262160,645644ba5550d4fe992549ade209325d,4,0,False,ok,300,5782.057916978374,,live,1976,4
+roms/John Elway's Quarterback (USA).nes,John Elway's Quarterback (USA).nes,65552,a017e6288d29b99c03fa8b2e5f756422,3,0,False,ok,300,4983.338083839044,,live,2455,3
+roms/Jordan vs Bird - One On One (USA).nes,Jordan vs Bird - One On One (USA).nes,131088,fe6478bdc96a0eddc49d53ac304098ca,2,0,False,ok,300,5343.265125062317,,live,869,7
+roms/Joshua & the Battle of Jericho (USA) (v6.0) (Unl).nes,Joshua & the Battle of Jericho (USA) (v6.0) (Unl).nes,262160,079816956d507ce1520d7630eac13c78,11,0,False,ok,300,4889.94983304292,,live,106,2
+roms/Journey to Silius (USA).nes,Journey to Silius (USA).nes,262160,4844ff2dac4a0136050b18ad310a09f9,1,0,False,ok,300,5396.194624947384,,live,436,4
+roms/Joust (USA).nes,Joust (USA).nes,32784,54fcf9168a09107cbaaaa6185abf9651,3,0,False,ok,300,4810.821834020317,,live,308,71
+"roms/Jungle Book, The (USA).nes","Jungle Book, The (USA).nes",262160,36108cbd6c4bc09aa39f6eb9dc72150a,4,0,False,ok,300,5801.451041828841,,live,772,3
+roms/Jurassic Park (USA).nes,Jurassic Park (USA).nes,262160,b7ad9b9236eb92c85ca01aed6f883684,4,0,False,ok,300,5710.214042104781,,live,1173,20
+roms/Kabuki - Quantum Fighter (USA).nes,Kabuki - Quantum Fighter (USA).nes,262160,7de9c960328015874a4ce4a1e6136d46,4,0,False,ok,300,5191.804625093937,,live,445,6
+roms/Karate Champ (USA) (Rev A).nes,Karate Champ (USA) (Rev A).nes,65552,d89c774e0688b1baead6530e20638ea5,3,0,False,ok,300,4957.6406250707805,,live,705,7
+"roms/Karate Kid, The (USA).nes","Karate Kid, The (USA).nes",65552,eb15f4501bfca4b391ca0d4f0b36d670,3,0,False,ok,300,5088.178334059194,,live,924,18
+roms/Karnov (USA).nes,Karnov (USA).nes,196624,f8827c14d1d0c489a8168a65aa9a19c5,4,0,False,ok,300,5556.4523339271545,,live,1224,2
+roms/Kick Master (USA).nes,Kick Master (USA).nes,262160,9e727f762feebe4949c91d29fc5e19fa,4,0,False,ok,300,5701.048792107031,,live,942,3
+roms/Kick Off (Europe).nes,Kick Off (Europe).nes,131088,b8e4085be473decf227257ba3f6b55f5,2,0,False,ok,300,5469.6037920657545,,live,1036,8
+roms/Kickle Cubicle (USA).nes,Kickle Cubicle (USA).nes,262160,b764dcf61b2b9b3bedb4a3e1bf0ebfe7,4,0,False,ok,300,5746.831833850592,,live,618,4
+"roms/Kid Icarus (USA, Europe).nes","Kid Icarus (USA, Europe).nes",131088,8c45f4401cdae82b6079f9740007c8c5,1,0,False,ok,300,6121.5777499601245,,live,676,8
+roms/Kid Klown in Night Mayor World (USA).nes,Kid Klown in Night Mayor World (USA).nes,262160,af30ce7dad8581c76582de1c85dac8d5,4,0,False,ok,300,6402.554375119507,,live,484,8
+roms/Kid Kool and the Quest for the Seven Wonder Herbs (USA).nes,Kid Kool and the Quest for the Seven Wonder Herbs (USA).nes,131088,ca0cc2cafaeeaa394a1a6d8093da7235,2,0,False,ok,300,6205.559041816741,,live,870,13
+roms/Kid Niki - Radical Ninja (USA) (Rev A).nes,Kid Niki - Radical Ninja (USA) (Rev A).nes,262160,669faa38f33b875a4f32f3e0dbf77ada,1,0,False,ok,300,6197.855500038713,,live,1310,24
+roms/King Neptune's Adventure (USA) (Unl).nes,King Neptune's Adventure (USA) (Unl).nes,98320,c3c63dac0ba8466f421b1d1ad540edeb,1,0,False,ok,300,4565.674791112542,,static,1,
+"roms/King of Kings, The (USA) (v5.0) (Unl).nes","King of Kings, The (USA) (v5.0) (Unl).nes",262160,9e69416e83561930300252d526a18ad5,11,0,False,ok,300,5927.989915944636,,live,511,1
+roms/King's Knight (USA).nes,King's Knight (USA).nes,65552,2a9e90b76233cfd148fed0e8eb2ebcdc,3,0,False,ok,300,5795.647999970242,,live,512,4
+roms/King's Quest V (USA).nes,King's Quest V (USA).nes,524304,7b1016f649a7f21e6c27f3f69904218d,4,0,False,ok,300,6415.835125138983,,live,428,11
+roms/Kings of the Beach - Professional Beach Volleyball (USA).nes,Kings of the Beach - Professional Beach Volleyball (USA).nes,65552,477380c53ca9ec486eb0dc5dff0f2b1f,3,0,False,ok,300,5824.34104103595,,live,140,6
+roms/Kirby's Adventure (USA) (Rev A).nes,Kirby's Adventure (USA) (Rev A).nes,786448,758744ec2d2fa3d1f2020586401f97e8,4,0,False,ok,300,6135.239667026326,,live,893,5
+roms/Kiwi Kraze - A Bird-Brained Adventure! (USA).nes,Kiwi Kraze - A Bird-Brained Adventure! (USA).nes,262160,c07bc2117c89fbc2d3e8b8d758914f28,4,0,False,ok,300,6396.775542059913,,live,571,8
+roms/Klash Ball (USA).nes,Klash Ball (USA).nes,131088,627b4d6fa5f5b0365791c0e40ded1acb,2,0,False,ok,300,6220.06066609174,,live,1161,4
+roms/Klax (USA) (Unl).nes,Klax (USA) (Unl).nes,131088,ad212f088903849c342f6dafa3289c58,64,0,False,ok,300,6393.249667016789,,live,546,3
+roms/Knight Rider (USA).nes,Knight Rider (USA).nes,196624,d68a5022531260b1d4a807bebb7c93f9,1,0,False,ok,300,6276.759875006974,,live,1970,5
+roms/Konami Hyper Soccer (Europe).nes,Konami Hyper Soccer (Europe).nes,131088,886ddd6f9dd04d4ae4b2d9d52c7aa7c5,2,0,False,ok,300,6435.468167066574,,live,602,28
+roms/Krazy Kreatures (USA) (Unl).nes,Krazy Kreatures (USA) (Unl).nes,65552,728c53be1c3987b28c81113543a8c88f,79,0,False,ok,300,5775.504959048703,,live,37,783
+"roms/Krion Conquest, The (USA).nes","Krion Conquest, The (USA).nes",262160,84ee5fd666eadccafab5b2fdfd522dce,4,0,False,ok,300,6752.677290933207,,live,756,5
+roms/Krusty's Fun House (USA).nes,Krusty's Fun House (USA).nes,393232,d5bd700fd278481bd61192bdbd0b667f,4,0,False,ok,300,6495.31574989669,,live,561,5
+"roms/Kung Fu (Japan, USA).nes","Kung Fu (Japan, USA).nes",40976,08b21d774b2adaed5480f6a941c576e4,0,0,False,ok,300,5514.55245888792,,live,422,5
+roms/Kung-Fu Heroes (USA).nes,Kung-Fu Heroes (USA).nes,65552,6acc48763f67b72abb79d30af9dcf988,3,0,False,ok,300,6065.961624961346,,live,1054,11
+roms/Laser Invasion (USA).nes,Laser Invasion (USA).nes,262160,0d78362159957e26be492088424e3cfd,5,0,False,ok,300,7014.372375095263,,live,1021,4
+roms/Last Action Hero (USA).nes,Last Action Hero (USA).nes,262160,34aa4f7f18c1d4ffef68a1e86a1d690f,4,0,False,ok,300,6883.800250012428,,live,1327,11
+"roms/Last Ninja, The (USA).nes","Last Ninja, The (USA).nes",262160,c2101caffdeac94d1fbdb2350234dcb1,4,0,False,ok,300,6998.882042011246,,live,605,3
+"roms/Last Starfighter, The (USA).nes","Last Starfighter, The (USA).nes",65552,120aa56a0da9e08c38310387c4a727b0,3,0,False,ok,300,6008.625542046502,,live,1825,8
+roms/Lee Trevino's Fighting Golf (USA).nes,Lee Trevino's Fighting Golf (USA).nes,262160,c3e5d566b7f02a790d03965165b1a53c,1,0,False,ok,300,6884.58920782432,,live,213,5
+roms/Legacy of the Wizard (USA).nes,Legacy of the Wizard (USA).nes,196624,7f5b89eaf076618cff6bb3132bff6d11,4,0,False,ok,300,7325.403874972835,,live,183,2
+"roms/Legend of Kage, The (USA).nes","Legend of Kage, The (USA).nes",49168,716ecb8f3af4acd9ab3b6838b1e97a81,3,0,False,ok,300,6135.244624922052,,live,1566,5
+"roms/Legend of Prince Valiant, The (Europe).nes","Legend of Prince Valiant, The (Europe).nes",262160,75e5ae6998d9f8eeab22fcc246c25f7e,1,0,False,ok,300,6992.8393750451505,,live,1254,19
+roms/Legend of the Ghost Lion (USA).nes,Legend of the Ghost Lion (USA).nes,262160,15582c142115c575a126b047a2511d3b,1,0,False,ok,300,6759.303875034675,,live,1165,3
+roms/Legendary Wings (USA).nes,Legendary Wings (USA).nes,131088,e64e20f904ac990c584f1b83cb8d531f,2,0,False,ok,300,6938.170041888952,,live,1199,6
+roms/Legends of the Diamond - The Baseball Championship Game (USA).nes,Legends of the Diamond - The Baseball Championship Game (USA).nes,393232,b9f763ddce5f5a3e78c2e6f36086ef93,4,0,False,ok,300,6999.8437920585275,,live,567,3
+roms/Lemmings (USA).nes,Lemmings (USA).nes,262160,10efb60b347ba59d0003fa35f076dd49,1,0,False,ok,300,7026.818624930456,,live,1760,5
+roms/Lethal Weapon (USA).nes,Lethal Weapon (USA).nes,262160,e9827b209a9fbf02265672dd9ed27001,1,0,False,ok,300,6917.953083058819,,live,948,1
+roms/Life Force (USA).nes,Life Force (USA).nes,131088,99bfd6d0ff53d78e5126d274a0605d30,2,0,False,ok,300,7487.195709021762,,live,1977,6
+"roms/Linus Spacehead's Cosmic Crusade (USA) (En,Fr,De,Es) (Unl).nes","Linus Spacehead's Cosmic Crusade (USA) (En,Fr,De,Es) (Unl).nes",262160,2fadc729157eb5e282abc59d1ced75ce,71,0,False,ok,300,6113.714791834354,,live,885,36
+"roms/Lion King, The (Europe).nes","Lion King, The (Europe).nes",262160,ed44d9bd086c277149e713889fd537dc,7,0,False,ok,300,6109.629082959145,,live,1291,3
+roms/Little League Baseball - Championship Series (USA).nes,Little League Baseball - Championship Series (USA).nes,262160,13e192db2d2a05cebef74cf483539a26,1,0,False,ok,300,6787.335667060688,,live,282,2
+"roms/Little Mermaid, The (USA).nes","Little Mermaid, The (USA).nes",131088,725026e6566fe3996e11811fadc0f7d0,2,0,False,ok,300,7078.744292026386,,live,250,6
+roms/Little Nemo - The Dream Master (USA).nes,Little Nemo - The Dream Master (USA).nes,262160,9f4bcf0e3e2f67d0e1bd21f22452df34,4,0,False,ok,300,7478.27862482518,,live,989,4
+roms/Little Ninja Brothers (USA).nes,Little Ninja Brothers (USA).nes,262160,a25f3cae44cabbbb4b4e36f07ff53645,4,0,False,ok,300,6923.571708146483,,live,639,6
+roms/Little Samson (USA).nes,Little Samson (USA).nes,393232,89dc61628d31e48497cf2eb72bde44d8,4,0,False,ok,300,6909.973250003532,,live,1667,3
+roms/Lode Runner (USA).nes,Lode Runner (USA).nes,24592,befd5d05eb33f984994230546c2bcfa3,0,0,False,ok,300,5367.947416845709,,live,337,3
+"roms/Lone Ranger, The (USA).nes","Lone Ranger, The (USA).nes",393232,bb88f06b99b0598e5d4e9738511d981a,4,0,False,ok,300,6637.560750124976,,live,652,5
+roms/Loopz (USA).nes,Loopz (USA).nes,131088,8f141e3f864753c4eb249eb05fa7af06,2,0,False,ok,300,6681.055916938931,,live,432,3
+roms/Low G Man - The Low Gravity Man (USA).nes,Low G Man - The Low Gravity Man (USA).nes,262160,34d59639a79fa576e2e7d86593261fe4,4,0,False,ok,300,5848.928041988984,,live,131,4
+roms/Lunar Pool (USA).nes,Lunar Pool (USA).nes,24592,789ee538b73e401809ff3926b8871845,0,0,False,ok,300,5067.0310410205275,,live,1790,2
+roms/M.C. Kids (USA).nes,M.C. Kids (USA).nes,262160,dcb0189c89afd03faa55fcac485d4029,4,0,False,ok,300,6374.0862919948995,,live,856,2
+roms/M.U.L.E. (USA).nes,M.U.L.E. (USA).nes,131088,a29f3ded81c9745c2db0997838db788a,1,0,False,ok,300,5999.969416996464,,live,115,20
+roms/M.U.S.C.L.E. - Tag Team Match (USA).nes,M.U.S.C.L.E. - Tag Team Match (USA).nes,24592,3a6a9a20a017880eebb71d3f9c93d919,0,0,False,ok,300,5343.870790908113,,live,1375,3
+roms/MEGAMAN2.NES,MEGAMAN2.NES,262160,0527a0ee512f69e08b8db6dc97964632,1,0,False,ok,300,6424.376457929611,,live,465,7
+roms/MEGAMAN3.NES,MEGAMAN3.NES,393232,4a53b6f58067d62c9a43404fe835dd5c,4,0,False,ok,300,6718.210249906406,,live,584,6
+roms/MEGAMAN4.NES,MEGAMAN4.NES,524304,db45eb9413964295adb8d1da961807cc,4,0,False,ok,300,6388.153541833162,,live,263,6
+roms/MEGAMAN5.NES,MEGAMAN5.NES,524304,4482fbbbc77e03266b979f5028d4b51d,4,0,False,ok,300,6814.802874810994,,live,543,5
+roms/MEGAMAN6.NES,MEGAMAN6.NES,524304,00f8cbeba7db567d1083053b30a93ada,4,0,False,ok,300,6646.021333057433,,live,358,3
+"roms/Mach Rider (Japan, USA) (Rev A).nes","Mach Rider (Japan, USA) (Rev A).nes",40976,70648d346f902e599f943963667f65ce,0,0,False,ok,300,5629.325957968831,,static,1,
+roms/Mad Max (USA).nes,Mad Max (USA).nes,262160,e7d0721a4199a5b446bd02033e703a00,4,0,False,ok,300,6215.7507908996195,,live,380,8
+"roms/Mafat Conspiracy, The (USA).nes","Mafat Conspiracy, The (USA).nes",262160,f86a3ad9522f908996c1a9b9b0c51089,4,0,False,ok,300,6923.446125118062,,live,349,5
+roms/Magic Darts (USA).nes,Magic Darts (USA).nes,262160,d969b9784155ba24919dbf21568db82e,1,0,False,ok,300,7063.902082853019,,live,625,3
+roms/Magic Johnson's Fast Break (USA).nes,Magic Johnson's Fast Break (USA).nes,196624,20f7b437da6a7069cc12ca0f7ba20730,1,0,False,ok,300,7194.370000157505,,live,1273,16
+"roms/Magic of Scheherazade, The (USA).nes","Magic of Scheherazade, The (USA).nes",262160,267e1882db5c6523d6d49cbb5edd470d,1,0,False,ok,300,6873.79283295013,,live,590,4
+roms/Magician (USA).nes,Magician (USA).nes,262160,560d31ce9c7ef5f905e26351df48ee62,4,0,False,ok,300,6851.521458942443,,live,410,1
+roms/Magmax (USA).nes,Magmax (USA).nes,40976,acd1b9c97b312fe4ea6422a525c72dab,0,0,False,ok,300,5565.5928330961615,,live,1827,2
+roms/Major League Baseball (USA) (Rev A).nes,Major League Baseball (USA) (Rev A).nes,65552,0640aecbbd601402ce4a2de44711e67d,3,0,False,ok,300,5646.258083870634,,live,215,58
+roms/Maniac Mansion (USA).nes,Maniac Mansion (USA).nes,262160,3905799e081b80a61d4460b7b733c206,1,0,False,ok,300,6392.057584132999,,live,303,12
+roms/Mappy-Land (USA).nes,Mappy-Land (USA).nes,163856,c6e0793a6053685e2af1934588268bae,4,0,False,ok,300,7188.157540978864,,live,1262,2
+roms/Marble Madness (USA).nes,Marble Madness (USA).nes,131088,81706abdae6d1d11b0c8986fc4383ec0,7,0,False,ok,300,5519.696457777172,,live,1197,9
+roms/Mario Bros. (World).nes,Mario Bros. (World).nes,24592,b51085d9ab4267746a9ed6fc609a98d0,0,0,False,ok,300,5256.469750078395,,live,469,4
+roms/Mario Bros.nes,Mario Bros.nes,32784,f21299b10bc13e76a52daab00ab0f297,0,0,False,ok,300,3426.2532910797745,,static,1,
+roms/Mario Is Missing! (USA).nes,Mario Is Missing! (USA).nes,262160,a6a1bf2399b9225acdcb4b7690994bcd,4,0,False,ok,300,6832.110750023276,,live,998,2
+roms/Mario's Time Machine (USA).nes,Mario's Time Machine (USA).nes,262160,fd526b87d79dfbb9be11d9cf9dd979c4,4,0,False,ok,300,6864.938082871959,,live,1331,2
+roms/Master Chu and the Drunkard Hu (USA) (Unl).nes,Master Chu and the Drunkard Hu (USA) (Unl).nes,65552,6abbd01e3546d33daf9d0abdd4f126e6,11,0,False,ok,300,6897.430708166212,,live,1169,1
+roms/Maxi 15 (USA) (Rev 1) (Unl).nes,Maxi 15 (USA) (Rev 1) (Unl).nes,1048592,ddc4b2462290ac313146911f4999d057,234,0,False,ok,300,5247.055165935308,,live,195,4
+roms/Mechanized Attack (USA).nes,Mechanized Attack (USA).nes,196624,63d7bd4604203f833c64e0df7b2af949,1,0,False,ok,300,6868.19375003688,,live,647,2
+roms/Mega Man (USA).nes,Mega Man (USA).nes,131088,4de82cfceadbf1a5e693b669b1221107,2,0,False,ok,300,6967.550958041102,,live,152,5
+roms/Mega Man 2 (USA).nes,Mega Man 2 (USA).nes,262160,0527a0ee512f69e08b8db6dc97964632,1,0,False,ok,300,7015.824666945264,,live,465,7
+roms/Mega Man 4 (USA) (Rev A).nes,Mega Man 4 (USA) (Rev A).nes,524304,ab9ad69f29f812cb520dd49b39805491,4,0,False,ok,300,7248.757583089173,,live,263,6
+roms/Menace Beach (USA) (Unl).nes,Menace Beach (USA) (Unl).nes,131088,75d89a951ee0ad90c7238992ae4b1850,11,0,False,ok,300,6029.205291997641,,live,490,8
+roms/Mendel Palace (USA).nes,Mendel Palace (USA).nes,262160,b7b3bb47d15de9d4a26eb431ee399ae2,4,0,False,ok,300,6539.822875056416,,live,1264,7
+roms/Mermaids of Atlantis - The Riddle of the Magic Bubble (USA) (Unl).nes,Mermaids of Atlantis - The Riddle of the Magic Bubble (USA) (Unl).nes,131088,58b161263b44617c92b85ae680782c58,79,0,False,ok,300,6006.281249923632,,live,977,3
+roms/Metal Fighter (USA) (Unl).nes,Metal Fighter (USA) (Unl).nes,65552,2956b171112843033e608a152de6297b,11,0,False,ok,300,6101.3325420208275,,live,1971,4
+roms/Metal Gear (USA).nes,Metal Gear (USA).nes,131088,9ce6af110eeac2eb1ba8db803d15391b,2,0,False,ok,300,5931.895415997133,,live,184,24
+roms/Metal Mech - Man & Machine (USA).nes,Metal Mech - Man & Machine (USA).nes,262160,3221bc8b0462d7e140375c3d0dd458cd,1,0,False,ok,300,4440.588250057772,,live,2,11
+roms/Metal Storm (USA).nes,Metal Storm (USA).nes,393232,bd7da02aa57f292cfd3902f6a5b73a59,4,0,False,ok,300,6975.072167115286,,live,381,3
+roms/Metroid (USA) 01.nes,Metroid (USA) 01.nes,131088,b2d2d9ed68b3e5e0d29053ea525bd37c,1,0,False,ok,300,6912.124041002244,,live,1184,14
+roms/MiG 29 - Soviet Fighter (USA) (Unl).nes,MiG 29 - Soviet Fighter (USA) (Unl).nes,131088,23c12009bbd32e33f3524e302f53e7f3,71,0,False,ok,300,6111.462292028591,,live,1196,35
+roms/Michael Andretti's World GP (USA).nes,Michael Andretti's World GP (USA).nes,262160,b99dad6b8d4dd6e532cca88a1d2968fd,4,0,False,ok,300,6747.2307498101145,,live,463,5
+roms/Mickey Mousecapade (USA).nes,Mickey Mousecapade (USA).nes,65552,1fd59d969af9352f228aac968636850a,3,0,False,ok,300,6190.734290983528,,live,1189,2
+roms/Mickey's Adventure in Numberland (USA).nes,Mickey's Adventure in Numberland (USA).nes,262160,0c2871619f49701e398135e32e5b2381,4,0,False,ok,300,6644.608415896073,,live,551,5
+roms/Mickey's Safari in Letterland (USA).nes,Mickey's Safari in Letterland (USA).nes,262160,0afb69ecca89adbb0e648d0df7eba4f7,4,0,False,ok,300,6301.524749957025,,live,764,13
+roms/Micro Machines (USA) (Unl).nes,Micro Machines (USA) (Unl).nes,262160,46a92436a4899fd3adc2f5097cdaa5dd,71,0,False,ok,300,5611.573500093073,,live,315,10
+roms/Might & Magic - Secret of the Inner Sanctum (USA).nes,Might & Magic - Secret of the Inner Sanctum (USA).nes,524304,db90d490fac141a6940afb6f2f7b0f72,4,0,False,ok,300,7095.237084198743,,live,998,2
+roms/Mighty Bomb Jack (USA).nes,Mighty Bomb Jack (USA).nes,65552,afa6d274a86d33cfb519515061704af3,3,0,False,ok,300,6151.310541899875,,live,911,3
+roms/Mighty Final Fight (USA).nes,Mighty Final Fight (USA).nes,262160,be4670792b17c74eecf3a0e7f37ecfe2,4,0,False,ok,300,7186.058124992996,,live,579,6
+"roms/Mike Tyson's Punch-Out!! (Japan, USA) (Rev A).nes","Mike Tyson's Punch-Out!! (Japan, USA) (Rev A).nes",262160,5bc7fac06e58fda15fd981fd03572c34,9,0,False,ok,300,6152.164333034307,,live,949,2
+roms/Millipede (USA).nes,Millipede (USA).nes,24592,f511c234f8b945ae885dada03228bcd6,0,0,False,ok,300,5461.757458047941,,live,111,2
+roms/Milon's Secret Castle (USA).nes,Milon's Secret Castle (USA).nes,65552,c2cab313cc367d53c83149ba0df77cb1,3,0,False,ok,300,6065.344000002369,,live,551,6
+roms/Mission Cobra (USA) (Unl).nes,Mission Cobra (USA) (Unl).nes,49168,397424778c34871bb8ee24f9dcebe865,11,0,False,ok,300,6206.11899998039,,live,1576,2
+roms/Mission Impossible (USA).nes,Mission Impossible (USA).nes,262160,6b429a01f16f4a4c42ede60c8b1cbc7a,4,0,False,ok,300,7123.590833041817,,live,918,4
+roms/Monopoly (USA).nes,Monopoly (USA).nes,262160,fe0d9e38b3439d1e2fcf0ac2399a5347,1,0,False,ok,300,7001.475499942899,,live,385,5
+roms/Monster Party (USA).nes,Monster Party (USA).nes,262160,ddcdb6aa8270a55ead3e1474cc2fd0de,1,0,False,ok,300,7036.100750090554,,live,1093,5
+roms/Monster Truck Rally (USA).nes,Monster Truck Rally (USA).nes,65552,1309fa33e953ae709985320af74070ec,3,0,False,ok,300,6187.357957940549,,live,406,3
+roms/Monster in My Pocket (USA).nes,Monster in My Pocket (USA).nes,262160,ac30d59eab5e2240eb5c6c53f41ec49b,4,0,False,ok,300,7093.8051249831915,,live,789,4
+roms/Moon Ranger (USA) (Unl).nes,Moon Ranger (USA) (Unl).nes,131088,24eb36572ed49214e60c431635108509,11,0,False,ok,300,6373.903041006997,,live,895,7
+roms/Motor City Patrol (USA).nes,Motor City Patrol (USA).nes,262160,66adcc08873e2aab3ff548f45f3347d7,1,0,False,ok,300,6425.301125040278,,live,145,3
+roms/Mr. Gimmick (Europe).nes,Mr. Gimmick (Europe).nes,393232,592cc41069fc872a625d2703d342a224,69,0,False,ok,300,6891.31520781666,,live,557,3
+roms/Ms. Pac-Man (USA).nes,Ms. Pac-Man (USA).nes,40976,b7f24e66a7df5d102023977ab887d97e,0,0,False,ok,300,5959.102957975119,,live,1654,9
+roms/Muppet Adventure - Chaos at the Carnival (USA).nes,Muppet Adventure - Chaos at the Carnival (USA).nes,131088,6e1f4ba07536633b170fe32e65b6dd5a,1,0,False,ok,300,5754.778207978234,,live,284,1
+"roms/Mutant Virus, The - Crisis in a Computer World (USA).nes","Mutant Virus, The - Crisis in a Computer World (USA).nes",262160,23ab1c7cf9e7c09d8a2f09aec396011a,1,0,False,ok,300,6837.507500080392,,live,924,4
+roms/Mystery Quest (USA).nes,Mystery Quest (USA).nes,65552,074937a74687dbb52f0c586cbc34d9bf,3,0,False,ok,300,6007.780458079651,,live,479,2
+roms/NARC (USA).nes,NARC (USA).nes,131088,8fe1db994026ede8c0993b6f4b9af408,7,0,False,ok,300,6054.360167123377,,live,1532,10
+roms/NES Open Tournament Golf (USA).nes,NES Open Tournament Golf (USA).nes,262160,7f8cfaabad4d624ab348807ec84da4d3,1,0,False,ok,300,6824.725292157382,,live,389,22
+roms/NES Play Action Football (USA).nes,NES Play Action Football (USA).nes,262160,aac1444ce6ecdcb7ad83aca9f5cbd7a3,118,0,False,ok,300,7105.256041977555,,live,1312,3
+roms/NFL (USA).nes,NFL (USA).nes,131088,ad4cbfbea40fdaab552fad21960628d0,2,0,False,ok,300,6856.592708034441,,live,969,9
+roms/New Ghostbusters II (Europe).nes,New Ghostbusters II (Europe).nes,262160,4f544268850f91f13734a044f87038cc,1,0,False,ok,300,6671.83250002563,,live,721,3
+"roms/New Zealand Story, The (Europe).nes","New Zealand Story, The (Europe).nes",262160,5ed2f332b4fea928a62502a49f2d906a,4,0,False,ok,300,7108.849459094927,,live,592,7
+roms/Nigel Mansell's World Championship Challenge (USA).nes,Nigel Mansell's World Championship Challenge (USA).nes,262160,eef24952a8552ed36efa4b17cadb6c20,1,0,False,ok,300,7172.705291071907,,live,962,8
+"roms/Nightmare on Elm Street, A (USA).nes","Nightmare on Elm Street, A (USA).nes",131088,5f62fab71cf3f8e90ac3af2775c8d630,7,0,False,ok,300,7007.305915933102,,live,675,4
+roms/Nightshade (USA).nes,Nightshade (USA).nes,524304,9903087102a9bf59b0e33932d1098548,4,0,False,ok,300,7142.976999981329,,live,592,12
+roms/Ninja Crusaders (USA).nes,Ninja Crusaders (USA).nes,131088,727f4287a934b3a8528fe5f713d184f9,4,0,False,ok,300,7532.261082902551,,live,1021,4
+roms/Ninja Gaiden (U).nes,Ninja Gaiden (U).nes,262160,07c1b92ae9b78f209075a8cc6d3eebf0,1,0,False,ok,300,7503.180874977261,,live,816,3
+roms/Ninja Gaiden II - The Dark Sword of Chaos (USA).nes,Ninja Gaiden II - The Dark Sword of Chaos (USA).nes,262160,2ec92e60e033b4d8aa5caa6b1f7838b5,4,0,False,ok,300,7595.4160410910845,,live,1134,3
+roms/Ninja Gaiden III - The Ancient Ship of Doom (USA).nes,Ninja Gaiden III - The Ancient Ship of Doom (USA).nes,262160,8e668e161d7393d8c850429d87aa4f2a,4,0,False,ok,300,7789.512499934062,,live,905,2
+roms/Ninja Kid (USA).nes,Ninja Kid (USA).nes,65552,a2542d5e564da58462a1610a74aa7539,3,0,False,ok,300,7243.233208078891,,live,148,4
+roms/Nintendo World Championships 1990 (USA).nes,Nintendo World Championships 1990 (USA).nes,262160,f36cb0729741f92698d42e19f69e690e,105,0,False,ok,300,7535.14941688627,,live,665,1
+roms/Nintendo World Cup (USA).nes,Nintendo World Cup (USA).nes,262160,17528929488d6c00504b2975546f7ace,4,0,False,ok,300,8179.986583068967,,live,1386,11
+roms/Noah's Ark (Europe).nes,Noah's Ark (Europe).nes,262160,dbabb9778617cd48f3b43704ea56d984,4,0,False,ok,300,7922.840750077739,,live,1513,5
+roms/Nobunaga's Ambition (USA).nes,Nobunaga's Ambition (USA).nes,262160,aad319732327bd12bc808d7d51c16554,1,0,False,ok,300,7837.974875001237,,live,10,3
+roms/Nobunaga's Ambition II (USA).nes,Nobunaga's Ambition II (USA).nes,393232,60d550e03370de079a982b5a57206c16,5,0,False,ok,300,8227.090750122443,,live,181,14
+roms/North and South (USA).nes,North and South (USA).nes,262160,1b33aa2d2abda7aeab09c98f7d7f19f4,4,0,False,ok,300,8194.715665886179,,live,762,5
+roms/Operation Secret Storm (USA) (Unl).nes,Operation Secret Storm (USA) (Unl).nes,131088,f79284193d8333bdc1a51ac2a1cffc4e,11,0,False,ok,300,7835.3155420627445,,live,1286,8
+roms/Operation Wolf (USA).nes,Operation Wolf (USA).nes,262160,e0217323f8cfdf68addf46b66afecf88,1,0,False,ok,300,7653.075542068109,,live,1222,9
+roms/Orb 3D (USA).nes,Orb 3D (USA).nes,196624,16ee1811bfdad088a1237e64cec3f4ce,1,0,False,ok,300,7323.37687490508,,live,1275,3
+roms/Othello (USA).nes,Othello (USA).nes,40976,1601fe20ae57415c9ce76481f2fa2389,0,0,False,ok,300,6194.15079196915,,live,264,4
+roms/Over Horizon (Europe).nes,Over Horizon (Europe).nes,262160,b589b0bb8f41bf2936ffd78eeda6b14d,4,0,False,ok,300,7433.977915905416,,live,1036,24
+roms/Overlord (USA).nes,Overlord (USA).nes,262160,1dd4557b84de2f8b4d13b5b88d033dd2,1,0,False,ok,300,7433.8672501035035,,live,1350,15
+"roms/P'radikus Conflict, The (USA) (Unl).nes","P'radikus Conflict, The (USA) (Unl).nes",131088,8c6da89559c1b4d09dae34d172716c01,11,0,False,ok,300,6581.914208829403,,live,641,22
+roms/P.O.W. - Prisoners of War (USA).nes,P.O.W. - Prisoners of War (USA).nes,262160,3575eb3971ba67970021d94185316416,1,0,False,ok,300,6858.285000082105,,live,642,5
+roms/Pac-Man (USA) (Namco).nes,Pac-Man (USA) (Namco).nes,24592,ca606bd8a875a396d52735c3bb84fa67,0,0,False,ok,300,5732.760875020176,,live,826,4
+roms/Pac-Man (USA) (Tengen).nes,Pac-Man (USA) (Tengen).nes,24592,c4ae6cc4e981a8316429572409018dc8,0,0,False,ok,300,5657.661624951288,,live,825,4
+roms/Pac-Mania (USA) (Unl).nes,Pac-Mania (USA) (Unl).nes,98320,d68df697de93f84f45a85a0e5dbd1b1e,4,0,False,ok,300,7042.8965408355,,live,763,6
+roms/Palamedes (USA).nes,Palamedes (USA).nes,65552,4c5afae9826997232c735fa865b77c10,1,0,False,ok,300,6615.533625008538,,live,781,3
+roms/Panic Restaurant (USA).nes,Panic Restaurant (USA).nes,262160,2becf8af763509ccfc9f515dbb503433,4,0,False,ok,300,7153.497833060101,,live,993,3
+roms/Paperboy (USA).nes,Paperboy (USA).nes,65552,ed0057504fe693d71a3e8a1a275ff7a2,3,0,False,ok,300,5930.082791950554,,live,1237,5
+roms/Paperboy 2 (USA).nes,Paperboy 2 (USA).nes,262160,c0c74cc78e6cd34775a83cc21a0c75b5,2,0,False,ok,300,6463.75949983485,,live,931,11
+roms/Parodius (Europe).nes,Parodius (Europe).nes,262160,c3cc52213ede31a8b3f92aa39c2984dd,4,0,False,ok,300,6747.663999907672,,live,1648,5
+roms/Pesterminator (USA) (Unl).nes,Pesterminator (USA) (Unl).nes,131088,e550ee1f9948f35b7ed0c62b80e96145,11,0,False,ok,300,5825.582958059385,,live,944,7
+roms/Phantom Fighter (USA).nes,Phantom Fighter (USA).nes,262160,07a1dfe3d89cab67f41aac48f91c86b3,1,0,False,ok,300,6831.416040891781,,live,875,10
+roms/Pictionary - The Game of Video Quick Draw (USA).nes,Pictionary - The Game of Video Quick Draw (USA).nes,262160,908c10a68cfe39c4d9eeeb20bf1c8e66,1,0,False,ok,300,6406.479999888688,,live,436,11
+roms/Pin-Bot (USA).nes,Pin-Bot (USA).nes,196624,6e5ad2ccba578b7060713512e36fc221,119,0,False,ok,300,6899.9986671842635,,live,1146,19
+roms/Pinball (World).nes,Pinball (World).nes,24592,ad809323fe92d0e083bf77ccecae462e,0,0,False,ok,300,5243.34462499246,,live,573,7
+roms/Pinball Quest (USA).nes,Pinball Quest (USA).nes,262160,131c36c33edac9248730dd8057e1c87d,1,0,False,ok,300,6072.134916204959,,live,1118,5
+roms/Pipe Dream (USA).nes,Pipe Dream (USA).nes,65552,6ff5c5da9f7ff2600e18f0f168cd8389,3,0,False,ok,300,5571.703249821439,,live,365,5
+roms/Pirates! (USA).nes,Pirates! (USA).nes,262160,f730d2bf5c3e6b56b4630440757e7334,1,0,False,ok,300,6318.625541869551,,live,444,8
+roms/Platoon (USA) (Rev A).nes,Platoon (USA) (Rev A).nes,262160,7a14ee33709175e0c62007f218dbb7db,1,0,False,ok,300,6364.091624971479,,live,707,3
+roms/Popeye (World) (Rev A).nes,Popeye (World) (Rev A).nes,24592,c910907266b762500c7993a7cce2c63d,0,0,False,ok,300,5174.879832891747,,live,226,2
+roms/Power Blade (USA).nes,Power Blade (USA).nes,262160,94411c05d00adc7f89b440fe5af4e87f,4,0,False,ok,300,6901.302916929126,,live,1423,8
+roms/Power Blade 2 (USA).nes,Power Blade 2 (USA).nes,262160,059e85d2a5faa58d850185535c9137d4,4,0,False,ok,300,7683.327500009909,,live,1034,5
+roms/Power Punch II (USA).nes,Power Punch II (USA).nes,393232,ff2afdb01a4797006ec6ff2613b88471,4,0,False,ok,300,6832.937292056158,,live,1160,9
+roms/Predator (USA).nes,Predator (USA).nes,262160,4aee9ad0ab740224fa4b2a624049d596,1,0,False,ok,300,6513.335749972612,,live,67,4
+roms/Prince of Persia (USA).nes,Prince of Persia (USA).nes,131088,c153e769a114e684960533db620f6346,2,0,False,ok,300,6374.934792052954,,live,223,7
+roms/Princess Tomato in Salad Kingdom (USA).nes,Princess Tomato in Salad Kingdom (USA).nes,262160,cfe4582eea2204633c0cb4f0f11d84b8,1,0,False,ok,300,6534.2972909566015,,live,711,14
+roms/Pro Sport Hockey (USA).nes,Pro Sport Hockey (USA).nes,262160,27fa888402933d69e418bae268a9ff68,118,0,False,ok,300,6429.225708125159,,live,289,19
+roms/Pro Wrestling (USA) (Rev A).nes,Pro Wrestling (USA) (Rev A).nes,131088,1696622370dc54399e55c85ef8605241,2,0,False,ok,300,6498.591665877029,,live,1118,12
+roms/Punch-Out!! (USA).nes,Punch-Out!! (USA).nes,262160,27b4479df4228d48986698ffb94e9f6b,9,0,False,ok,300,5828.494874993339,,live,1151,2
+"roms/Punisher, The (USA).nes","Punisher, The (USA).nes",262160,4cf403f94afb8fa68b9f7321564b3a16,4,0,False,ok,300,6548.175791045651,,live,1511,5
+roms/Puss n Boots - Pero's Great Adventure (USA).nes,Puss n Boots - Pero's Great Adventure (USA).nes,131088,db9e5037a69c3f8e7c0d15b4c77b4400,2,0,False,ok,300,6532.793792197481,,live,1690,24
+roms/Puzzle (USA) (Unl).nes,Puzzle (USA) (Unl).nes,65552,51cc17698a54580c54409fc293698c51,79,0,False,ok,300,5870.745124993846,,live,340,1
+roms/Puzznic (USA).nes,Puzznic (USA).nes,65552,e267cb31c8da7264b842f54a19b27e88,3,0,False,ok,300,5587.131125153974,,live,190,3
+roms/Pyramid (USA) (Rev 1) (Unl).nes,Pyramid (USA) (Rev 1) (Unl).nes,24592,472e4f023b0dccedd343a046679710fe,0,0,False,ok,300,5226.787083083764,,live,2569,1
+roms/Q-bert (USA).nes,Q-bert (USA).nes,65552,a6e95134bd85284b40ccef28ce038cb6,3,0,False,ok,300,5462.775707943365,,live,783,5
+roms/Qix (USA).nes,Qix (USA).nes,131088,40089153660f092b5cbb6e204efce1b7,1,0,False,ok,300,6333.438250003383,,live,812,7
+roms/Quattro Adventure (USA) (Unl).nes,Quattro Adventure (USA) (Unl).nes,262160,c4afb62469145c5af016db8cdabf60aa,232,0,False,ok,300,5802.668832940981,,live,1943,23
+roms/Quattro Arcade (USA) (Unl).nes,Quattro Arcade (USA) (Unl).nes,262160,0a51c89f776712fe75839c5a1473ffd4,232,0,False,ok,300,5685.044166864827,,live,435,10
+roms/Quattro Sports (USA) (Unl).nes,Quattro Sports (USA) (Unl).nes,262160,23730812172fe70e4bef3509285ae9ae,232,0,False,ok,300,5687.432833015919,,live,475,23
+roms/R.B.I. Baseball (USA).nes,R.B.I. Baseball (USA).nes,98320,df2f4cff79c54c82b2492774a20fe3f7,4,0,False,ok,300,6424.028165871277,,live,399,3
+roms/R.B.I. Baseball 2 (USA) (Unl).nes,R.B.I. Baseball 2 (USA) (Unl).nes,196624,6bcb7ca0a83d37c66dd2def73f3d4d83,4,0,False,ok,300,6020.898333052173,,live,132,4
+roms/R.B.I. Baseball 3 (USA) (Unl).nes,R.B.I. Baseball 3 (USA) (Unl).nes,196624,cc250ae1a0ec7dca79ee269c0335afee,4,0,False,ok,300,6204.199417028576,,live,716,4
+roms/R.C. Pro-Am (USA) (Rev A).nes,R.C. Pro-Am (USA) (Rev A).nes,65552,6e628438de2d8d4c2f3166461cd441ab,1,0,False,ok,300,6496.039916062728,,live,685,4
+roms/R.C. Pro-Am II (USA).nes,R.C. Pro-Am II (USA).nes,262160,9c90901268702b79510b4f742ff9d4c6,7,0,False,ok,300,5987.339209066704,,live,712,6
+roms/Race America (USA).nes,Race America (USA).nes,262160,fd4de07059ee75677b1d905a56db2b51,1,0,False,ok,300,6774.358459049836,,live,857,2
+roms/Racket Attack (USA).nes,Racket Attack (USA).nes,393232,8ce65af78f80e1f2014245cf5fefb76c,1,0,False,ok,300,6661.342500010505,,live,625,2
+roms/Rackets & Rivals (Europe).nes,Rackets & Rivals (Europe).nes,262160,1ca6b6193f58f942e54747ad3003c670,4,0,False,ok,300,7018.81645899266,,live,597,2
+roms/Rad Racer (USA).nes,Rad Racer (USA).nes,131088,fa0688fd15c7851878997b0c61b109e9,1,0,False,ok,300,6545.387083897367,,live,1331,1
+roms/Rad Racer II (USA).nes,Rad Racer II (USA).nes,131088,a4be48d5fb2a27ab0c75c43b83d13cdf,4,0,False,ok,300,6864.75025000982,,live,1747,3
+roms/Rad Racket - Deluxe Tennis II (USA) (Unl).nes,Rad Racket - Deluxe Tennis II (USA) (Unl).nes,65552,872d694079c870777358e48c1b66e150,113,0,False,ok,300,6379.487540805712,,live,704,5
+roms/Raid 2020 (USA) (Unl).nes,Raid 2020 (USA) (Unl).nes,98320,06d689b6cc20917e1954ea6162b8ffc0,11,0,False,ok,300,5854.123207973316,,live,1034,9
+roms/Raid on Bungeling Bay (USA).nes,Raid on Bungeling Bay (USA).nes,24592,b0f0b0cc14958d30e89d06af182e7cd5,0,0,False,ok,300,5612.046041991562,,live,99,1
+roms/Rainbow Islands (USA).nes,Rainbow Islands (USA).nes,131088,f8fadc0d497c7d3f72cec6a1f6b938a3,2,0,False,ok,300,7762.4423750676215,,live,1058,9
+roms/Rally Bike (USA).nes,Rally Bike (USA).nes,131088,5a02dd1790b594abded1702a3354bee3,2,0,False,ok,300,7846.29675000906,,live,1708,3
+roms/Rambo (USA) (Rev A).nes,Rambo (USA) (Rev A).nes,131088,91f46e0f4f7590f22ee82755eb2d4023,2,0,False,ok,300,7478.588707977906,,live,571,43
+roms/Rampage (USA).nes,Rampage (USA).nes,196624,7ea24bf75fd628a65dc7344de28893e3,4,0,False,ok,300,8088.308749953285,,live,1124,2
+roms/Rampart (USA).nes,Rampart (USA).nes,262160,23a74004fa5058c337cc0c9c722d0e67,4,0,False,ok,300,7751.9036249723285,,live,489,1
+roms/Remote Control (USA).nes,Remote Control (USA).nes,262160,2301abaeec1b305f5956e3d7630d943b,1,0,False,ok,300,7861.977583030239,,live,347,3
+"roms/Ren & Stimpy Show, The - Buckeroo$! (USA).nes","Ren & Stimpy Show, The - Buckeroo$! (USA).nes",262160,f7710e3211d40ac044bdc23d7537465c,4,0,False,ok,300,9331.92374999635,,live,1109,2
+roms/Renegade (USA).nes,Renegade (USA).nes,131088,e2f9958f0f9cdef551c5328fad855d33,2,0,False,ok,300,8261.877292068675,,live,843,15
+roms/Rescue - The Embassy Mission (USA).nes,Rescue - The Embassy Mission (USA).nes,262160,0c3052f71a7be0319ba2f4846d310d93,1,0,False,ok,300,6838.706707814708,,live,222,3
+roms/Ring King (USA).nes,Ring King (USA).nes,131088,95de4c5a5b6de6df4268406803edcbff,4,0,False,ok,300,7004.562083166093,,live,1124,4
+roms/River City Ransom (USA).nes,River City Ransom (USA).nes,262160,439a3420552a300089ddef13b7e83765,4,0,False,ok,300,6230.843583121896,,live,701,4
+roms/Road Fighter (Europe).nes,Road Fighter (Europe).nes,24592,98e6ceaaf5eaf6fec679be36b208318d,0,0,False,ok,300,5526.383500080556,,live,515,2
+roms/Road Runner (USA) (Unl).nes,Road Runner (USA) (Unl).nes,196624,7ff6d7b91117c995b96cd015983a843e,64,0,False,ok,300,6479.973665904254,,live,704,6
+roms/RoadBlasters (USA).nes,RoadBlasters (USA).nes,262160,4706d5c09acab9b0fe009ccaf4b8bfb6,1,0,False,ok,300,4616.682457970455,,live,6,5
+roms/Robin Hood - Prince of Thieves (USA) (Rev A).nes,Robin Hood - Prince of Thieves (USA) (Rev A).nes,262160,7b77b9aaa40d02388609f5cc718a5528,1,0,False,ok,300,6117.451624944806,,live,331,7
+roms/Robo Warrior (USA).nes,Robo Warrior (USA).nes,131088,e3be24fa260b8a18dac921671ef423e9,2,0,False,ok,300,5737.53449996002,,live,688,11
+roms/RoboCop (USA).nes,RoboCop (USA).nes,262160,4d95586eac0286d269875ebcf864a1e0,4,0,False,ok,300,6177.160958060995,,live,74,2
+roms/RoboCop 2 (USA) (Rev A).nes,RoboCop 2 (USA) (Rev A).nes,262160,d979e2cf3f5bdbe7e6998e8af1c2b122,1,0,False,ok,300,5995.802833000198,,live,629,3
+roms/RoboCop 3 (USA).nes,RoboCop 3 (USA).nes,262160,7492ea7116258971c1c71c95ebe0d6ca,1,0,False,ok,300,6023.114999989048,,live,1113,1
+roms/Robodemons (USA) (Unl).nes,Robodemons (USA) (Unl).nes,131088,531f4b4fbf208c6b34d44d0de12d2dfd,11,0,False,ok,300,5044.60929101333,,live,906,7
+roms/Rock 'n' Ball (USA).nes,Rock 'n' Ball (USA).nes,196624,12adb526ecf21bc1adcb14be190e9b91,4,0,False,ok,300,5882.288417080417,,live,1079,7
+roms/Rocket Ranger (USA).nes,Rocket Ranger (USA).nes,262160,ab112bd389d24d496bf0ac661ba8a7ba,1,0,False,ok,300,5502.807124983519,,live,54,4
+"roms/Rocketeer, The (USA).nes","Rocketeer, The (USA).nes",262160,24d936b8d2281518258f623a3e10f5f1,1,0,False,ok,300,6093.833167105913,,live,1037,4
+roms/Rockin' Kats (USA).nes,Rockin' Kats (USA).nes,262160,ef9502bbc4b7698603aa8410e3dccf1c,4,0,False,ok,300,6007.093457970768,,live,503,5
+roms/Rod Land (Europe).nes,Rod Land (Europe).nes,131088,0de9520f38cd7b1e59cc285ad57c3852,2,0,False,ok,300,5654.126458102837,,live,1549,3
+roms/Roger Clemens' MVP Baseball (USA).nes,Roger Clemens' MVP Baseball (USA).nes,393232,bb0b6b8f55350668f8e5c0ca76261807,4,0,False,ok,300,5799.862416926771,,live,240,6
+roms/Rollerball (USA).nes,Rollerball (USA).nes,163856,395dde2ac8d9b411a78b011ca5fa69a6,1,0,False,ok,300,5793.372416868806,,live,526,4
+roms/Rollerblade Racer (USA).nes,Rollerblade Racer (USA).nes,262160,e15197f82c856a8f6b7e08cd6caf4578,4,0,False,ok,300,6038.26641687192,,live,1095,4
+roms/Rollergames (USA).nes,Rollergames (USA).nes,262160,fc6a9ae75920ed499ff69587cd091ca5,4,0,False,ok,300,5830.490916036069,,live,394,3
+roms/Rolling Thunder (USA) (Unl).nes,Rolling Thunder (USA) (Unl).nes,262160,22539b96c810eddd4c252e1e90bcd5bf,64,0,False,ok,300,3944.7563749272376,,live,2,22
+roms/Romance of the Three Kingdoms (USA).nes,Romance of the Three Kingdoms (USA).nes,262160,426a244048677f5179f714e138c104f0,1,0,False,ok,300,5763.183332979679,,live,30,3
+roms/Romance of the Three Kingdoms II (USA).nes,Romance of the Three Kingdoms II (USA).nes,524304,e5eaa4ac9bfd692c135fc1df58f0f271,5,0,False,ok,300,6161.077334079891,,live,468,14
+roms/Roundball - 2-on-2 Challenge (USA).nes,Roundball - 2-on-2 Challenge (USA).nes,262160,6a876d7d3e7eb6741f2195101ff193ec,4,0,False,ok,300,5773.746040882543,,live,64,4
+roms/Rush'n Attack (USA).nes,Rush'n Attack (USA).nes,131088,0b423bf38720009871742388b9414878,2,0,False,ok,300,5784.940666984767,,live,1000,11
+roms/Rygar (USA).nes,Rygar (USA).nes,131088,50dd77437fafae2ddf89dc6b8967b494,2,0,False,ok,300,5279.4352089986205,,live,873,7
+roms/S.C.A.T. - Special Cybernetic Attack Team (USA).nes,S.C.A.T. - Special Cybernetic Attack Team (USA).nes,262160,5bd66e1f89dccca9f7e1679251826b9f,1,0,False,ok,300,6054.228791967034,,live,585,5
+roms/Secret Scout in the Temple of Demise (USA) (Unl).nes,Secret Scout in the Temple of Demise (USA) (Unl).nes,131088,c8637a485d987aadffd0be380f568187,11,0,False,ok,300,5853.392833145335,,live,199,7
+roms/Section-Z (USA).nes,Section-Z (USA).nes,131088,0240c05847a7dbe19068779ad1512ee9,2,0,False,ok,300,6224.851334001869,,live,1146,3
+roms/Seicross (USA).nes,Seicross (USA).nes,40976,1e24273e31739910afe602515fb22ad8,0,0,False,ok,300,5085.17870795913,,live,1838,1
+roms/Sesame Street - Big Bird's Hide & Speak (USA).nes,Sesame Street - Big Bird's Hide & Speak (USA).nes,393232,e11377293fff45358d99aee90f98cbd6,1,0,False,ok,300,5784.832875011489,,live,322,3
+roms/Sesame Street 123 (USA).nes,Sesame Street 123 (USA).nes,65552,3f071c7839c4b04200ad0a4ee73bf44c,1,0,False,ok,300,5749.4695000350475,,live,360,1
+roms/Sesame Street ABC & 123 (USA).nes,Sesame Street ABC & 123 (USA).nes,262160,5642d0a0cb95178f7ca20dcf22bc79ec,1,0,False,ok,300,6137.567083118483,,live,790,1
+roms/Sesame Street ABC (USA).nes,Sesame Street ABC (USA).nes,65552,80e32bc85e8eb415ad309dc2cb4fb2c2,1,0,False,ok,300,6078.24462512508,,live,940,1
+roms/Sesame Street Countdown (USA).nes,Sesame Street Countdown (USA).nes,262160,7f0aa12ef5d1d71af69b06d22fbcbbf1,1,0,False,ok,300,5944.271291838959,,live,228,4
+roms/Shadow of the Ninja (USA).nes,Shadow of the Ninja (USA).nes,262160,057707584b517b7e551b236ec7b0ee6d,4,0,False,ok,300,6173.350375145674,,live,726,2
+roms/Shadowgate (USA).nes,Shadowgate (USA).nes,262160,95a9917bf732ea61a10d74f190651878,4,0,False,ok,300,6197.577791986987,,live,1010,5
+roms/Shatterhand (USA).nes,Shatterhand (USA).nes,262160,7cccc9ad7b1097143435fcc6afcdf157,4,0,False,ok,300,6336.2126250285655,,live,656,1
+roms/Shingen the Ruler (USA).nes,Shingen the Ruler (USA).nes,262160,8b720d765d1e23d2c7b8c871a0a0f3f8,1,0,False,ok,300,5540.292833931744,,live,145,16
+roms/Shinobi (USA) (Unl).nes,Shinobi (USA) (Unl).nes,262160,3bc8f6e9e606e28f40655531cb5cc5ee,64,0,False,ok,300,5794.4572498090565,,live,1119,6
+roms/Shockwave (USA) (Unl).nes,Shockwave (USA) (Unl).nes,65552,0cdec2e8f512b0cffb847328573163f1,11,0,False,ok,300,5104.1118749417365,,live,269,5
+roms/Shooting Range (USA).nes,Shooting Range (USA).nes,65552,bd1759ed8209a4414d3ab17c6fdad920,3,0,False,ok,300,5193.56962502934,,live,24,5
+roms/Short Order + Egg-Splode! (USA).nes,Short Order + Egg-Splode! (USA).nes,98320,27a6724ab63764edfe0f50be8ae8a9ac,1,0,False,ok,300,5557.719958946109,,live,1664,4
+roms/Side Pocket (USA).nes,Side Pocket (USA).nes,131088,b2e9418c80a3561cb182bfcd13174edb,2,0,False,ok,300,5715.733249904588,,live,856,77
+roms/Silent Assault (USA) (Unl).nes,Silent Assault (USA) (Unl).nes,131088,74217ac0810e744d53a389987fe47cfa,11,0,False,ok,300,5091.3291671313345,,live,1256,3
+roms/Silent Service (USA) (Rev A).nes,Silent Service (USA) (Rev A).nes,131088,c278e2e24b65e6bc04ce042a224e8081,2,0,False,ok,300,5662.926250137389,,live,394,4
+roms/Silk Worm (USA).nes,Silk Worm (USA).nes,262160,312a1582d43f307cb952513c3093c278,1,0,False,ok,300,5677.752250107005,,live,1335,3
+roms/Silver Surfer (USA).nes,Silver Surfer (USA).nes,393232,f3595d596860683d9680ff3fc071da02,4,0,False,ok,300,5736.23516689986,,live,1027,14
+"roms/Simpsons, The - Bart vs. the Space Mutants (USA) (Rev A).nes","Simpsons, The - Bart vs. the Space Mutants (USA) (Rev A).nes",262160,0d7648855b83eeb52072f20cc91ea1cf,1,0,False,ok,300,5548.622082918882,,live,1059,2
+"roms/Simpsons, The - Bart vs. the World (USA).nes","Simpsons, The - Bart vs. the World (USA).nes",393232,c510177d6bde87f2aa00dfcc3de9f825,4,0,False,ok,300,5570.881084073335,,live,1000,2
+"roms/Simpsons, The - Bartman Meets Radioactive Man (USA).nes","Simpsons, The - Bartman Meets Radioactive Man (USA).nes",393232,394c0aa89801b02a1d0591412ed6d971,4,0,False,ok,300,6779.308709083125,,live,281,2
+roms/Skate or Die (USA).nes,Skate or Die (USA).nes,131088,572f83432784a4bc457a69c4976966dc,2,0,False,ok,300,6032.0534580387175,,live,352,10
+roms/Skate or Die 2 - The Search for Double Trouble (USA).nes,Skate or Die 2 - The Search for Double Trouble (USA).nes,393232,9fe054da435e889f2e9b7d27a7eb9e15,1,0,False,ok,300,5808.931083185598,,live,175,8
+roms/Ski or Die (USA).nes,Ski or Die (USA).nes,262160,baf62f8e6eaae46212a14501877f3cad,1,0,False,ok,300,5874.86487487331,,live,512,3
+roms/Skull & Crossbones (USA) (Unl).nes,Skull & Crossbones (USA) (Unl).nes,196624,0a18e169ec9008028b3b1e514c166eb6,64,0,False,ok,300,3732.786125037819,,live,3,2
+roms/Sky Kid (USA).nes,Sky Kid (USA).nes,163856,37ed0da809b7d115458709e9e0749976,1,0,False,ok,300,5591.827417025343,,live,1037,1
+roms/Sky Shark (USA) (Rev 0A).nes,Sky Shark (USA) (Rev 0A).nes,196624,e38ca930c8cd0495437aa0ee1af53108,1,0,False,ok,300,5686.7453751619905,,live,1825,8
+roms/Slalom (USA).nes,Slalom (USA).nes,40976,4d9a6662fd870a684b327046d0f13c60,0,0,False,ok,300,4865.946708014235,,live,1409,2
+roms/Smash T.V. (USA).nes,Smash T.V. (USA).nes,262160,b8d352880e586a779b142d340e17c5e9,4,0,False,ok,300,5731.135166948661,,live,1835,5
+"roms/Smurfs, The (Europe) (En,Fr,De,Es).nes","Smurfs, The (Europe) (En,Fr,De,Es).nes",131088,d1c50e5dac50f740cf81bd4ee41273a3,2,0,False,ok,300,6068.488332908601,,live,1019,5
+roms/Snake Rattle n Roll (USA).nes,Snake Rattle n Roll (USA).nes,65552,7b8b76e5688c7d21d40fe3692861ce1e,1,0,False,ok,300,5739.789500134066,,live,1109,5
+roms/Snake's Revenge (USA).nes,Snake's Revenge (USA).nes,262160,c381ae61ca0f76cbc68f9f6b71afe140,1,0,False,ok,300,6004.869958851486,,live,857,4
+roms/Snoopy's Silly Sports Spectacular! (USA).nes,Snoopy's Silly Sports Spectacular! (USA).nes,262160,fea3347d28d50f76dda36033d1a77616,1,0,False,ok,300,5759.535332908854,,live,232,2
+roms/Snow Brothers (USA).nes,Snow Brothers (USA).nes,262160,3d675e5adfa038f68598b9f4d1a37a80,1,0,False,ok,300,5936.945166904479,,live,1121,5
+roms/Soccer.nes,Soccer.nes,40976,c432b613606c41bafa4a09470d75e75f,0,0,False,ok,300,4971.094916108996,,live,1174,5
+roms/Solar Jetman - Hunt for the Golden Warpship (USA).nes,Solar Jetman - Hunt for the Golden Warpship (USA).nes,262160,45757bdf0d1a0e9de8f9590fb692da55,7,0,False,ok,300,5523.108875146136,,live,1146,5
+roms/Solitaire (USA) (Unl).nes,Solitaire (USA) (Unl).nes,65552,51d86a8d25beb53a3df7d0176765e018,79,0,False,ok,300,3878.3421248663217,,live,83,3
+roms/Solomon's Key (USA).nes,Solomon's Key (USA).nes,65552,fbbf30b1260fc9f0b837e52fe3d6ae12,3,0,False,ok,300,6149.009499931708,,live,266,5
+roms/Solomon's Key 2 (Europe).nes,Solomon's Key 2 (Europe).nes,262160,8a6c35e193d60085fd5def45833ab09f,4,0,False,ok,300,6614.943874999881,,live,483,3
+roms/Solstice - The Quest for the Staff of Demnos (USA).nes,Solstice - The Quest for the Staff of Demnos (USA).nes,131088,79130862501091b3923e71af3cfc3032,7,0,False,ok,300,5566.311625065282,,live,374,12
+roms/Space Shuttle Project (USA).nes,Space Shuttle Project (USA).nes,262160,a2e5ee8130ab6abdcb70ecd45cddd4df,1,0,False,ok,300,6822.942291153595,,live,250,4
+roms/Spelunker (USA).nes,Spelunker (USA).nes,40976,d5c3481edf3d8356b28a4d92aedfa969,0,0,False,ok,300,5804.379459004849,,live,2,13
+roms/Spider-Man - Return of the Sinister Six (USA).nes,Spider-Man - Return of the Sinister Six (USA).nes,393232,a6eba31c39c78d30f34ac452a5904f41,4,0,False,ok,300,8478.050250094384,,live,716,2
+roms/Spiritual Warfare (USA) (v6.1) (Unl).nes,Spiritual Warfare (USA) (v6.1) (Unl).nes,262160,c814085085e65fd6b478d2b1c24a7831,11,0,False,ok,300,7169.529041973874,,live,208,4
+roms/Spot - The Video Game (USA).nes,Spot - The Video Game (USA).nes,131088,44f5b716cf5ee0164c151106d0e68dce,1,0,False,ok,300,8008.390250150114,,live,251,21
+roms/Spy Hunter (USA).nes,Spy Hunter (USA).nes,65552,ac55003f1de6b36204f2d0e53d6b8058,3,0,False,ok,300,7043.2314169593155,,live,2559,1
+roms/Spy vs Spy (USA).nes,Spy vs Spy (USA).nes,40976,5fe496319e7ed35875df71152f9c2593,0,0,False,ok,300,6701.331875054166,,live,835,3
+roms/Sqoon (USA).nes,Sqoon (USA).nes,40976,96250e185ff5b8c596a210803484322e,0,0,False,ok,300,6605.462291976437,,live,1307,2
+roms/Stack-Up (World).nes,Stack-Up (World).nes,40976,80f94bbb851a5466bf773dbbc6d056f2,0,0,False,ok,300,6235.162874916568,,live,8,5
+roms/Stadium Events (USA).nes,Stadium Events (USA).nes,65552,fca585e11f803c851b621de88fbbd324,3,0,False,ok,300,6719.8712499812245,,live,30,5
+roms/Stanley - The Search for Dr. Livingston (USA).nes,Stanley - The Search for Dr. Livingston (USA).nes,262160,6daef844a13788fb7fc81c138581e767,4,0,False,ok,300,7485.811125021428,,live,540,17
+roms/Star Force (USA).nes,Star Force (USA).nes,65552,db9a2c5492bd793d7091cd656c7f28cd,3,0,False,ok,300,6261.505499947816,,live,1734,4
+roms/Star Soldier (USA).nes,Star Soldier (USA).nes,65552,9e2ce130e8c4eab1d34df021751be407,3,0,False,ok,300,5901.765583083034,,live,2466,7
+roms/Star Trek - 25th Anniversary (USA).nes,Star Trek - 25th Anniversary (USA).nes,524304,e8db29ba3ddabbcb5361c65ad0f86510,4,0,False,ok,300,6543.5909170191735,,live,605,2
+roms/Star Trek - The Next Generation (USA).nes,Star Trek - The Next Generation (USA).nes,131088,8b7a8dbdae87931215a4f318bb2326df,2,0,False,ok,300,6156.303292140365,,live,731,2
+roms/Star Voyager (USA).nes,Star Voyager (USA).nes,65552,4decd3e1a04f39a6635eed915af229bb,3,0,False,ok,300,5704.191708005965,,live,505,3
+roms/Star Wars (USA).nes,Star Wars (USA).nes,262160,25496df74d7e25bb0daff1adcc40cadc,4,0,False,ok,300,6018.224542029202,,live,21,3
+roms/Star Wars - The Empire Strikes Back (USA).nes,Star Wars - The Empire Strikes Back (USA).nes,524304,9f8286fb3cb61583bfc92c82d848e5d9,4,0,False,ok,300,4726.192249916494,,live,11,11
+roms/StarTropics (USA).nes,StarTropics (USA).nes,524304,b1eddbb71994db079aa1dc16c05e7de5,4,0,False,ok,300,5932.025707792491,,live,130,2
+roms/Starship Hector (USA).nes,Starship Hector (USA).nes,131088,31c70b49933f43150227afe00de13ede,2,0,False,ok,300,6043.636750197038,,live,1375,10
+roms/Stealth ATF (USA).nes,Stealth ATF (USA).nes,262160,a4ac5c3c2c5ffdd767bb7cbfc082ba62,1,0,False,ok,300,5970.880624838173,,live,1393,36
+roms/Stinger (USA).nes,Stinger (USA).nes,131088,810937940f2e94a2cd77795b30b5eb06,2,0,False,ok,300,6012.029082980007,,live,1260,7
+roms/Street Cop (USA).nes,Street Cop (USA).nes,262160,32132acf7660bb93eec7fa920fa01500,1,0,False,ok,300,6256.730041932315,,live,1007,16
+roms/Street Fighter 2010 - The Final Fight (USA).nes,Street Fighter 2010 - The Final Fight (USA).nes,262160,f5e07200389089e9b5b801a9a247dcef,4,0,False,ok,300,6422.924124868587,,live,1437,11
+roms/Strider (USA).nes,Strider (USA).nes,262160,12fce6abd0531a9f9a4c2bfbcca124fb,1,0,False,ok,300,6456.658458104357,,live,658,4
+roms/Stunt Kids (USA) (Unl).nes,Stunt Kids (USA) (Unl).nes,131088,4f48777cbf4712ee5a948007a7416da0,71,0,False,ok,300,5641.568374820054,,live,1307,42
+roms/Sunday Funday - The Ride (USA) (Unl).nes,Sunday Funday - The Ride (USA) (Unl).nes,262160,8224636a1656365c0d2b10a104155149,11,0,False,ok,300,5775.537833105773,,live,814,1
+roms/Super C (USA).nes,Super C (USA).nes,262160,8782ba5a0b02aceb272757667af1066a,4,0,False,ok,300,6421.094875084236,,live,1210,4
+roms/Super Cars (USA).nes,Super Cars (USA).nes,131088,b7cbb7f9126f3b6f987ba5324f50b22c,2,0,False,ok,300,6163.510833168402,,live,269,5
+roms/Super Dodge Ball (USA).nes,Super Dodge Ball (USA).nes,262160,6e44871b462ce90c99d9a9a8fff637a8,1,0,False,ok,300,6353.434500051662,,live,639,5
+roms/Super Glove Ball (USA).nes,Super Glove Ball (USA).nes,131088,161c53fefdda3ff93dc895a0433c11d8,2,0,False,ok,300,6442.986625013873,,live,1432,6
+roms/Super Jeopardy! (USA).nes,Super Jeopardy! (USA).nes,262160,6ed59492b8475a5c3a40544759740824,1,0,False,ok,300,5991.456540999934,,live,160,3
+roms/Super Mario Bros. (World).nes,Super Mario Bros. (World).nes,40976,8e3630186e35d477231bf8fd50e54cdd,0,0,False,ok,300,4991.893499856815,,live,794,8
+roms/Super Mario Bros. + Duck Hunt (USA).nes,Super Mario Bros. + Duck Hunt (USA).nes,81936,d821fb982ce47299fdb08a027ec0b8be,66,0,False,ok,300,5537.010374944657,,live,877,7
+roms/Super Mario Bros. + Duck Hunt + World Class Track Meet (USA) (Rev A).nes,Super Mario Bros. + Duck Hunt + World Class Track Meet (USA) (Rev A).nes,196624,5f11fc50bfc5d164188cae495f59eb65,1,0,False,ok,300,5798.925707815215,,live,816,6
+roms/Super Mario Bros. + Tetris + Nintendo World Cup (Europe) (Rev A).nes,Super Mario Bros. + Tetris + Nintendo World Cup (Europe) (Rev A).nes,524304,690ef25921a067c03218e473c3ba05f6,37,0,False,ok,300,5824.420375050977,,live,837,7
+roms/Super Mario Bros. 2 (USA) (Rev A).nes,Super Mario Bros. 2 (USA) (Rev A).nes,262160,a64dcbaf95980145d2351850be735461,4,0,False,ok,300,5040.176708018407,,live,237,2
+roms/Super Mario Bros. 2; The Lost Levels (Japan).nes,Super Mario Bros. 2; The Lost Levels (Japan).nes,73744,0f3eb2ebecf70eb2fd0bd4dad3df0582,40,0,True,ok,300,6695.716582937166,,live,1129,4
+roms/Super Mario Bros. 3 (USA) (Rev A).nes,Super Mario Bros. 3 (USA) (Rev A).nes,393232,55b7111567c1709e849c574078699577,4,0,False,ok,300,6213.579084025696,,live,1514,9
+roms/Super Pitfall (USA).nes,Super Pitfall (USA).nes,131088,89af175e32fbd07b70b16ba32b4fab30,2,0,False,ok,300,5854.314583120868,,live,171,1
+roms/Super Spike V'Ball (USA).nes,Super Spike V'Ball (USA).nes,262160,17c68997fbe55f42a8db4581d82f0949,4,0,False,ok,300,6187.690209131688,,live,544,11
+roms/Super Spike V'Ball + Nintendo World Cup (USA).nes,Super Spike V'Ball + Nintendo World Cup (USA).nes,524304,54beb328858b944d2c52463c0d820386,47,0,False,ok,300,6093.48695888184,,live,560,16
+roms/Super Sprint (USA) (Unl).nes,Super Sprint (USA) (Unl).nes,131088,4e64ee43d2ac827f43e5765e82f65037,4,0,False,ok,300,6132.6741660013795,,live,873,3
+roms/Super Spy Hunter (USA).nes,Super Spy Hunter (USA).nes,262160,ad616c52049f2a5ebb218495198b085a,4,0,False,ok,300,6151.417375076562,,live,1012,3
+roms/Super Team Games (USA).nes,Super Team Games (USA).nes,65552,f71b26b141d56a24b0efea9495b4076e,3,0,False,ok,300,5242.562749888748,,live,44,5
+roms/Super Turrican (Europe).nes,Super Turrican (Europe).nes,262160,eaf108f829cf64ffa7f944e5ae420676,4,0,False,ok,300,5850.313875125721,,live,1055,6
+roms/Superman (USA).nes,Superman (USA).nes,262160,83bbdab4bb18df392e67ceebabd157c7,1,0,False,ok,300,5481.741875177249,,live,200,2
+roms/Swamp Thing (USA).nes,Swamp Thing (USA).nes,262160,6ab3cda998870d5384d3548d70e86cb6,1,0,False,ok,300,5977.123957825825,,live,656,2
+roms/Sword Master (USA).nes,Sword Master (USA).nes,262160,d1a2eb1c5f6cb93773360474b4492d75,4,0,False,ok,300,6307.619957951829,,live,1176,2
+roms/Swords and Serpents (USA).nes,Swords and Serpents (USA).nes,131088,6781b8334da2ee5477d2eb7d8c8e2e8f,2,0,False,ok,300,5911.96195804514,,live,188,63
+roms/Taboo - The Sixth Sense (USA) (Rev A).nes,Taboo - The Sixth Sense (USA) (Rev A).nes,65552,334936fce3f4d7d0e028bc4589e2b81b,1,0,False,ok,300,5784.517457941547,,live,640,4
+roms/Tag Team Wrestling (USA).nes,Tag Team Wrestling (USA).nes,40976,fa57750ad33815e99c40986f26fc697e,0,0,False,ok,300,5044.43845897913,,live,1055,7
+roms/Tagin' Dragon (USA) (Unl).nes,Tagin' Dragon (USA) (Unl).nes,49168,c4bfc3fdec05be0dffe68beed760dfc0,11,0,False,ok,300,5312.121542170644,,live,1407,2
+roms/TaleSpin (USA).nes,TaleSpin (USA).nes,262160,b1a918fd10db74b1b1db5b60b30611f8,1,0,False,ok,300,6190.7904169056565,,live,1089,6
+roms/Target Renegade (USA).nes,Target Renegade (USA).nes,262160,1713e526eeaefe4c8940c856b7e3e04e,1,0,False,ok,300,6122.443874832243,,live,1323,8
+roms/Tecmo Baseball (USA).nes,Tecmo Baseball (USA).nes,131088,07052ffac7e99e73398adc299778822d,1,0,False,ok,300,5858.595500001684,,live,271,5
+roms/Tecmo Bowl (USA) (Rev A).nes,Tecmo Bowl (USA) (Rev A).nes,262160,ed7a1a12f557ff5c6376defc7d4dc637,1,0,False,ok,300,6246.096665970981,,live,1810,2
+roms/Tecmo Cup - Soccer Game (USA).nes,Tecmo Cup - Soccer Game (USA).nes,262160,5d3f4993ebad61c007ba02216554c517,1,0,False,ok,300,5834.834042005241,,live,369,6
+roms/Tecmo NBA Basketball (USA) (Rev A).nes,Tecmo NBA Basketball (USA) (Rev A).nes,393232,3c396a4e65095c64a3e6e889fd8d04f6,4,0,False,ok,300,7692.5188328605145,,live,164,12
+roms/Tecmo Super Bowl (USA).nes,Tecmo Super Bowl (USA).nes,393232,f7d01adf9c430ef3db055466ecc18f58,4,0,False,ok,300,6360.7651251368225,,live,1500,45
+roms/Tecmo World Cup Soccer (Europe).nes,Tecmo World Cup Soccer (Europe).nes,131088,568ed82675497575b4d181711ae5e59a,4,0,False,ok,300,6019.319416023791,,live,1146,3
+roms/Tecmo World Wrestling (USA).nes,Tecmo World Wrestling (USA).nes,262160,cc266d277e94c13ce1735672b183bfc5,1,0,False,ok,300,6022.961542010307,,live,266,4
+roms/Teenage Mutant Ninja Turtles (USA).nes,Teenage Mutant Ninja Turtles (USA).nes,262160,2dddc2cae0a7fe890235aef72a9a86ae,1,0,False,ok,300,6070.613959105685,,live,1294,4
+roms/Teenage Mutant Ninja Turtles - Tournament Fighters (USA).nes,Teenage Mutant Ninja Turtles - Tournament Fighters (USA).nes,262160,26f2c5d434a1a2aa2871ad56e73583c4,4,0,False,ok,300,6544.397582998499,,live,1644,4
+roms/Teenage Mutant Ninja Turtles II - The Arcade Game (USA).nes,Teenage Mutant Ninja Turtles II - The Arcade Game (USA).nes,524304,d39b6d82cd08ccb83f26a66499277ddc,4,0,False,ok,300,6379.683583974838,,live,936,2
+roms/Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).nes,Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).nes,524304,af57c886e9d1292d4e0f84e057a5dae6,4,0,False,ok,300,6609.763415995985,,live,686,4
+"roms/Tennis (Japan, USA).nes","Tennis (Japan, USA).nes",24592,32a5e44b320ae588f560196e49ba13c6,0,0,False,ok,300,5236.3450839184225,,live,258,4
+roms/Terminator 2 - Judgment Day (USA).nes,Terminator 2 - Judgment Day (USA).nes,262160,fe78b86e0578748b3671c3aeb4ad3d6b,4,0,False,ok,300,6450.379833113402,,live,612,17
+roms/Terra Cresta (USA).nes,Terra Cresta (USA).nes,131088,5f240c7ab89b7b45d14556b53a3863f8,2,0,False,ok,300,6117.531749885529,,live,1479,7
+roms/Tetris (USA).nes,Tetris (USA).nes,49168,5b0e571558c8c796937b96af469561c6,1,0,False,ok,300,6037.240166915581,,live,66,7
+roms/Tetris 2 (USA).nes,Tetris 2 (USA).nes,262160,3b697df25030ec1375d26c6d3985eee3,4,0,False,ok,300,6380.728917196393,,live,410,12
+roms/The Terminator.nes,The Terminator.nes,262160,81bdec267b0a1793e2af6b4d9f236148,4,0,False,ok,300,6424.471250036731,,live,772,2
+"roms/Three Stooges, The (USA).nes","Three Stooges, The (USA).nes",262160,c88a679db40a606f93edb697c9422cc2,1,0,False,ok,300,6243.456749944016,,live,1169,1
+roms/Thunder & Lightning (USA).nes,Thunder & Lightning (USA).nes,163856,4949abf2ddd7ded2a63465bfb35f6ace,66,0,False,ok,300,5838.5197499301285,,live,974,4
+roms/Thunderbirds (USA).nes,Thunderbirds (USA).nes,262160,84884d8c62113a3f9ec97997bf8eee18,1,0,False,ok,300,6088.963957969099,,live,1383,6
+roms/Thundercade (USA).nes,Thundercade (USA).nes,131088,75fbc2f3b17df931462013c690f938f5,2,0,False,ok,300,6442.814874928445,,live,986,36
+roms/Tiger-Heli (USA).nes,Tiger-Heli (USA).nes,65552,a7f714f1d65fe923a37ff886e8fdda2f,3,0,False,ok,300,5935.621582902968,,live,457,63
+roms/Tiles of Fate (USA) (Unl).nes,Tiles of Fate (USA) (Unl).nes,65552,30cecc045d5cfb9007cecc20ea930406,79,0,False,ok,300,5927.337124943733,,live,287,5
+roms/Time Lord (USA).nes,Time Lord (USA).nes,131088,8b179585fd5d6d7f4ecaa9196381a46d,7,0,False,ok,300,6127.368499990553,,live,1101,31
+roms/Times of Lore (USA).nes,Times of Lore (USA).nes,131088,72e67409dfe1d61a6a3852e55ed5a1cc,2,0,False,ok,300,6763.239166000858,,live,138,9
+roms/Tiny Toon Adventures (USA).nes,Tiny Toon Adventures (USA).nes,262160,b1170dcab773c74cadc45f92b40adaf2,4,0,False,ok,300,6956.642500124872,,live,1201,4
+roms/Tiny Toon Adventures 2 - Trouble in Wackyland (USA).nes,Tiny Toon Adventures 2 - Trouble in Wackyland (USA).nes,262160,ec0db0f12d557ec105b4a3c3fc93f3ef,4,0,False,ok,300,6940.679416060448,,live,538,5
+roms/Tiny Toon Adventures Cartoon Workshop (USA).nes,Tiny Toon Adventures Cartoon Workshop (USA).nes,262160,690aabe65dcb8bb52f4d974e837ebf33,4,0,False,ok,300,6859.140666900203,,live,263,4
+roms/To the Earth (USA).nes,To the Earth (USA).nes,65552,6e2a277a37c123d4279d2a9741847da4,4,0,False,ok,300,6756.488292012364,,live,543,2
+roms/Toki (USA).nes,Toki (USA).nes,393232,dd0698c0d5511fc843c54d4c7509d4cd,4,0,False,ok,300,7036.914957920089,,live,1098,11
+roms/Tom & Jerry - The Ultimate Game of Cat and Mouse! (USA).nes,Tom & Jerry - The Ultimate Game of Cat and Mouse! (USA).nes,262160,716dd6985bc80a3c547cc84b2c8d75e4,4,0,False,ok,300,6426.053792005405,,live,458,7
+roms/Tombs & Treasure (USA).nes,Tombs & Treasure (USA).nes,262160,5c7222553020ae8940e4ab9de5cb9342,1,0,False,ok,300,6278.5211249720305,,live,457,3
+roms/Toobin' (USA) (Unl).nes,Toobin' (USA) (Unl).nes,196624,6d87b3cb41d36eba79e6e5cc3a6666f1,4,0,False,ok,300,6359.4792920630425,,live,606,41
+roms/Top Gun - The Second Mission (USA).nes,Top Gun - The Second Mission (USA).nes,262160,346538e958a08f8512e21d127bec48c8,4,0,False,ok,300,5928.923582891002,,live,690,4
+roms/Total Recall (USA).nes,Total Recall (USA).nes,131088,ebc2dd139240c6a138eb466e4d88c05d,2,0,False,ok,300,6076.867874944583,,live,632,53
+roms/Totally Rad (USA).nes,Totally Rad (USA).nes,262160,046e0fc4a03afbb58fc7ed7671698d33,4,0,False,ok,300,6186.31049990654,,live,596,6
+roms/Touch Down Fever (USA).nes,Touch Down Fever (USA).nes,163856,694f402578c6905e72285cff5c1e12c0,1,0,False,ok,300,6061.003874987364,,live,17,5
+roms/Town & Country Surf Designs - Thrilla's Surfari (USA).nes,Town & Country Surf Designs - Thrilla's Surfari (USA).nes,262160,1da4f3fa8f3041c441c04ccadbee7ea0,4,0,False,ok,300,6540.7655839808285,,live,1139,6
+roms/Town & Country Surf Designs - Wood & Water Rage (USA).nes,Town & Country Surf Designs - Wood & Water Rage (USA).nes,65552,9f97ce5192b42eca6b22180a4e23718a,3,0,False,ok,300,5667.767707956955,,live,880,7
+roms/Toxic Crusaders (USA).nes,Toxic Crusaders (USA).nes,262160,3268089218c08d38d77b6fdfa5a2092b,4,0,False,ok,300,6420.976832974702,,live,687,5
+roms/Track & Field (USA).nes,Track & Field (USA).nes,65552,7def939a80cb14d296da855eb40eb722,3,0,False,ok,300,5602.182375034317,,live,31,5
+roms/Track & Field II (USA) (Rev A).nes,Track & Field II (USA) (Rev A).nes,262160,3b0a18329c99345e62a2442a4cb102ba,1,0,False,ok,300,6568.907917011529,,live,1418,5
+roms/Treasure Master (USA).nes,Treasure Master (USA).nes,262160,3ecce238af49ae27804d17e71a4aa958,1,0,False,ok,300,6048.595417058095,,live,379,20
+roms/Trog! (USA).nes,Trog! (USA).nes,131088,993632b235d7d969207cdd273ff7533a,2,0,False,ok,300,6453.592666890472,,live,755,4
+roms/Trojan (USA).nes,Trojan (USA).nes,131088,7a35172f2c7edf08d63d256252c725e5,2,0,False,ok,300,6255.131957819685,,live,1113,11
+"roms/Trolls in Crazyland, The (Europe).nes","Trolls in Crazyland, The (Europe).nes",262160,9c9956cedc2e89e35bb537634887907a,4,0,False,ok,300,6221.755542093888,,live,361,3
+roms/Trolls on Treasure Island (USA) (Unl).nes,Trolls on Treasure Island (USA) (Unl).nes,65552,34368fe8fcf0ab903e1fe29f450069c9,79,0,False,ok,300,5241.6350829880685,,live,531,11
+roms/Twin Cobra (USA).nes,Twin Cobra (USA).nes,262160,6e801aa41e57c4ce982d79f8e77ea022,4,0,False,ok,300,5779.067332856357,,live,919,67
+roms/Twin Eagle (USA).nes,Twin Eagle (USA).nes,131088,3bb2e2224c4b8209634e59c1752faef3,2,0,False,ok,300,6151.536709163338,,live,2286,5
+roms/Ufouria - The Saga (Europe).nes,Ufouria - The Saga (Europe).nes,262160,db90dd8c79c6709dd29c9892ba3afc5e,4,0,False,ok,300,5639.6137091796845,,live,271,5
+roms/Ultima - Exodus (USA).nes,Ultima - Exodus (USA).nes,262160,a4317a080ea111c8be02ed7c23cc8977,1,0,False,ok,300,5618.145708926022,,live,44,11
+roms/Ultima - Quest of the Avatar (USA).nes,Ultima - Quest of the Avatar (USA).nes,262160,90e1d4c2fb8765a0d97f08dc10522b87,1,0,False,ok,300,5547.557249898091,,live,229,9
+roms/Ultima - Warriors of Destiny (USA).nes,Ultima - Warriors of Destiny (USA).nes,262160,65dd13bba2feeb90e13567be72f8795c,1,0,False,ok,300,5365.600666962564,,live,232,15
+roms/Ultimate Air Combat (USA).nes,Ultimate Air Combat (USA).nes,524304,3a40bd294fdadf1e6905d6d6b4467ff3,4,0,False,ok,300,5928.448457969353,,live,1478,2
+roms/Ultimate Basketball (USA).nes,Ultimate Basketball (USA).nes,262160,bfb97b84cad4dc9fc995149f3a21ab15,4,0,False,ok,300,6055.934041971341,,live,781,15
+roms/Ultimate League Soccer (USA) (Unl).nes,Ultimate League Soccer (USA) (Unl).nes,98320,9472983959633c0b2a0837f83bfd35f4,79,0,False,ok,300,5523.400499951094,,live,1097,9
+"roms/Ultimate Stuntman, The (USA) (Unl).nes","Ultimate Stuntman, The (USA) (Unl).nes",262160,8d5cc0992f154da981fad8cec4d2bab4,71,0,False,ok,300,5613.70399990119,,live,1764,45
+"roms/Uncanny X-Men, The (USA).nes","Uncanny X-Men, The (USA).nes",131088,1c890ba198df5082fa320a362f04af5e,2,0,False,ok,300,5626.585416961461,,live,563,12
+roms/Uncharted Waters (USA).nes,Uncharted Waters (USA).nes,655376,7fd0ba36661e551886d4a106a6d559da,5,0,False,ok,300,6526.816957863048,,live,171,14
+roms/Uninvited (USA).nes,Uninvited (USA).nes,262160,b58849a42ca5e7e980b884b2d8351900,4,0,False,ok,300,6229.709000093862,,live,325,5
+"roms/Untouchables, The (USA) (Rev B).nes","Untouchables, The (USA) (Rev B).nes",262160,dfa55bcaa9d2d3cf12acfb819b315745,1,0,False,ok,300,6277.707166969776,,live,333,2
+roms/Urban Champion (World).nes,Urban Champion (World).nes,24592,cb7f1463c90cdcdf5ef315c125f12fe2,0,0,False,ok,300,4960.114999907091,,live,380,6
+roms/Vegas Dream (USA).nes,Vegas Dream (USA).nes,262160,c6e44ae491905e4a7c3ab8e5ba3504a3,1,0,False,ok,300,5590.996959013864,,live,174,3
+roms/Venice Beach Volleyball (USA) (Unl).nes,Venice Beach Volleyball (USA) (Unl).nes,65552,4608e72c37168a59e30abf045c0807c7,79,0,False,ok,300,5243.632749887183,,live,526,3
+roms/Vice - Project Doom (USA).nes,Vice - Project Doom (USA).nes,262160,7d836d9dfa536db69d929935a1e28bf3,4,0,False,ok,300,6325.295209186152,,live,1210,12
+roms/Videomation (USA).nes,Videomation (USA).nes,32784,4c92e4f0c6bf73fab372c5a86bb60021,13,0,False,ok,300,5319.159416947514,,live,1018,8
+roms/Vindicators (USA) (Unl).nes,Vindicators (USA) (Unl).nes,98320,c6bd44fe9a5e270e2700fadba091ac8b,4,0,False,ok,300,5993.633541977033,,live,466,7
+roms/Volleyball.nes,Volleyball.nes,40976,7a471ac3e9f2ed9b252c0ee6c5b69f5b,0,0,False,ok,300,5040.831291815266,,live,1459,3
+roms/WCW World Championship Wrestling (USA).nes,WCW World Championship Wrestling (USA).nes,262160,7f43974f12a0398be95a423fd2951ac4,4,0,False,ok,300,6043.154584011063,,live,288,2
+roms/WWF King of the Ring (USA).nes,WWF King of the Ring (USA).nes,393232,611220fab4f1ef19c1ef8e76dc82502a,4,0,False,ok,300,6225.367125123739,,live,558,3
+roms/WWF Wrestlemania (USA).nes,WWF Wrestlemania (USA).nes,131088,55387193c8b9d61abb019bf984ff5361,7,0,False,ok,300,5663.203625008464,,live,998,3
+roms/WWF Wrestlemania Challenge (USA).nes,WWF Wrestlemania Challenge (USA).nes,131088,afdcc5263d084e8c40d35f4dea7e9647,2,0,False,ok,300,6236.785999964923,,live,1295,7
+roms/WWF Wrestlemania Steel Cage Challenge (USA).nes,WWF Wrestlemania Steel Cage Challenge (USA).nes,393232,3626695b1b25b4e1ff17a5cdc76f7b08,4,0,False,ok,300,6396.428666077554,,live,42,7
+roms/Wacky Races (USA).nes,Wacky Races (USA).nes,262160,9ca3418958e5d58e8e2fbb9abf13be51,4,0,False,ok,300,6411.345375003293,,live,1053,3
+roms/Wall Street Kid (USA).nes,Wall Street Kid (USA).nes,131088,9c82ab408b77c29c2a2469879c6384b7,2,0,False,ok,300,6372.503290884197,,live,717,3
+roms/Wally Bear and the No! Gang (USA) (Unl).nes,Wally Bear and the No! Gang (USA) (Unl).nes,131088,fb00fb62c7dbf36b16032ff71e3db32a,11,0,False,ok,300,5988.907583989203,,live,227,12
+roms/Wario's Woods (USA).nes,Wario's Woods (USA).nes,524304,bec7fa447c1c8e13a87bd4a5685ce563,4,0,False,ok,300,7006.974917137995,,live,511,6
+roms/Wayne Gretzky Hockey (USA).nes,Wayne Gretzky Hockey (USA).nes,131088,4f12bafb1f5457ede7aafcb77958f51d,2,0,False,ok,300,6448.306124890223,,live,88,2
+roms/Wayne's World (USA).nes,Wayne's World (USA).nes,262160,eabf71159fd071cfc36158cc983d2088,4,0,False,ok,300,6995.466582942754,,live,1146,2
+roms/Werewolf - The Last Warrior (USA).nes,Werewolf - The Last Warrior (USA).nes,262160,eb0030981c6ce9066ae9735d9a3b7273,4,0,False,ok,300,6915.894583100453,,live,956,2
+roms/Wheel of Fortune (USA) (Rev A).nes,Wheel of Fortune (USA) (Rev A).nes,131088,01e50f38d5487b5d0c5d7dc2590ddd93,7,0,False,ok,300,6539.8488328792155,,live,762,3
+roms/Wheel of Fortune - Family Edition (USA).nes,Wheel of Fortune - Family Edition (USA).nes,131088,7a29ad976584c822833c6c673934ab30,7,0,False,ok,300,6965.827208012342,,live,822,3
+roms/Wheel of Fortune - Junior Edition (USA).nes,Wheel of Fortune - Junior Edition (USA).nes,131088,5d99ba6b7123af25349e0d3c20a3d624,7,0,False,ok,300,7122.816915856674,,live,805,3
+roms/Wheel of Fortune Starring Vanna White (USA).nes,Wheel of Fortune Starring Vanna White (USA).nes,131088,8a9b281b40f18762924374a0698e10fc,7,0,False,ok,300,6850.973624968901,,live,115,2
+roms/Where in Time Is Carmen Sandiego (USA).nes,Where in Time Is Carmen Sandiego (USA).nes,393232,345239ef1a72c1a509ed1a06aec2fca6,4,0,False,ok,300,7876.208874862641,,live,1130,10
+roms/Where's Waldo (USA).nes,Where's Waldo (USA).nes,262160,a54e0acfe88fff67cb9dd5a94ac503ff,4,0,False,ok,300,7744.597833836451,,live,574,2
+roms/Who Framed Roger Rabbit (USA).nes,Who Framed Roger Rabbit (USA).nes,131088,7e79c4712be2047006738d4bf61fa264,7,0,False,ok,300,7117.646458093077,,live,477,13
+roms/Whomp 'Em (USA).nes,Whomp 'Em (USA).nes,262160,7d65f7b3ad4ab20ab92eeb7d720a677a,4,0,False,ok,300,7326.8045000731945,,live,438,6
+roms/Widget (USA).nes,Widget (USA).nes,262160,276a823e7af192bfcb28637404860d4b,4,0,False,ok,300,7494.675500085577,,live,341,9
+roms/Wild Gunman (World) (Rev A).nes,Wild Gunman (World) (Rev A).nes,24592,4635d8d82a86e8b99390a0586c96d536,0,0,False,ok,300,6257.918207906187,,live,25,6
+roms/Willow (USA).nes,Willow (USA).nes,262160,831d2e895fd5424ffa0db8ad2a009293,1,0,False,ok,300,6964.600958861411,,live,73,9
+"roms/Win, Lose or Draw (USA).nes","Win, Lose or Draw (USA).nes",131088,34e80273409710fe007d87395f34430f,1,0,False,ok,300,7185.234624892473,,live,222,4
+roms/Winter Games (USA) (Rev A).nes,Winter Games (USA) (Rev A).nes,131088,c3dc6fa0d09bf69a2f08b3a8d54c5bd5,2,0,False,ok,300,6234.033166896552,,live,398,3
+roms/Wizardry - Knight of Diamonds - The Second Scenario (USA).nes,Wizardry - Knight of Diamonds - The Second Scenario (USA).nes,262160,81e178df0c23efc2e61fb8a3f5ab134f,4,0,False,ok,300,6214.596083154902,,live,157,2
+roms/Wizardry - Proving Grounds of the Mad Overlord (USA).nes,Wizardry - Proving Grounds of the Mad Overlord (USA).nes,262160,227672aca26c27def9c0fcf61b3b5f4d,1,0,False,ok,300,5966.250000055879,,live,270,1
+roms/Wizards & Warriors (USA).nes,Wizards & Warriors (USA).nes,131088,6c772338511c4be83fa8df3aadd10cd7,7,0,False,ok,300,5913.375041913241,,live,383,7
+roms/Wizards & Warriors III - Kuros...Visions of Power (USA).nes,Wizards & Warriors III - Kuros...Visions of Power (USA).nes,262160,183133512b214efd6d085f987c7b2fa5,7,0,False,ok,300,5499.069167068228,,live,816,11
+roms/Wolverine (USA).nes,Wolverine (USA).nes,262160,5ea6bb7f2995a8fc47a105412b88ab76,4,0,False,ok,300,6470.5237918533385,,live,1362,4
+roms/World Champ - Super Boxing Great Fight (USA).nes,World Champ - Super Boxing Great Fight (USA).nes,262160,e8f365909bd0c5cc47898561cc5f9a93,4,0,False,ok,300,6548.060791799799,,live,801,8
+roms/World Class Track Meet (USA) (Rev A).nes,World Class Track Meet (USA) (Rev A).nes,65552,cc5b16e64da9048dc5b0a227de6d423b,3,0,False,ok,300,5360.55550002493,,live,30,5
+roms/World Games (USA).nes,World Games (USA).nes,131088,5989866d8f955b49eeb06980ee7c491c,7,0,False,ok,300,5559.977917000651,,live,1012,32
+roms/Wrath of the Black Manta (USA) (Rev A).nes,Wrath of the Black Manta (USA) (Rev A).nes,262160,90b61fbb7cdbed8d51f7eceb9c484c56,1,0,False,ok,300,6290.141875157133,,live,410,5
+roms/Wrecking Crew.nes,Wrecking Crew.nes,40976,e7d7225dad044b624fbad9c9ca96e835,0,0,False,ok,300,5310.41833315976,,live,372,5
+roms/Wurm - Journey to the Center of the Earth! (USA).nes,Wurm - Journey to the Center of the Earth! (USA).nes,262160,b43f914b1edbcbab0d8337ae08601ab7,4,0,False,ok,300,7263.340707868338,,live,242,17
+roms/Xenophobe (USA).nes,Xenophobe (USA).nes,163856,f108823f07c67a4e890318e4dba6f9e3,1,0,False,ok,300,7085.764375049621,,live,1278,6
+roms/Xevious - The Avenger (USA).nes,Xevious - The Avenger (USA).nes,40976,7a528fa727623ba7704fdbb519f3419f,0,0,False,ok,300,6038.712542038411,,live,1647,1
+roms/Xexyz (USA).nes,Xexyz (USA).nes,262160,b37f322f3f1b42f21d0d41483f79f403,1,0,False,ok,300,7450.008374871686,,live,1600,6
+roms/Yo! Noid (USA).nes,Yo! Noid (USA).nes,262160,9f6699315a98a17f953eef92f179992b,1,0,False,ok,300,7577.630416955799,,live,1773,11
+roms/Yoshi (USA).nes,Yoshi (USA).nes,163856,,-1,0,False,header_parse_err,0,0.9278750512748957,failed to parse iNES header for Yoshi (USA).nes: failed to fill whole buffer,,,
+roms/Yoshi's Cookie (USA).nes,Yoshi's Cookie (USA).nes,196624,ed3dc4465e4053bdfe42cc33e4e6a956,4,0,False,ok,300,7013.46837496385,,live,71,6
+"roms/Young Indiana Jones Chronicles, The (USA).nes","Young Indiana Jones Chronicles, The (USA).nes",262160,0bc6efaf29a49fa78bbf5b54c2688091,4,0,False,ok,300,7061.668165959418,,live,925,21
+roms/ZELDA2.NES,ZELDA2.NES,245776,f60f95261a7d74623a334013ea1cbbc3,1,0,False,ok,300,7208.775041159242,,live,406,7
+roms/Zanac (USA).nes,Zanac (USA).nes,131088,049e3f53884ea5650d1dbf43751ea965,2,0,False,ok,300,6777.632374782115,,live,596,22
+roms/Zelda II - The Adventure of Link (USA).nes,Zelda II - The Adventure of Link (USA).nes,262160,88c0493fb1146834836c0ff4f3e06e45,1,0,False,ok,300,6750.917667057365,,live,406,7
+roms/Zen - Intergalactic Ninja (USA).nes,Zen - Intergalactic Ninja (USA).nes,262160,b1632c2ac1a75882eb0423906d06f0d9,4,0,False,ok,300,6858.919834019616,,live,1790,12
+roms/Zoda's Revenge - StarTropics II (USA).nes,Zoda's Revenge - StarTropics II (USA).nes,524304,54a19f2911aa51dd1b084107d0878bd0,4,0,False,ok,300,6305.32362498343,,live,430,2
+roms/Zombie Nation (USA).nes,Zombie Nation (USA).nes,262160,e83eefc4ae17b50c3d6910922eb3e1ed,4,0,False,ok,300,6551.95991601795,,live,1428,2
+roms/zelda.nes,zelda.nes,131088,d3f453931146e95b04a31647de80fdab,1,0,True,ok,300,5805.638917023316,,live,214,36
