@@ -1,0 +1,9 @@
+import json, pathlib
+R = pathlib.Path("/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1")
+for run in ("run2_registered","run3","run4","run5"):
+    idx = json.loads((R/run/"room_index.json").read_text())
+    x={}
+    for s_, d in (idx.get("adj") or {}).items():
+        for t_, e in d.items():
+            x[(e.get("kind"), e.get("dir") is None)] = x.get((e.get("kind"), e.get("dir") is None),0)+1
+    print(run, sorted((f"kind={k} dir_is_null={n}", v) for (k,n),v in x.items()))

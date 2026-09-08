@@ -1,0 +1,32 @@
+import json, pathlib
+from collections import deque
+R = pathlib.Path("/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1")
+ROOT_HASH = None
+
+def bfs(index):
+    hs = index["hashes"]
+    root = 0
+    fwd = {}
+    for s_, d in (index.get("adj") or {}).items():
+        for t_ in d:
+            fwd.setdefault(int(s_), set()).add(int(t_))
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+for run, has60 in (("run2_registered", False), ("run3", True), ("run4", True), ("run5", True)):
+    ft = json.loads((R/run/"rooms_frame_test.json").read_text())
+    dungeon = sorted(int(o) for o in (ft.get("dungeon_ordinals") or []))
+    idx = json.loads((R/run/("room_index_min60.json" if has60 else "room_index.json")).read_text())
+    n60 = len(idx["hashes"])
+    sel = [o for o in dungeon if o < n60]
+    dist = bfs(idx)
+    reached = {o: dist[o] for o in sel if o in dist}
+    best = max(reached.items(), key=lambda kv: kv[1]) if reached else (None, None)
+    print(f"{run}: n60={n60} lit_at_60={len(sel)} deepest_confirmed_at_60=ordinal {best[0]} distance {best[1]}")

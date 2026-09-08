@@ -1,0 +1,25 @@
+import json, pathlib
+from collections import deque
+R = pathlib.Path("/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1")
+
+def at_rest(meta, ordinals):
+    groups, moving = {}, []
+    for o in ordinals:
+        m = meta.get(str(o))
+        b = tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+        if b is None:
+            continue
+        (groups.setdefault((b[0], b[1]), []).append(int(o))
+         if b[0] == b[2] and b[1] == b[3] else moving.append(int(o)))
+    return len(groups), sorted(groups), sorted(moving)
+
+print("F1b at 60 min, bboxes AS AT 60 MIN (each run's own 60-minute index meta)")
+for run, f in (("run2_registered", "room_index.json"), ("run3", "room_index_min60.json"),
+               ("run4", "room_index_min60.json"), ("run5", "room_index_min60.json")):
+    ft = json.loads((R/run/"rooms_frame_test.json").read_text())
+    idx = json.loads((R/run/f).read_text())
+    meta = idx.get("meta") or {}
+    n60 = len(idx["hashes"])
+    sel = [o for o in sorted(int(o) for o in (ft.get("dungeon_ordinals") or [])) if o < n60]
+    c, pts, mv = at_rest(meta, sel)
+    print(f"  {run}: n60={n60} lit={len(sel)} F1b={c} pts={pts} moving={mv}")
