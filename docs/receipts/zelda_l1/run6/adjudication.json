@@ -1,0 +1,2742 @@
+{
+  "run": "zelda_l1 run 6, the router as a designed experiment",
+  "ledger_line": "EXHIBITION",
+  "adjudicated_utc": "2026-09-08T23:39:29Z",
+  "registration": {
+    "path": "docs/receipts/zelda_l1/run6/PREREG_2026-09-08.md",
+    "sha256": "2269a25f11b1ef7ad988a65a139d58e9fb3b0965736fb7050c9642aca2a4f742",
+    "section": "13"
+  },
+  "adjudicator": {
+    "python": "3.11.16",
+    "note": "every number is re-derived from the six cells' own committed artifacts; the per-cell R6-N_report.json files are read only as an independent cross-check, after the fact"
+  },
+  "verdicts": {
+    "primary_degenerate": false,
+    "F10": "NOT FIRED",
+    "F11": "NOT FIRED",
+    "F1": "FIRED in R6-1, R6-2, R6-3, R6-4, R6-5, R6-6",
+    "F6": "FIRED in R6-1",
+    "load_test_limitation_1": "NOT CONTAMINATED",
+    "difference_on_minus_off": 1.333333,
+    "ci95": [
+      -3.566729,
+      6.233396
+    ],
+    "designed_mde_screens": 1.133479,
+    "realised_mde_screens": 4.034081,
+    "design_resolved_less_than_it_was_sized_for": true,
+    "arm_difference_carried_by_one_seed": {
+      "seed": 1234,
+      "paired_difference": 5,
+      "other_paired_differences": [
+        0,
+        -1
+      ],
+      "reading": "the whole arm difference sits in one seed pair; the other two seeds read 0 and -1"
+    },
+    "seed_1234_off_cell_carries_the_box_activity_note": true,
+    "what_run_6_settles": "nothing about the router. It turns one run against one run into three against three with the seed factor filled in, and it produces the first within-condition sd this target has measured."
+  },
+  "integrity": {
+    "assertions": [
+      {
+        "assertion": "cell1_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell1_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "a418ae287762dd515401f7d5ac99e35e32d5bc475dd7823efea0662a5a0db32c",
+          "frame_test_says": "a418ae287762dd515401f7d5ac99e35e32d5bc475dd7823efea0662a5a0db32c",
+          "cell_report_says": "a418ae287762dd515401f7d5ac99e35e32d5bc475dd7823efea0662a5a0db32c"
+        }
+      },
+      {
+        "assertion": "cell1_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "a1fb088faea1e2a84cc74f72d6c3a53766f3cc95b2b96302b3f8298a0fdd2d60",
+          "cell_report_says": "a1fb088faea1e2a84cc74f72d6c3a53766f3cc95b2b96302b3f8298a0fdd2d60"
+        }
+      },
+      {
+        "assertion": "cell1_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "1234",
+          "room_bias": "0.0",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "cell2_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell2_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "c083f0152c704fc368a48b7c03da46717c838d6be0509680a0ba7311e5d856b4",
+          "frame_test_says": "c083f0152c704fc368a48b7c03da46717c838d6be0509680a0ba7311e5d856b4",
+          "cell_report_says": "c083f0152c704fc368a48b7c03da46717c838d6be0509680a0ba7311e5d856b4"
+        }
+      },
+      {
+        "assertion": "cell2_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "8750bd418823314a5e0faa33615bdef13d38617551335f807b18071a308c014b",
+          "cell_report_says": "8750bd418823314a5e0faa33615bdef13d38617551335f807b18071a308c014b"
+        }
+      },
+      {
+        "assertion": "cell2_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "1234",
+          "room_bias": "0.25",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "cell3_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell3_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "33d2bbf8650cc93e71671ec11493f63cd4f835e5c8f868fde93496f2a79c06e4",
+          "frame_test_says": "33d2bbf8650cc93e71671ec11493f63cd4f835e5c8f868fde93496f2a79c06e4",
+          "cell_report_says": "33d2bbf8650cc93e71671ec11493f63cd4f835e5c8f868fde93496f2a79c06e4"
+        }
+      },
+      {
+        "assertion": "cell3_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "7385bed3f28efbe53e7673ca416c39d56e277ea0640d01ed95236823aaabd11f",
+          "cell_report_says": "7385bed3f28efbe53e7673ca416c39d56e277ea0640d01ed95236823aaabd11f"
+        }
+      },
+      {
+        "assertion": "cell3_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "5678",
+          "room_bias": "0.0",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "cell4_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell4_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "605ecba6ab7dea39803d1508552c8d9ca57e1c6d9c02b3b4f6ed88fbe6bac1c7",
+          "frame_test_says": "605ecba6ab7dea39803d1508552c8d9ca57e1c6d9c02b3b4f6ed88fbe6bac1c7",
+          "cell_report_says": "605ecba6ab7dea39803d1508552c8d9ca57e1c6d9c02b3b4f6ed88fbe6bac1c7"
+        }
+      },
+      {
+        "assertion": "cell4_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "6df4d6ded13ddb4469d1a43f6ea17e9d95d0265e5df4df938f5e7857820e822a",
+          "cell_report_says": "6df4d6ded13ddb4469d1a43f6ea17e9d95d0265e5df4df938f5e7857820e822a"
+        }
+      },
+      {
+        "assertion": "cell4_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "5678",
+          "room_bias": "0.25",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "cell5_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell5_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "b02b71150ccbee33e227ad58d3bbb2beda0823538dbc4112e5d3b99208efc435",
+          "frame_test_says": "b02b71150ccbee33e227ad58d3bbb2beda0823538dbc4112e5d3b99208efc435",
+          "cell_report_says": "b02b71150ccbee33e227ad58d3bbb2beda0823538dbc4112e5d3b99208efc435"
+        }
+      },
+      {
+        "assertion": "cell5_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "69729a6fcb1d119e82bb13303bb2f952b683b0d9396f27c6687d3d4810bae26f",
+          "cell_report_says": "69729a6fcb1d119e82bb13303bb2f952b683b0d9396f27c6687d3d4810bae26f"
+        }
+      },
+      {
+        "assertion": "cell5_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "9012",
+          "room_bias": "0.0",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "cell6_sha256sums",
+        "passed": true,
+        "detail": {
+          "mismatches": [],
+          "listed_not_present": [],
+          "present_not_listed": []
+        }
+      },
+      {
+        "assertion": "cell6_room_index_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "47e0c59823e3600153e8c85d04612fca5d92ecd8eb138f06a7f6f29b05bc251c",
+          "frame_test_says": "47e0c59823e3600153e8c85d04612fca5d92ecd8eb138f06a7f6f29b05bc251c",
+          "cell_report_says": "47e0c59823e3600153e8c85d04612fca5d92ecd8eb138f06a7f6f29b05bc251c"
+        }
+      },
+      {
+        "assertion": "cell6_frame_test_hash_chain",
+        "passed": true,
+        "detail": {
+          "file": "4a37f43a8500385425a2e8304e4a6984549f16e8715c3e31ead0a917886da1f2",
+          "cell_report_says": "4a37f43a8500385425a2e8304e4a6984549f16e8715c3e31ead0a917886da1f2"
+        }
+      },
+      {
+        "assertion": "cell6_registered_row",
+        "passed": true,
+        "detail": {
+          "seed": "9012",
+          "room_bias": "0.25",
+          "minutes": "60",
+          "max_steps": "6000000",
+          "workers": "8",
+          "resume_archive": "none",
+          "hw_flags": "none",
+          "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "root_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+          "rom_sha256": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e",
+          "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+        }
+      },
+      {
+        "assertion": "solver_and_profile_bytes_constant_across_all_six_cells",
+        "passed": true,
+        "detail": {
+          "registration_sentence": "Run 6 runs all six cells on one commit.",
+          "cells_ran_one_commit": false,
+          "repo_commits_by_position": {
+            "1": "74c4dd66f1423da604ac882a370795f0969152f8",
+            "2": "b83e06b13b654eb69ba41f7869a5bd11efaced22",
+            "3": "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e",
+            "4": "a61039c6f6957ab338224f6ea97add734ac423ad",
+            "5": "52a4e23798aa4d819610f9888ed8d611309a9c55",
+            "6": "a63f1f0c69970ade4ca407a4716fb7ee33279866"
+          },
+          "solver_sha256_at_each_commit": {
+            "74c4dd66f1423da604ac882a370795f0969152f8": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+            "b83e06b13b654eb69ba41f7869a5bd11efaced22": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+            "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+            "a61039c6f6957ab338224f6ea97add734ac423ad": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+            "52a4e23798aa4d819610f9888ed8d611309a9c55": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+            "a63f1f0c69970ade4ca407a4716fb7ee33279866": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+          },
+          "profile_sha256_at_each_commit": {
+            "74c4dd66f1423da604ac882a370795f0969152f8": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+            "b83e06b13b654eb69ba41f7869a5bd11efaced22": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+            "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+            "a61039c6f6957ab338224f6ea97add734ac423ad": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+            "52a4e23798aa4d819610f9888ed8d611309a9c55": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+            "a63f1f0c69970ade4ca407a4716fb7ee33279866": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8"
+          },
+          "registered_solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+          "registered_profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+          "solver_bytes_constant_across_cells": true,
+          "profile_bytes_constant_across_cells": true
+        }
+      },
+      {
+        "assertion": "rom_sha256",
+        "passed": true,
+        "detail": {
+          "got": "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e"
+        }
+      },
+      {
+        "assertion": "root_state_sha256",
+        "passed": true,
+        "detail": {
+          "got": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0"
+        }
+      },
+      {
+        "assertion": "baseline_run2_registered_matches_registration",
+        "passed": true,
+        "detail": {
+          "rederived": {
+            "n60": 30,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 2,
+            "deepest_confirmed_ordinal": 25,
+            "deepest_confirmed_distance": 4,
+            "dir_cross_tab_full_run": {
+              "fade_null": 26,
+              "pan_notnull": 10
+            }
+          },
+          "registered": {
+            "n60": 30,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 2,
+            "deepest_confirmed_ordinal": 25,
+            "deepest_confirmed_distance": 4,
+            "dir_cross_tab_full_run": {
+              "fade_null": 26,
+              "pan_notnull": 10
+            }
+          }
+        }
+      },
+      {
+        "assertion": "baseline_run3_matches_registration",
+        "passed": true,
+        "detail": {
+          "rederived": {
+            "n60": 12,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 10,
+            "deepest_confirmed_distance": 5,
+            "dir_cross_tab_full_run": {
+              "fade_null": 24,
+              "pan_notnull": 3
+            }
+          },
+          "registered": {
+            "n60": 12,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 10,
+            "deepest_confirmed_distance": 5,
+            "dir_cross_tab_full_run": {
+              "fade_null": 24,
+              "pan_notnull": 3
+            }
+          }
+        }
+      },
+      {
+        "assertion": "baseline_run4_matches_registration",
+        "passed": true,
+        "detail": {
+          "rederived": {
+            "n60": 13,
+            "lit_level_1_at_60": 9,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 10,
+            "deepest_confirmed_distance": 6,
+            "dir_cross_tab_full_run": {
+              "fade_null": 38,
+              "pan_notnull": 5
+            }
+          },
+          "registered": {
+            "n60": 13,
+            "lit_level_1_at_60": 9,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 10,
+            "deepest_confirmed_distance": 6,
+            "dir_cross_tab_full_run": {
+              "fade_null": 38,
+              "pan_notnull": 5
+            }
+          }
+        }
+      },
+      {
+        "assertion": "baseline_run5_matches_registration",
+        "passed": true,
+        "detail": {
+          "rederived": {
+            "n60": 10,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 9,
+            "deepest_confirmed_distance": 5,
+            "dir_cross_tab_full_run": {
+              "fade_null": 22,
+              "pan_notnull": 3
+            }
+          },
+          "registered": {
+            "n60": 10,
+            "lit_level_1_at_60": 8,
+            "F1b_at_60": 3,
+            "deepest_confirmed_ordinal": 9,
+            "deepest_confirmed_distance": 5,
+            "dir_cross_tab_full_run": {
+              "fade_null": 22,
+              "pan_notnull": 3
+            }
+          }
+        }
+      },
+      {
+        "assertion": "baseline_run4_matches_its_own_committed_report",
+        "passed": true,
+        "detail": {
+          "distinct_at_rest_screens_F1b": 3,
+          "deepest_confirmed_distance": 6
+        }
+      },
+      {
+        "assertion": "baseline_run5_matches_its_own_committed_report",
+        "passed": true,
+        "detail": {
+          "distinct_at_rest_screens_F1b": 3,
+          "deepest_confirmed_distance": 5
+        }
+      },
+      {
+        "assertion": "cell1_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            9,
+            11
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            9,
+            11
+          ]
+        }
+      },
+      {
+        "assertion": "cell2_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            9,
+            10,
+            11,
+            12,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            21,
+            22,
+            24,
+            25,
+            26,
+            27,
+            29,
+            30,
+            32,
+            33,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            9,
+            10,
+            11,
+            12,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            21,
+            22,
+            24,
+            25,
+            26,
+            27,
+            29,
+            30,
+            32,
+            33,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41
+          ]
+        }
+      },
+      {
+        "assertion": "cell3_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            9,
+            10,
+            11
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            9,
+            10,
+            11
+          ]
+        }
+      },
+      {
+        "assertion": "cell4_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            9,
+            10,
+            11,
+            12
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            9,
+            10,
+            11,
+            12
+          ]
+        }
+      },
+      {
+        "assertion": "cell5_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            2,
+            3,
+            4,
+            5,
+            6,
+            9,
+            10,
+            11,
+            12,
+            13,
+            15,
+            16
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            2,
+            3,
+            4,
+            5,
+            6,
+            9,
+            10,
+            11,
+            12,
+            13,
+            15,
+            16
+          ]
+        }
+      },
+      {
+        "assertion": "cell6_frame_test_reproduces_from_rom",
+        "passed": true,
+        "detail": {
+          "rerun_dungeon_ordinals": [
+            0,
+            2,
+            3,
+            5,
+            6,
+            10,
+            11,
+            12
+          ],
+          "committed_dungeon_ordinals": [
+            0,
+            2,
+            3,
+            5,
+            6,
+            10,
+            11,
+            12
+          ]
+        }
+      },
+      {
+        "assertion": "cell1_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 2,
+          "cell_report_lit_count": 7,
+          "cell_report_deepest_distance": 4,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell1_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5424904,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell2_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 7,
+          "cell_report_lit_count": 32,
+          "cell_report_deepest_distance": 11,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell2_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5592032,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell3_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 3,
+          "cell_report_lit_count": 9,
+          "cell_report_deepest_distance": 5,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell3_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5657360,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell4_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 3,
+          "cell_report_lit_count": 10,
+          "cell_report_deepest_distance": 6,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell4_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5591400,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell5_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 4,
+          "cell_report_lit_count": 13,
+          "cell_report_deepest_distance": 5,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell5_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5579544,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell6_primary_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "cell_report_F1b": 3,
+          "cell_report_lit_count": 8,
+          "cell_report_deepest_distance": 3,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell6_ended_on_clock_not_step_ceiling",
+        "passed": true,
+        "detail": {
+          "steps": 5683544,
+          "max_steps": 6000000,
+          "elapsed_s": 3601,
+          "progress_rows": 60
+        }
+      },
+      {
+        "assertion": "cell1_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 8.0569,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell2_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 7.2494,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell3_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 8.4563,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell4_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 8.5006,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell5_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 8.8,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "cell6_loadavg_agrees_with_its_own_report",
+        "passed": true,
+        "detail": {
+          "samples": 16,
+          "mean": 8.2038,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "welch_hand_derivation_matches_scipy",
+        "passed": true,
+        "detail": {
+          "scipy_t": 0.917663,
+          "scipy_dof": 2.724528,
+          "scipy_p": 0.432616,
+          "scipy_t_ppf_0975": 3.372455,
+          "agrees": true
+        }
+      },
+      {
+        "assertion": "registered_mde_recomputes",
+        "passed": true,
+        "detail": {
+          "recomputed": 1.133479,
+          "registered": 1.133479
+        }
+      }
+    ],
+    "per_cell": {
+      "R6-1": {
+        "position": 1,
+        "arm": "off",
+        "seed": 1234,
+        "room_bias": 0.0,
+        "repo_commit": "74c4dd66f1423da604ac882a370795f0969152f8",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "a418ae287762dd515401f7d5ac99e35e32d5bc475dd7823efea0662a5a0db32c",
+        "rooms_frame_test_sha256": "a1fb088faea1e2a84cc74f72d6c3a53766f3cc95b2b96302b3f8298a0fdd2d60",
+        "progress_sha256": "3efc2026c7f7183c91465797048141fd722948ac24528f67dec5245018bf01c4",
+        "seed_txt_sha256": "71253550acec88fed880c165be47923f59edfbe72614e643cd6dbc4b752a04b3",
+        "box_activity_note": "box_activity_2026-09-08.txt"
+      },
+      "R6-2": {
+        "position": 2,
+        "arm": "on",
+        "seed": 1234,
+        "room_bias": 0.25,
+        "repo_commit": "b83e06b13b654eb69ba41f7869a5bd11efaced22",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "c083f0152c704fc368a48b7c03da46717c838d6be0509680a0ba7311e5d856b4",
+        "rooms_frame_test_sha256": "8750bd418823314a5e0faa33615bdef13d38617551335f807b18071a308c014b",
+        "progress_sha256": "72fc085832850426e73c2157ab4656a16b471d43fcb490beb598ba29758fe57f",
+        "seed_txt_sha256": "b1f56bae9ba402687a526d19eedba8af464f01a09035c129e5414eba858843e7",
+        "box_activity_note": null
+      },
+      "R6-3": {
+        "position": 3,
+        "arm": "off",
+        "seed": 5678,
+        "room_bias": 0.0,
+        "repo_commit": "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "33d2bbf8650cc93e71671ec11493f63cd4f835e5c8f868fde93496f2a79c06e4",
+        "rooms_frame_test_sha256": "7385bed3f28efbe53e7673ca416c39d56e277ea0640d01ed95236823aaabd11f",
+        "progress_sha256": "c0964d816223352e3428cbbc006be7690d2c24e9bc478610d9dd390853d6f92f",
+        "seed_txt_sha256": "9c11c054725838e4894725da646ca7859eda8ef56e783a657c6722a45ed04144",
+        "box_activity_note": null
+      },
+      "R6-4": {
+        "position": 4,
+        "arm": "on",
+        "seed": 5678,
+        "room_bias": 0.25,
+        "repo_commit": "a61039c6f6957ab338224f6ea97add734ac423ad",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "605ecba6ab7dea39803d1508552c8d9ca57e1c6d9c02b3b4f6ed88fbe6bac1c7",
+        "rooms_frame_test_sha256": "6df4d6ded13ddb4469d1a43f6ea17e9d95d0265e5df4df938f5e7857820e822a",
+        "progress_sha256": "866693208d07988a9785860d6473140b1e202b4566965195830269c52841f284",
+        "seed_txt_sha256": "651ec1cf2225921b60d335338327023e4691655f4d86bce85a0d6ba4f615e78a",
+        "box_activity_note": null
+      },
+      "R6-5": {
+        "position": 5,
+        "arm": "off",
+        "seed": 9012,
+        "room_bias": 0.0,
+        "repo_commit": "52a4e23798aa4d819610f9888ed8d611309a9c55",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "b02b71150ccbee33e227ad58d3bbb2beda0823538dbc4112e5d3b99208efc435",
+        "rooms_frame_test_sha256": "69729a6fcb1d119e82bb13303bb2f952b683b0d9396f27c6687d3d4810bae26f",
+        "progress_sha256": "72030542b38e450e1d86a8f164dac679bc7a2db98d9a3c96d69cd12232114318",
+        "seed_txt_sha256": "873cd0b2976247d5f7e68daf4bfef1a3dd2e3746afaf37d87886578816b593de",
+        "box_activity_note": null
+      },
+      "R6-6": {
+        "position": 6,
+        "arm": "on",
+        "seed": 9012,
+        "room_bias": 0.25,
+        "repo_commit": "a63f1f0c69970ade4ca407a4716fb7ee33279866",
+        "solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "room_index_sha256": "47e0c59823e3600153e8c85d04612fca5d92ecd8eb138f06a7f6f29b05bc251c",
+        "rooms_frame_test_sha256": "4a37f43a8500385425a2e8304e4a6984549f16e8715c3e31ead0a917886da1f2",
+        "progress_sha256": "30fe95667d5b975c70c8474871893c821a8d5ff37a0f671c1b6a53fc4a3875dd",
+        "seed_txt_sha256": "26c63c7851115fdd14ac13393280a4cd33a9244b4d68b8f992b2a13053122718",
+        "box_activity_note": null
+      }
+    },
+    "build_constancy": {
+      "registration_sentence": "Run 6 runs all six cells on one commit.",
+      "cells_ran_one_commit": false,
+      "repo_commits_by_position": {
+        "1": "74c4dd66f1423da604ac882a370795f0969152f8",
+        "2": "b83e06b13b654eb69ba41f7869a5bd11efaced22",
+        "3": "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e",
+        "4": "a61039c6f6957ab338224f6ea97add734ac423ad",
+        "5": "52a4e23798aa4d819610f9888ed8d611309a9c55",
+        "6": "a63f1f0c69970ade4ca407a4716fb7ee33279866"
+      },
+      "solver_sha256_at_each_commit": {
+        "74c4dd66f1423da604ac882a370795f0969152f8": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "b83e06b13b654eb69ba41f7869a5bd11efaced22": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "a61039c6f6957ab338224f6ea97add734ac423ad": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "52a4e23798aa4d819610f9888ed8d611309a9c55": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+        "a63f1f0c69970ade4ca407a4716fb7ee33279866": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+      },
+      "profile_sha256_at_each_commit": {
+        "74c4dd66f1423da604ac882a370795f0969152f8": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "b83e06b13b654eb69ba41f7869a5bd11efaced22": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "81ec0d80329cd75a9a7a9d1c78feb3afec6dfb5e": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "a61039c6f6957ab338224f6ea97add734ac423ad": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "52a4e23798aa4d819610f9888ed8d611309a9c55": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+        "a63f1f0c69970ade4ca407a4716fb7ee33279866": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8"
+      },
+      "registered_solver_sha256": "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10",
+      "registered_profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+      "solver_bytes_constant_across_cells": true,
+      "profile_bytes_constant_across_cells": true
+    }
+  },
+  "baselines_rederived_before_any_run6_number": {
+    "run2_registered": {
+      "n60": 30,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 2,
+      "F1b_points": [
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        23
+      ],
+      "deepest_confirmed_ordinal": 25,
+      "deepest_confirmed_distance": 4,
+      "dir_cross_tab_full_run": {
+        "fade_null": 26,
+        "pan_notnull": 10
+      },
+      "agrees_with_registration": true
+    },
+    "run3": {
+      "n60": 12,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 5,
+      "dir_cross_tab_full_run": {
+        "fade_null": 24,
+        "pan_notnull": 3
+      },
+      "agrees_with_registration": true
+    },
+    "run4": {
+      "n60": 13,
+      "lit_level_1_at_60": 9,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        9
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 6,
+      "dir_cross_tab_full_run": {
+        "fade_null": 38,
+        "pan_notnull": 5
+      },
+      "agrees_with_registration": true,
+      "own_committed_report": {
+        "distinct_at_rest_screens_F1b": 3,
+        "deepest_confirmed_distance": 6
+      }
+    },
+    "run5": {
+      "n60": 10,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        4
+      ],
+      "deepest_confirmed_ordinal": 9,
+      "deepest_confirmed_distance": 5,
+      "dir_cross_tab_full_run": {
+        "fade_null": 22,
+        "pan_notnull": 3
+      },
+      "agrees_with_registration": true,
+      "own_committed_report": {
+        "distinct_at_rest_screens_F1b": 3,
+        "deepest_confirmed_distance": 5
+      }
+    }
+  },
+  "frame_test_rerun_from_rom": {
+    "R6-1": {
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        11
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 8
+      },
+      "n_unattributed_blobs": 1
+    },
+    "R6-2": {
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        21,
+        22,
+        24,
+        25,
+        26,
+        27,
+        29,
+        30,
+        32,
+        33,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 39
+      },
+      "n_unattributed_blobs": 0
+    },
+    "R6-3": {
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 10
+      },
+      "n_unattributed_blobs": 2
+    },
+    "R6-4": {
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11,
+        12
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 11
+      },
+      "n_unattributed_blobs": 1
+    },
+    "R6-5": {
+      "dungeon_ordinals": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        10,
+        11,
+        12,
+        13,
+        15,
+        16
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 14
+      },
+      "n_unattributed_blobs": 0
+    },
+    "R6-6": {
+      "dungeon_ordinals": [
+        0,
+        2,
+        3,
+        5,
+        6,
+        10,
+        11,
+        12
+      ],
+      "reproduces_committed_frame_test": true,
+      "label_histogram": {
+        "LEVEL.1": 10
+      },
+      "n_unattributed_blobs": 1
+    }
+  },
+  "primary": {
+    "definition": "F1b: distinct at-rest lit LEVEL-1 screens at 60 minutes, by the run 4 frame test. For a 60-minute cell the end-of-run index is the 60-minute index.",
+    "cell_values": {
+      "R6-1": 2,
+      "R6-2": 7,
+      "R6-3": 3,
+      "R6-4": 3,
+      "R6-5": 4,
+      "R6-6": 3
+    },
+    "arm_off": {
+      "cells": [
+        "R6-1",
+        "R6-3",
+        "R6-5"
+      ],
+      "values": [
+        2,
+        3,
+        4
+      ],
+      "mean": 3.0,
+      "sd": 1.0
+    },
+    "arm_on": {
+      "cells": [
+        "R6-2",
+        "R6-4",
+        "R6-6"
+      ],
+      "values": [
+        7,
+        3,
+        3
+      ],
+      "mean": 4.333333,
+      "sd": 2.309401
+    },
+    "difference_on_minus_off": 1.333333,
+    "degeneracy": {
+      "mode": "non-degenerate",
+      "all_six_the_same": false,
+      "both_arm_sds_zero": false,
+      "exactly_one_arm_sd_zero": false,
+      "registered_handling_applied": "none; the primary is not degenerate, both arms carry non-zero variance, Welch's t is defined and F10 is read"
+    },
+    "welch": {
+      "applicable": true,
+      "t": 0.917663,
+      "dof": 2.724528,
+      "se_diff": 1.452966,
+      "t_crit_0975": 3.372455,
+      "p_two_sided": 0.432616,
+      "ci95_low": -3.566729,
+      "ci95_high": 6.233396,
+      "ci95_half_width": 4.900063,
+      "scipy_cross_check": {
+        "scipy_t": 0.917663,
+        "scipy_dof": 2.724528,
+        "scipy_p": 0.432616,
+        "scipy_t_ppf_0975": 3.372455,
+        "agrees": true
+      }
+    },
+    "paired_secondary": {
+      "registered_status": "secondary; it cannot promote itself to primary after the numbers are seen",
+      "differences": [
+        {
+          "seed": 1234,
+          "on": 7,
+          "off": 2,
+          "difference": 5
+        },
+        {
+          "seed": 5678,
+          "on": 3,
+          "off": 3,
+          "difference": 0
+        },
+        {
+          "seed": 9012,
+          "on": 3,
+          "off": 4,
+          "difference": -1
+        }
+      ],
+      "mean_difference": 1.333333,
+      "sd_difference": 3.21455,
+      "dof": 2,
+      "se": 1.855921,
+      "t": 0.718421,
+      "t_crit_0975_dof2": 4.302653,
+      "p_two_sided": 0.547089,
+      "ci95_low": -6.652052,
+      "ci95_high": 9.318719
+    },
+    "minimum_detectable_effect": {
+      "registered_prior_sd": 0.5,
+      "registered_dof": 4,
+      "registered_t_0975_dof4": 2.776445,
+      "registered_se_diff": 0.408248,
+      "registered_minimum_detectable_effect_screens": 1.133479,
+      "registered_wording": "The minimum effect this design can detect is 1.13 screens, and that is larger than one screen.",
+      "recomputed_from_the_registered_prior": 1.133479,
+      "realised_pooled_sd_from_run6": 1.779513,
+      "realised_mde_at_the_measured_sd_screens": 4.034081,
+      "note": "The registered figure is the design's, computed at the prior sd of 0.500000. The interval reported here is computed from run 6's own six values, never from that prior. The realised figure is printed beside it because the measured within-condition sd is what sizes a run 7."
+    }
+  },
+  "per_cell": {
+    "R6-1": {
+      "position": 1,
+      "arm": "off",
+      "seed": 1234,
+      "room_bias": 0.0,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 2,
+      "F1b_points": [
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        1
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        11
+      ],
+      "lit_level_1_count": 7,
+      "secondary_deepest_confirmed_ordinal": 9,
+      "secondary_deepest_confirmed_distance": 4,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        9
+      ],
+      "secondary_confirmed_not_reached": [
+        5,
+        11
+      ],
+      "secondary_cells": 28614,
+      "secondary_one_way_door_kills": 9,
+      "secondary_longest_rooms_flat_run_samples": 37,
+      "secondary_longest_flat_run_starts_at_minute": 3,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 12,
+        "edges_pan": 2,
+        "edges_fade": 12,
+        "warps_vetoed": 10661,
+        "room_edges_committed": 25938,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 11029,
+        "steps": 5424904,
+        "sps": 1507,
+        "rooms_flat_windows": 1,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 0,
+        "router_picks": 0,
+        "route_macros_injected": 0
+      },
+      "graph": {
+        "n_ordinals": 12,
+        "reached_directed": 8,
+        "depth_directed": 5,
+        "max_out_degree": 3,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          1,
+          3,
+          4
+        ],
+        "edge_kinds": {
+          "fade": 12,
+          "pan": 2
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 12,
+          "kind=pan dir_is_null=False": 2
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 0,
+        "route_macros_injected": 0,
+        "ratio": null,
+        "band": "undefined"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 2,
+        "cell_report_lit_count": 7,
+        "cell_report_deepest_distance": 4,
+        "agrees": true
+      }
+    },
+    "R6-2": {
+      "position": 2,
+      "arm": "on",
+      "seed": 1234,
+      "room_bias": 0.25,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 7,
+      "F1b_points": [
+        [
+          -256,
+          -1086
+        ],
+        [
+          -256,
+          -724
+        ],
+        [
+          0,
+          -1086
+        ],
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -1086
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        1,
+        10,
+        15,
+        16,
+        18,
+        24,
+        25,
+        29,
+        30,
+        35,
+        38,
+        40
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        21,
+        22,
+        24,
+        25,
+        26,
+        27,
+        29,
+        30,
+        32,
+        33,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "lit_level_1_count": 32,
+      "secondary_deepest_confirmed_ordinal": 36,
+      "secondary_deepest_confirmed_distance": 11,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        17,
+        18,
+        21,
+        24,
+        25,
+        27,
+        29,
+        30,
+        33,
+        35,
+        36,
+        38,
+        39,
+        40
+      ],
+      "secondary_confirmed_not_reached": [
+        5,
+        12,
+        19,
+        22,
+        26,
+        32,
+        37,
+        41
+      ],
+      "secondary_cells": 34259,
+      "secondary_one_way_door_kills": 35,
+      "secondary_longest_rooms_flat_run_samples": 19,
+      "secondary_longest_flat_run_starts_at_minute": 20,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 44,
+        "edges_pan": 6,
+        "edges_fade": 58,
+        "warps_vetoed": 12240,
+        "room_edges_committed": 26961,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 14413,
+        "steps": 5592032,
+        "sps": 1553,
+        "rooms_flat_windows": 3,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 14,
+        "router_picks": 21750,
+        "route_macros_injected": 25340
+      },
+      "graph": {
+        "n_ordinals": 44,
+        "reached_directed": 27,
+        "depth_directed": 11,
+        "max_out_degree": 4,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          9,
+          10,
+          11,
+          14,
+          15,
+          16,
+          18,
+          24,
+          25,
+          27,
+          29,
+          30,
+          33,
+          38,
+          40
+        ],
+        "edge_kinds": {
+          "fade": 58,
+          "pan": 6
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 58,
+          "kind=pan dir_is_null=False": 6
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 21750,
+        "route_macros_injected": 25340,
+        "ratio": 1.1650574712643678,
+        "band": ">=0.5"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 7,
+        "cell_report_lit_count": 32,
+        "cell_report_deepest_distance": 11,
+        "agrees": true
+      }
+    },
+    "R6-3": {
+      "position": 3,
+      "arm": "off",
+      "seed": 5678,
+      "room_bias": 0.0,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 3,
+      "F1b_points": [
+        [
+          -256,
+          -724
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        1,
+        4,
+        9,
+        11
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11
+      ],
+      "lit_level_1_count": 9,
+      "secondary_deepest_confirmed_ordinal": 10,
+      "secondary_deepest_confirmed_distance": 5,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        6,
+        9,
+        10,
+        11
+      ],
+      "secondary_confirmed_not_reached": [
+        3
+      ],
+      "secondary_cells": 25543,
+      "secondary_one_way_door_kills": 10,
+      "secondary_longest_rooms_flat_run_samples": 29,
+      "secondary_longest_flat_run_starts_at_minute": 24,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 13,
+        "edges_pan": 0,
+        "edges_fade": 17,
+        "warps_vetoed": 12375,
+        "room_edges_committed": 24746,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 12727,
+        "steps": 5657360,
+        "sps": 1571,
+        "rooms_flat_windows": 6,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 0,
+        "router_picks": 0,
+        "route_macros_injected": 0
+      },
+      "graph": {
+        "n_ordinals": 13,
+        "reached_directed": 9,
+        "depth_directed": 5,
+        "max_out_degree": 3,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          1,
+          4,
+          6,
+          9,
+          11
+        ],
+        "edge_kinds": {
+          "fade": 17
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 17
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 0,
+        "route_macros_injected": 0,
+        "ratio": null,
+        "band": "undefined"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 3,
+        "cell_report_lit_count": 9,
+        "cell_report_deepest_distance": 5,
+        "agrees": true
+      }
+    },
+    "R6-4": {
+      "position": 4,
+      "arm": "on",
+      "seed": 5678,
+      "room_bias": 0.25,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 3,
+      "F1b_points": [
+        [
+          -256,
+          -724
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        1,
+        3,
+        9,
+        11
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11,
+        12
+      ],
+      "lit_level_1_count": 10,
+      "secondary_deepest_confirmed_ordinal": 11,
+      "secondary_deepest_confirmed_distance": 6,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        9,
+        10,
+        11
+      ],
+      "secondary_confirmed_not_reached": [
+        6,
+        12
+      ],
+      "secondary_cells": 24053,
+      "secondary_one_way_door_kills": 24,
+      "secondary_longest_rooms_flat_run_samples": 31,
+      "secondary_longest_flat_run_starts_at_minute": 29,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 14,
+        "edges_pan": 0,
+        "edges_fade": 17,
+        "warps_vetoed": 10185,
+        "room_edges_committed": 27436,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 15261,
+        "steps": 5591400,
+        "sps": 1553,
+        "rooms_flat_windows": 31,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 2,
+        "router_picks": 21639,
+        "route_macros_injected": 25132
+      },
+      "graph": {
+        "n_ordinals": 14,
+        "reached_directed": 9,
+        "depth_directed": 6,
+        "max_out_degree": 3,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          1,
+          3,
+          4,
+          11
+        ],
+        "edge_kinds": {
+          "fade": 17
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 17
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 21639,
+        "route_macros_injected": 25132,
+        "ratio": 1.1614215074633762,
+        "band": ">=0.5"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 3,
+        "cell_report_lit_count": 10,
+        "cell_report_deepest_distance": 6,
+        "agrees": true
+      }
+    },
+    "R6-5": {
+      "position": 5,
+      "arm": "off",
+      "seed": 9012,
+      "room_bias": 0.0,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 4,
+      "F1b_points": [
+        [
+          -256,
+          -724
+        ],
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        2,
+        4,
+        10,
+        12,
+        16
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        10,
+        11,
+        12,
+        13,
+        15,
+        16
+      ],
+      "lit_level_1_count": 13,
+      "secondary_deepest_confirmed_ordinal": 16,
+      "secondary_deepest_confirmed_distance": 5,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12,
+        16
+      ],
+      "secondary_confirmed_not_reached": [
+        6,
+        13,
+        15
+      ],
+      "secondary_cells": 26874,
+      "secondary_one_way_door_kills": 11,
+      "secondary_longest_rooms_flat_run_samples": 23,
+      "secondary_longest_flat_run_starts_at_minute": 1,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 19,
+        "edges_pan": 1,
+        "edges_fade": 22,
+        "warps_vetoed": 10972,
+        "room_edges_committed": 26710,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 11260,
+        "steps": 5579544,
+        "sps": 1550,
+        "rooms_flat_windows": 0,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 0,
+        "router_picks": 0,
+        "route_macros_injected": 0
+      },
+      "graph": {
+        "n_ordinals": 19,
+        "reached_directed": 12,
+        "depth_directed": 5,
+        "max_out_degree": 4,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          10
+        ],
+        "edge_kinds": {
+          "fade": 22,
+          "pan": 1
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 22,
+          "kind=pan dir_is_null=False": 1
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 0,
+        "route_macros_injected": 0,
+        "ratio": null,
+        "band": "undefined"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 4,
+        "cell_report_lit_count": 13,
+        "cell_report_deepest_distance": 5,
+        "agrees": true
+      }
+    },
+    "R6-6": {
+      "position": 6,
+      "arm": "on",
+      "seed": 9012,
+      "room_bias": 0.25,
+      "progress_rows": 60,
+      "elapsed_s": 3601,
+      "ended_on": "clock",
+      "primary_F1b": 3,
+      "F1b_points": [
+        [
+          -256,
+          -724
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "F1b_moving_ordinals": [
+        2,
+        11
+      ],
+      "F1b_ordinals_without_a_bbox": [],
+      "lit_level_1_ordinals": [
+        0,
+        2,
+        3,
+        5,
+        6,
+        10,
+        11,
+        12
+      ],
+      "lit_level_1_count": 8,
+      "secondary_deepest_confirmed_ordinal": 5,
+      "secondary_deepest_confirmed_distance": 3,
+      "secondary_confirmed_reached_from_root": [
+        0,
+        2,
+        3,
+        5,
+        10,
+        11
+      ],
+      "secondary_confirmed_not_reached": [
+        6,
+        12
+      ],
+      "secondary_cells": 27861,
+      "secondary_one_way_door_kills": 16,
+      "secondary_longest_rooms_flat_run_samples": 48,
+      "secondary_longest_flat_run_starts_at_minute": 12,
+      "death_arm_fields_present": false,
+      "telemetry": {
+        "rooms": 14,
+        "edges_pan": 0,
+        "edges_fade": 20,
+        "warps_vetoed": 9838,
+        "room_edges_committed": 28277,
+        "room_edges_dropped": 0,
+        "room_cap_hits": 0,
+        "settle_rejects": 14741,
+        "steps": 5683544,
+        "sps": 1578,
+        "rooms_flat_windows": 48,
+        "sel_deep": 0,
+        "max_area": 255,
+        "solutions": 0,
+        "artic": 3,
+        "router_picks": 22088,
+        "route_macros_injected": 25591
+      },
+      "graph": {
+        "n_ordinals": 14,
+        "reached_directed": 9,
+        "depth_directed": 3,
+        "max_out_degree": 3,
+        "ordinals_with_out_degree_ge_2": [
+          0,
+          2,
+          4,
+          5,
+          9,
+          11
+        ],
+        "edge_kinds": {
+          "fade": 20
+        },
+        "dir_cross_tab": {
+          "kind=fade dir_is_null=True": 20
+        }
+      },
+      "s8_near_side_share_proxy": {
+        "router_picks": 22088,
+        "route_macros_injected": 25591,
+        "ratio": 1.1585929011227816,
+        "band": ">=0.5"
+      },
+      "cell_report_cross_check": {
+        "cell_report_F1b": 3,
+        "cell_report_lit_count": 8,
+        "cell_report_deepest_distance": 3,
+        "agrees": true
+      }
+    }
+  },
+  "load_test_limitation_1": {
+    "per_cell": {
+      "R6-1": {
+        "arm": "off",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 8.0569,
+        "min_1min": 2.39,
+        "max_1min": 13.43,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 8.7743,
+        "max_1min_launch_to_exit": 13.43,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 8.0569,
+          "agrees": true
+        }
+      },
+      "R6-2": {
+        "arm": "on",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 7.2494,
+        "min_1min": 2.6,
+        "max_1min": 10.43,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 7.6036,
+        "max_1min_launch_to_exit": 10.43,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 7.2494,
+          "agrees": true
+        }
+      },
+      "R6-3": {
+        "arm": "off",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 8.4563,
+        "min_1min": 6.52,
+        "max_1min": 10.59,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 8.7029,
+        "max_1min_launch_to_exit": 10.59,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 8.4563,
+          "agrees": true
+        }
+      },
+      "R6-4": {
+        "arm": "on",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 8.5006,
+        "min_1min": 6.52,
+        "max_1min": 10.99,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 8.7557,
+        "max_1min_launch_to_exit": 10.99,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 8.5006,
+          "agrees": true
+        }
+      },
+      "R6-5": {
+        "arm": "off",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 8.8,
+        "min_1min": 6.32,
+        "max_1min": 11.52,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 9.1121,
+        "max_1min_launch_to_exit": 11.52,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 8.8,
+          "agrees": true
+        }
+      },
+      "R6-6": {
+        "arm": "on",
+        "samples_all_lines": 16,
+        "mean_1min_all_lines": 8.2038,
+        "min_1min": 5.16,
+        "max_1min": 10.36,
+        "samples_launch_to_exit": 14,
+        "mean_1min_launch_to_exit": 8.5557,
+        "max_1min_launch_to_exit": 10.36,
+        "excursion_at_or_above_run5_spike": false,
+        "cell_report_cross_check": {
+          "samples": 16,
+          "mean": 8.2038,
+          "agrees": true
+        }
+      }
+    },
+    "arm": {
+      "off": {
+        "cells": [
+          "R6-1",
+          "R6-3",
+          "R6-5"
+        ],
+        "mean_of_cell_means_all_lines": 8.4377,
+        "mean_of_cell_means_launch_to_exit": 8.8631
+      },
+      "on": {
+        "cells": [
+          "R6-2",
+          "R6-4",
+          "R6-6"
+        ],
+        "mean_of_cell_means_all_lines": 7.9846,
+        "mean_of_cell_means_launch_to_exit": 8.305
+      }
+    },
+    "limitation_1_test": {
+      "registered_wording": "If the two arms' mean 1-minute load averages differ by more than 2.0, or if any cell records an excursion like run 5's minute-100 spike to 39.80, the comparison is reported as contaminated and the affected cell is re-run.",
+      "arm_mean_gap_all_lines": 0.4531,
+      "arm_mean_gap_launch_to_exit": 0.5581,
+      "gap_limit": 2.0,
+      "gap_exceeds_limit": false,
+      "excursion_threshold": 39.8,
+      "cells_with_an_excursion": [],
+      "highest_single_1min_reading_in_the_run": 13.43,
+      "verdict": "NOT CONTAMINATED",
+      "cells_to_re_run": [],
+      "box_activity_note": {
+        "cell": "R6-1",
+        "path": "docs/receipts/zelda_l1/run6/cell1/box_activity_2026-09-08.txt",
+        "sha256": "9ee70d7750730d799d46bc2ea6f2621c872ef8d9d89eed5a0de6fefb00bcf684",
+        "what_ran": [
+          "10:03 to 10:23 two mechanical gate-check agents running pytest in scratch clones (book-lens section D)",
+          "10:10 to 10:20 cargo build and the full nes_core test suite, twice, in a scratch clone (Mesen fork fix)",
+          "10:28 to 10:46 four preparation agents running targeted pytest in scratch clones (Forge grant 2)",
+          "10:31 to 10:47 a landing agent running targeted pytest on a scratch clone (book-lens section D)"
+        ],
+        "measured_cost": "R6-1 ran 5,424,904 steps in its hour against run 5's first hour of 5,487,728 on the same profile and clock, a deficit of 62,824 steps, 1.14 percent",
+        "peaks_1min": [
+          12.37,
+          13.43
+        ]
+      }
+    }
+  },
+  "falsifiers": {
+    "F1": {
+      "registered_wording": "rooms unchanged for 15 consecutive 60 s samples while steps rises. F1 firing does not void a cell for the router comparison.",
+      "read": "per cell",
+      "threshold_samples": 15,
+      "per_cell": {
+        "R6-1": {
+          "longest_flat_run_samples": 37,
+          "solver_rooms_flat_windows": 1,
+          "fired": true
+        },
+        "R6-2": {
+          "longest_flat_run_samples": 19,
+          "solver_rooms_flat_windows": 3,
+          "fired": true
+        },
+        "R6-3": {
+          "longest_flat_run_samples": 29,
+          "solver_rooms_flat_windows": 6,
+          "fired": true
+        },
+        "R6-4": {
+          "longest_flat_run_samples": 31,
+          "solver_rooms_flat_windows": 31,
+          "fired": true
+        },
+        "R6-5": {
+          "longest_flat_run_samples": 23,
+          "solver_rooms_flat_windows": 0,
+          "fired": true
+        },
+        "R6-6": {
+          "longest_flat_run_samples": 48,
+          "solver_rooms_flat_windows": 48,
+          "fired": true
+        }
+      },
+      "cells_fired": [
+        "R6-1",
+        "R6-2",
+        "R6-3",
+        "R6-4",
+        "R6-5",
+        "R6-6"
+      ],
+      "verdict": "FIRED in R6-1, R6-2, R6-3, R6-4, R6-5, R6-6",
+      "voids_any_cell": false
+    },
+    "F2": {
+      "registered_wording": "rooms past 200, or room_cap_hits > 0. That cell is void.",
+      "read": "per cell",
+      "per_cell": {
+        "R6-1": {
+          "rooms": 12,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R6-2": {
+          "rooms": 44,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R6-3": {
+          "rooms": 13,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R6-4": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R6-5": {
+          "rooms": 19,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R6-6": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F3": {
+      "registered_wording": "rooms <= 3 with edges_pan + edges_fade at 0 after 10 minutes. That cell is void.",
+      "read": "per cell",
+      "per_cell": {
+        "R6-1": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R6-2": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 12,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R6-3": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R6-4": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R6-5": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R6-6": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F4": {
+      "registered_wording": "No ordinal with out-degree >= 2 after 30 minutes. Reported per cell; it does not void the comparison.",
+      "read": "per cell",
+      "note": "read on each cell's end-of-run room_index.json, which for a 60-minute cell is the state at and after the 30-minute mark",
+      "per_cell": {
+        "R6-1": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            3,
+            4
+          ],
+          "fired": false
+        },
+        "R6-2": {
+          "max_out_degree": 4,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            9,
+            10,
+            11,
+            14,
+            15,
+            16,
+            18,
+            24,
+            25,
+            27,
+            29,
+            30,
+            33,
+            38,
+            40
+          ],
+          "fired": false
+        },
+        "R6-3": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            4,
+            6,
+            9,
+            11
+          ],
+          "fired": false
+        },
+        "R6-4": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            3,
+            4,
+            11
+          ],
+          "fired": false
+        },
+        "R6-5": {
+          "max_out_degree": 4,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            2,
+            3,
+            4,
+            5,
+            10
+          ],
+          "fired": false
+        },
+        "R6-6": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            2,
+            4,
+            5,
+            9,
+            11
+          ],
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F5": {
+      "registered_wording": "Any solutions > 0 whose frame witness does not pass section 3 is VOID-unwitnessed.",
+      "read": "per cell",
+      "per_cell": {
+        "R6-1": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R6-2": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R6-3": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R6-4": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R6-5": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R6-6": {
+          "solutions": 0,
+          "fired": false
+        }
+      },
+      "note": "solutions is a compile-time 0 under this profile and must never be cited as searched and found none",
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F6": {
+      "registered_wording": "Fewer distinct lit LEVEL-1 room ordinals at the 60-minute mark than run 2's 8 refutes the one-way door rule for this target. Read per cell. A single cell firing it is reported as one cell firing it, not as the rule refuted.",
+      "read": "per cell",
+      "run2_baseline_ordinals": 8,
+      "per_cell": {
+        "R6-1": {
+          "lit_level_1_ordinals_at_60": 7,
+          "fired": true
+        },
+        "R6-2": {
+          "lit_level_1_ordinals_at_60": 32,
+          "fired": false
+        },
+        "R6-3": {
+          "lit_level_1_ordinals_at_60": 9,
+          "fired": false
+        },
+        "R6-4": {
+          "lit_level_1_ordinals_at_60": 10,
+          "fired": false
+        },
+        "R6-5": {
+          "lit_level_1_ordinals_at_60": 13,
+          "fired": false
+        },
+        "R6-6": {
+          "lit_level_1_ordinals_at_60": 8,
+          "fired": false
+        }
+      },
+      "cells_fired": [
+        "R6-1"
+      ],
+      "verdict": "FIRED in R6-1",
+      "rule_refuted": false
+    },
+    "F6b": {
+      "registered_wording": "F6b does not apply. It reads the death arm, which is off in every cell.",
+      "read": "not applicable",
+      "death_arm_fields_present_on_any_row": false,
+      "verdict": "NOT APPLICABLE"
+    },
+    "F7": {
+      "registered_wording": "F7 is retired, per section 12, and no successor is registered.",
+      "read": "retired",
+      "verdict": "RETIRED"
+    },
+    "F8": {
+      "registered_wording": "F8 does not apply. It reads the death arm at the 120-minute mark; run 6 has neither.",
+      "read": "not applicable",
+      "verdict": "NOT APPLICABLE"
+    },
+    "F9": {
+      "registered_wording": "F9 does not apply. It reads the death arm at the 120-minute mark; run 6 has neither.",
+      "read": "not applicable",
+      "verdict": "NOT APPLICABLE"
+    },
+    "F1b": {
+      "registered_wording": "F1b stands and is run 6's primary, per section 11.",
+      "read": "per cell, then across arms",
+      "cell_values": {
+        "R6-1": 2,
+        "R6-2": 7,
+        "R6-3": 3,
+        "R6-4": 3,
+        "R6-5": 4,
+        "R6-6": 3
+      },
+      "verdict": "READ AS THE PRIMARY"
+    },
+    "F10": {
+      "registered_wording": "If the 95 percent confidence interval on the difference mean_on - mean_off in the primary excludes any positive effect of at least one screen, that is, if the interval's upper bound is strictly below +1.0 screens, the router is refuted for this target at --room-bias 0.25 on a 60-minute clock.",
+      "read": "per run",
+      "readable": true,
+      "threshold_upper_bound": 1.0,
+      "ci95": [
+        -3.566729,
+        6.233396
+      ],
+      "upper_bound": 6.233396,
+      "fired": false,
+      "verdict": "NOT FIRED",
+      "what_not_firing_means": "F10 not firing says the interval did not exclude a one-screen effect, which at n = 3 is nearly always true. That is the design's limit, not evidence. Neither falsifier not firing confirms the router."
+    },
+    "F11": {
+      "registered_wording": "If any router-on cell reads fewer primary screens than every router-off cell, that is if min(on_1, on_2, on_3) < min(off_1, off_2, off_3), the router is not credited for whatever the arm means show.",
+      "read": "per run",
+      "min_on": 3,
+      "min_off": 2,
+      "on_values": [
+        7,
+        3,
+        3
+      ],
+      "off_values": [
+        2,
+        3,
+        4
+      ],
+      "fired": false,
+      "verdict": "NOT FIRED",
+      "what_it_is": "a floor test. It is not a refutation. It withholds credit, and it is the one reading that can override a favourable F10 outcome."
+    }
+  },
+  "s8_observables": {
+    "near_side_share_proxy": {
+      "R6-2": {
+        "router_picks": 21750,
+        "route_macros_injected": 25340,
+        "ratio": 1.1650574712643678,
+        "band": ">=0.5"
+      },
+      "R6-4": {
+        "router_picks": 21639,
+        "route_macros_injected": 25132,
+        "ratio": 1.1614215074633762,
+        "band": ">=0.5"
+      },
+      "R6-6": {
+        "router_picks": 22088,
+        "route_macros_injected": 25591,
+        "ratio": 1.1585929011227816,
+        "band": ">=0.5"
+      }
+    },
+    "registered_reading_by_band": {
+      ">=0.5": "the near test is not the binding constraint. S-8's near claim holds at this profile's near: 24, the p = 0.40 boundary bias is the no-op the refuters described, and any router effect measured here is attributable to the room-first pick and not to the route-follow macro.",
+      "<=0.05": "the near test is selective and S-8's near claim does not hold at near: 24.",
+      "between": "reported as measured, with no verdict either way."
+    },
+    "direction_scarcity": {
+      "registered_wording": "If run 6's router-on cells read edges_pan at or near 0, the router routed on a direction signal that did not exist, and the primary difference, whatever its sign, is a measurement of the room-first pick alone.",
+      "edges_pan_per_cell": {
+        "R6-1": 2,
+        "R6-2": 6,
+        "R6-3": 0,
+        "R6-4": 0,
+        "R6-5": 1,
+        "R6-6": 0
+      },
+      "dir_cross_tab_per_cell": {
+        "R6-1": {
+          "kind=fade dir_is_null=True": 12,
+          "kind=pan dir_is_null=False": 2
+        },
+        "R6-2": {
+          "kind=fade dir_is_null=True": 58,
+          "kind=pan dir_is_null=False": 6
+        },
+        "R6-3": {
+          "kind=fade dir_is_null=True": 17
+        },
+        "R6-4": {
+          "kind=fade dir_is_null=True": 17
+        },
+        "R6-5": {
+          "kind=fade dir_is_null=True": 22,
+          "kind=pan dir_is_null=False": 1
+        },
+        "R6-6": {
+          "kind=fade dir_is_null=True": 20
+        }
+      },
+      "baseline_full_run_cross_tab": {
+        "run2_registered": {
+          "fade_null": 26,
+          "pan_notnull": 10
+        },
+        "run3": {
+          "fade_null": 24,
+          "pan_notnull": 3
+        },
+        "run4": {
+          "fade_null": 38,
+          "pan_notnull": 5
+        },
+        "run5": {
+          "fade_null": 22,
+          "pan_notnull": 3
+        }
+      }
+    }
+  },
+  "claims_that_move_in_this_phase": [],
+  "claims_note": "Section 13's ledger line is EXHIBITION and it states that no claim moves. F10 did not fire, so its registered consequence, leaving --room-bias at its default 0.0 rather than carrying it into a later run, is not triggered by a refutation. F11 did not fire. F6 fired in one cell and the registration's own wording forbids reading that as the door rule refuted. No sentence in the repo README.md or CLAIMS.md moves on these verdicts.",
+  "failed_assertions": [],
+  "status": "OK"
+}

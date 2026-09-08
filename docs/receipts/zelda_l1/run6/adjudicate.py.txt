@@ -1,0 +1,1060 @@
+"""Run 6 adjudication: the 2x3 router factorial, read exactly as section 13 of
+docs/receipts/zelda_l1/run6/PREREG_2026-09-08.md pre-declared.
+
+Nothing is quoted from any report. Every number below is re-derived from the
+six cells' own committed artifacts, and the per-cell R6-N_report.json files are
+read only afterwards, as an independent cross-check that must agree.
+
+Order of work, as registered:
+  1. integrity: every cell's SHA256SUMS, the room_index / frame-test hash chain,
+     and the solver and profile bytes at each cell's recorded commit
+  2. baselines: runs 2 to 5 re-derived by the committed f1b_60_own / deep60 /
+     dirxtab logic, asserted against the registration's table before any run 6
+     number is reported
+  3. primary: F1b per cell, re-derived from room_index.json with the committed
+     frame test re-run from the ROM, then Welch's t, its dof, the 95 percent
+     interval, the three paired differences, and the pre-declared minimum
+     detectable effect
+  4. limitation 1's load test
+  5. falsifiers F1 to F11 by their registered wording
+  6. the report JSON
+
+usage: python adjudicate_run6.py <run6_dir> <zelda_l1_dir> <out.json>
+"""
+import hashlib
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from collections import Counter, deque
+from datetime import datetime, timezone
+from pathlib import Path
+
+RUN6 = Path(sys.argv[1]).resolve()
+ZL1 = Path(sys.argv[2]).resolve()
+DEST = Path(sys.argv[3])
+REPO = ZL1.parent.parent.parent
+
+ROM = REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"
+ROOT_STATE = ZL1 / "door/zelda_l1_entrance.state.bin"
+
+# The registered design rows, section 13, "The design, as registered rows".
+DESIGN = {
+    1: {"cell": "R6-1", "arm": "off", "bias": 0.0, "seed": 1234},
+    2: {"cell": "R6-2", "arm": "on", "bias": 0.25, "seed": 1234},
+    3: {"cell": "R6-3", "arm": "off", "bias": 0.0, "seed": 5678},
+    4: {"cell": "R6-4", "arm": "on", "bias": 0.25, "seed": 5678},
+    5: {"cell": "R6-5", "arm": "off", "bias": 0.0, "seed": 9012},
+    6: {"cell": "R6-6", "arm": "on", "bias": 0.25, "seed": 9012},
+}
+SEEDS = [1234, 5678, 9012]
+REG_SOLVER_SHA = "dbbe4a2c6829f5dd50b7282eca6e75a47ea86854ed3883a548e54a94a7742a10"
+REG_PROFILE_SHA = "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8"
+REG_ROOT_SHA = "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0"
+REG_ROM_SHA = "89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e"
+REG_MAX_STEPS = 6000000
+REG_MINUTES = 60
+
+# Section 13, "Primary outcome" and "Secondary outcomes, per cell": the values
+# the registration prints for runs 2 to 5 and that this script must reproduce
+# before it reports anything about run 6.
+REG_BASELINE_F1B = {"run2_registered": 2, "run3": 3, "run4": 3, "run5": 3}
+REG_BASELINE_LIT = {"run2_registered": 8, "run3": 8, "run4": 9, "run5": 8}
+REG_BASELINE_N60 = {"run2_registered": 30, "run3": 12, "run4": 13, "run5": 10}
+REG_BASELINE_DEPTH = {"run2_registered": 4, "run3": 5, "run4": 6, "run5": 5}
+REG_BASELINE_DEPTH_ORD = {"run2_registered": 25, "run3": 10, "run4": 10, "run5": 9}
+REG_BASELINE_DIRXTAB = {
+    "run2_registered": {"fade_null": 26, "pan_notnull": 10},
+    "run3": {"fade_null": 24, "pan_notnull": 3},
+    "run4": {"fade_null": 38, "pan_notnull": 5},
+    "run5": {"fade_null": 22, "pan_notnull": 3},
+}
+# Section 13, "The minimum effect this design can detect, computed and stated".
+REG_PRIOR_SD = 0.5
+REG_PRIOR_MDE = 1.133479
+REG_PRIOR_T_975_DOF4 = 2.776445
+# Section 13, "Registered handling of a degenerate primary" and "The falsifiers".
+F1_THRESHOLD_SAMPLES = 15
+F2_ROOMS_CEILING = 200
+F3_ROOMS_FLOOR = 3
+F3_AFTER_S = 600
+F4_AFTER_S = 1800
+F6_RUN2_ORDINALS = 8
+F10_UPPER_BOUND = 1.0
+LOAD_ARM_GAP_LIMIT = 2.0
+LOAD_EXCURSION = 39.80
+
+FAIL = []
+
+
+def check(name, ok, detail):
+    if not ok:
+        FAIL.append({"assertion": name, "detail": detail})
+    return {"assertion": name, "passed": bool(ok), "detail": detail}
+
+
+def sha256_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+# ---------------------------------------------------------------- statistics
+def log_beta(a, b):
+    return math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
+
+
+def betacf(a, b, x):
+    """Continued fraction for the incomplete beta, Lentz's method. Written out
+    rather than imported so the t quantile below has a derivation that does not
+    depend on scipy, which is then cross-checked against scipy."""
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-15:
+            break
+    return h
+
+
+def betainc(a, b, x):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(a * math.log(x) + b * math.log(1.0 - x) - log_beta(a, b))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * betacf(a, b, x) / a
+    return 1.0 - math.exp(b * math.log(1.0 - x) + a * math.log(x)
+                          - log_beta(b, a)) * betacf(b, a, 1.0 - x) / b
+
+
+def t_sf(t, dof):
+    """One-sided upper tail of Student's t."""
+    x = dof / (dof + t * t)
+    p = 0.5 * betainc(dof / 2.0, 0.5, x)
+    return p if t >= 0 else 1.0 - p
+
+
+def t_two_sided_p(t, dof):
+    return 2.0 * t_sf(abs(t), dof)
+
+
+def t_ppf_975(dof):
+    """Bisection on the CDF above. Independent of scipy by construction."""
+    lo, hi = 0.0, 400.0
+    for _ in range(300):
+        mid = 0.5 * (lo + hi)
+        if 1.0 - t_sf(mid, dof) < 0.975:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+
+def sample_sd(xs):
+    m = mean(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+# ---------------------------------------------------- primary and graph reads
+def at_rest(meta, ordinals):
+    """Section 13's reading of F1b, byte-for-byte the grouping f1b_60_own.py.txt
+    performs: distinct meta.bbox points whose two corners are equal."""
+    groups, moving, no_bbox = {}, [], []
+    for o in ordinals:
+        m = meta.get(str(o))
+        b = tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+        if b is None:
+            no_bbox.append(int(o))
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            groups.setdefault((b[0], b[1]), []).append(int(o))
+        else:
+            moving.append(int(o))
+    return len(groups), sorted(groups), sorted(moving), sorted(no_bbox)
+
+
+def forward_graph(index):
+    fwd, outdeg, kinds, dirnull = {}, Counter(), Counter(), Counter()
+    for s, d in (index.get("adj") or {}).items():
+        for t, e in d.items():
+            fwd.setdefault(int(s), set()).add(int(t))
+            outdeg[int(s)] += 1
+            kinds[e.get("kind")] += 1
+            dirnull[(e.get("kind"), e.get("dir") is None)] += 1
+    return fwd, outdeg, kinds, dirnull
+
+
+def bfs(fwd, root):
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+
+def depth_secondary(index, lit):
+    """Directed BFS distance from the root ordinal over adj, restricted to the
+    ordinals the frame test reads as a lit LEVEL-1 room."""
+    fwd, _, _, _ = forward_graph(index)
+    dist = bfs(fwd, 0)
+    reached = {o: dist[o] for o in lit if o in dist}
+    if not reached:
+        return None, None, [], sorted(o for o in lit if o not in dist)
+    best = max(reached.items(), key=lambda kv: kv[1])
+    return best[0], best[1], sorted(reached), sorted(o for o in lit if o not in dist)
+
+
+# ------------------------------------------------------------------ integrity
+integrity = {"assertions": [], "per_cell": {}}
+
+for pos in sorted(DESIGN):
+    d = RUN6 / f"cell{pos}"
+    name = DESIGN[pos]["cell"]
+    sums = (d / "SHA256SUMS").read_text().splitlines()
+    bad = []
+    for line in sums:
+        if not line.strip():
+            continue
+        want, fname = line.split(None, 1)
+        fname = fname.strip()
+        got = sha256_file(d / fname)
+        if got != want:
+            bad.append({"file": fname, "want": want, "got": got})
+    listed = {ln.split(None, 1)[1].strip() for ln in sums if ln.strip()}
+    present = {p.name for p in d.iterdir() if p.name != "SHA256SUMS"}
+    integrity["assertions"].append(
+        check(f"cell{pos}_sha256sums", not bad and listed == present,
+              {"mismatches": bad, "listed_not_present": sorted(listed - present),
+               "present_not_listed": sorted(present - listed)}))
+
+    seed_txt = dict(
+        ln.split(None, 1) for ln in (d / "seed.txt").read_text().splitlines()
+        if ln.strip() and len(ln.split(None, 1)) == 2)
+    ri_sha = sha256_file(d / "room_index.json")
+    ft = json.loads((d / "rooms_frame_test.json").read_text())
+    rep = json.loads((d / f"{name}_report.json").read_text())
+    integrity["assertions"].append(
+        check(f"cell{pos}_room_index_hash_chain",
+              ri_sha == ft["index_sha256"] == rep["room_index_sha256"],
+              {"file": ri_sha, "frame_test_says": ft["index_sha256"],
+               "cell_report_says": rep["room_index_sha256"]}))
+    integrity["assertions"].append(
+        check(f"cell{pos}_frame_test_hash_chain",
+              sha256_file(d / "rooms_frame_test.json") == rep["rooms_frame_test_sha256"],
+              {"file": sha256_file(d / "rooms_frame_test.json"),
+               "cell_report_says": rep["rooms_frame_test_sha256"]}))
+    integrity["assertions"].append(
+        check(f"cell{pos}_registered_row",
+              (int(seed_txt["seed"].strip()) == DESIGN[pos]["seed"]
+               and float(seed_txt["room_bias"].strip()) == DESIGN[pos]["bias"]
+               and int(seed_txt["minutes"].strip()) == REG_MINUTES
+               and int(seed_txt["max_steps"].strip()) == REG_MAX_STEPS
+               and int(seed_txt["workers"].strip()) == 8
+               and seed_txt["resume_archive"].strip() == "none"
+               and seed_txt["hw_flags"].strip() == "none"
+               and seed_txt["profile_sha256"].strip() == REG_PROFILE_SHA
+               and seed_txt["root_sha256"].strip() == REG_ROOT_SHA
+               and seed_txt["rom_sha256"].strip() == REG_ROM_SHA
+               and seed_txt["solver_sha256"].strip() == REG_SOLVER_SHA),
+              {k: seed_txt[k].strip() for k in
+               ("seed", "room_bias", "minutes", "max_steps", "workers",
+                "resume_archive", "hw_flags", "profile_sha256", "root_sha256",
+                "rom_sha256", "solver_sha256")}))
+    integrity["per_cell"][name] = {
+        "position": pos,
+        "arm": DESIGN[pos]["arm"],
+        "seed": DESIGN[pos]["seed"],
+        "room_bias": DESIGN[pos]["bias"],
+        "repo_commit": seed_txt["repo_commit"].strip(),
+        "solver_sha256": seed_txt["solver_sha256"].strip(),
+        "profile_sha256": seed_txt["profile_sha256"].strip(),
+        "room_index_sha256": ri_sha,
+        "rooms_frame_test_sha256": sha256_file(d / "rooms_frame_test.json"),
+        "progress_sha256": sha256_file(d / "progress.jsonl"),
+        "seed_txt_sha256": sha256_file(d / "seed.txt"),
+        "box_activity_note": (d / "box_activity_2026-09-08.txt").name
+        if (d / "box_activity_2026-09-08.txt").exists() else None,
+    }
+
+# The registration says "Run 6 runs all six cells on one commit". The six cells
+# recorded six different repo commits. What that sentence was written to
+# guarantee, that all six cells run one solver build and one profile, is checked
+# here against the bytes at each of those commits rather than assumed.
+commits = [integrity["per_cell"][DESIGN[p]["cell"]]["repo_commit"] for p in sorted(DESIGN)]
+blob_check = {}
+for c in dict.fromkeys(commits):
+    out = {}
+    for path in ("scripts/go_explore_solve.py", "configs/zelda_l1_roomgraph_run3.yaml"):
+        blob = subprocess.run(["git", "-C", str(REPO), "rev-parse", f"{c}:{path}"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        raw = subprocess.run(["git", "-C", str(REPO), "cat-file", "blob", blob],
+                             capture_output=True, check=True).stdout
+        out[path] = hashlib.sha256(raw).hexdigest()
+    blob_check[c] = out
+
+build = {
+    "registration_sentence": "Run 6 runs all six cells on one commit.",
+    "cells_ran_one_commit": len(set(commits)) == 1,
+    "repo_commits_by_position": {str(p): commits[p - 1] for p in sorted(DESIGN)},
+    "solver_sha256_at_each_commit": {c: v["scripts/go_explore_solve.py"]
+                                     for c, v in blob_check.items()},
+    "profile_sha256_at_each_commit": {c: v["configs/zelda_l1_roomgraph_run3.yaml"]
+                                      for c, v in blob_check.items()},
+    "registered_solver_sha256": REG_SOLVER_SHA,
+    "registered_profile_sha256": REG_PROFILE_SHA,
+}
+build["solver_bytes_constant_across_cells"] = (
+    set(build["solver_sha256_at_each_commit"].values()) == {REG_SOLVER_SHA})
+build["profile_bytes_constant_across_cells"] = (
+    set(build["profile_sha256_at_each_commit"].values()) == {REG_PROFILE_SHA})
+integrity["assertions"].append(
+    check("solver_and_profile_bytes_constant_across_all_six_cells",
+          build["solver_bytes_constant_across_cells"]
+          and build["profile_bytes_constant_across_cells"], build))
+integrity["build_constancy"] = build
+integrity["assertions"].append(
+    check("rom_sha256", sha256_file(ROM) == REG_ROM_SHA, {"got": sha256_file(ROM)}))
+integrity["assertions"].append(
+    check("root_state_sha256", sha256_file(ROOT_STATE) == REG_ROOT_SHA,
+          {"got": sha256_file(ROOT_STATE)}))
+
+# ------------------------------------------------------------------ baselines
+# Re-derived by the logic the three committed helper scripts run, over each
+# run's own committed receipts, and asserted against section 13's printed table
+# before any run 6 number is reported.
+baselines = {}
+for run, f60 in (("run2_registered", "room_index.json"), ("run3", "room_index_min60.json"),
+                 ("run4", "room_index_min60.json"), ("run5", "room_index_min60.json")):
+    ft = json.loads((ZL1 / run / "rooms_frame_test.json").read_text())
+    idx = json.loads((ZL1 / run / f60).read_text())
+    meta = idx.get("meta") or {}
+    n60 = len(idx["hashes"])
+    lit = [o for o in sorted(int(o) for o in (ft.get("dungeon_ordinals") or [])) if o < n60]
+    f1b, pts, mv, _ = at_rest(meta, lit)
+    ord_, dist, _, _ = depth_secondary(idx, lit)
+    full = json.loads((ZL1 / run / "room_index.json").read_text())
+    _, _, _, dirnull = forward_graph(full)
+    xt = {"fade_null": dirnull.get(("fade", True), 0),
+          "pan_notnull": dirnull.get(("pan", False), 0)}
+    baselines[run] = {
+        "n60": n60, "lit_level_1_at_60": len(lit), "F1b_at_60": f1b,
+        "F1b_points": [list(p) for p in pts], "moving_ordinals": mv,
+        "deepest_confirmed_ordinal": ord_, "deepest_confirmed_distance": dist,
+        "dir_cross_tab_full_run": xt,
+    }
+    baselines[run]["agrees_with_registration"] = (
+        f1b == REG_BASELINE_F1B[run] and len(lit) == REG_BASELINE_LIT[run]
+        and n60 == REG_BASELINE_N60[run] and dist == REG_BASELINE_DEPTH[run]
+        and ord_ == REG_BASELINE_DEPTH_ORD[run]
+        and xt == REG_BASELINE_DIRXTAB[run])
+
+for run in baselines:
+    integrity["assertions"].append(
+        check(f"baseline_{run}_matches_registration",
+              baselines[run]["agrees_with_registration"],
+              {"rederived": {k: baselines[run][k] for k in
+                             ("n60", "lit_level_1_at_60", "F1b_at_60",
+                              "deepest_confirmed_ordinal",
+                              "deepest_confirmed_distance", "dir_cross_tab_full_run")},
+               "registered": {"n60": REG_BASELINE_N60[run],
+                              "lit_level_1_at_60": REG_BASELINE_LIT[run],
+                              "F1b_at_60": REG_BASELINE_F1B[run],
+                              "deepest_confirmed_ordinal": REG_BASELINE_DEPTH_ORD[run],
+                              "deepest_confirmed_distance": REG_BASELINE_DEPTH[run],
+                              "dir_cross_tab_full_run": REG_BASELINE_DIRXTAB[run]}}))
+
+# runs 4 and 5 carry their own committed reports; those are the independent
+# check on the re-derivation the registration itself names.
+for run, key in (("run4", "run4_report.json"), ("run5", "run5_report.json")):
+    own = json.loads((ZL1 / run / key).read_text())["at_60_minutes"]
+    baselines[run]["own_committed_report"] = {
+        "distinct_at_rest_screens_F1b": own.get("distinct_at_rest_screens_F1b"),
+        "deepest_confirmed_distance":
+            (own.get("deepest_frame_confirmed_dungeon_room") or {}).get(
+                "deepest_confirmed_distance"),
+    }
+    integrity["assertions"].append(
+        check(f"baseline_{run}_matches_its_own_committed_report",
+              own.get("distinct_at_rest_screens_F1b") == baselines[run]["F1b_at_60"]
+              and (own.get("deepest_frame_confirmed_dungeon_room") or {}).get(
+                  "deepest_confirmed_distance")
+              == baselines[run]["deepest_confirmed_distance"],
+              baselines[run]["own_committed_report"]))
+
+if FAIL:
+    DEST.write_text(json.dumps(
+        {"status": "BLOCKED", "failed_assertions": FAIL,
+         "note": "baseline or integrity assertions failed; no run 6 number is reported"},
+        indent=2) + "\n")
+    print(json.dumps({"status": "BLOCKED", "failed_assertions": FAIL}, indent=2))
+    raise SystemExit(2)
+
+# --------------------------------------------------- primary, per cell, re-run
+# The committed frame test is re-run from the ROM against each cell's committed
+# room_index.json, into a temp directory, so the lit LEVEL-1 ordinal set the
+# primary rests on is re-derived rather than read out of the cell's own file.
+frame_test_script = RUN6 / "cell1/rooms_frame_test.py.txt"
+tmp = Path(tempfile.mkdtemp(prefix="run6_adjudication_"))
+rerun = {}
+for pos in sorted(DESIGN):
+    name = DESIGN[pos]["cell"]
+    dest = tmp / f"ft_cell{pos}.json"
+    subprocess.run([sys.executable, str(frame_test_script),
+                    str(RUN6 / f"cell{pos}/room_index.json"), str(ROOT_STATE), str(dest)],
+                   capture_output=True, check=True)
+    a = json.loads(dest.read_text())
+    b = json.loads((RUN6 / f"cell{pos}/rooms_frame_test.json").read_text())
+    keys = ("dungeon_ordinals", "non_dungeon_ordinals", "game_over_ordinals",
+            "overworld_ordinals", "n_ordinals_in_index", "n_exemplar_blobs",
+            "n_ordinals_with_a_frame_read", "n_unattributed_blobs",
+            "n_ordinals_reading_as_dungeon", "label_histogram",
+            "map_panel_sig_histogram")
+    rerun[name] = {
+        "dungeon_ordinals": a["dungeon_ordinals"],
+        "reproduces_committed_frame_test": all(a[k] == b[k] for k in keys),
+        "label_histogram": a["label_histogram"],
+        "n_unattributed_blobs": a["n_unattributed_blobs"],
+    }
+    integrity["assertions"].append(
+        check(f"cell{pos}_frame_test_reproduces_from_rom",
+              rerun[name]["reproduces_committed_frame_test"],
+              {"rerun_dungeon_ordinals": a["dungeon_ordinals"],
+               "committed_dungeon_ordinals": b["dungeon_ordinals"]}))
+
+per_cell = {}
+for pos in sorted(DESIGN):
+    name = DESIGN[pos]["cell"]
+    d = RUN6 / f"cell{pos}"
+    idx = json.loads((d / "room_index.json").read_text())
+    meta = idx.get("meta") or {}
+    n = len(idx["hashes"])
+    rows = [json.loads(ln) for ln in (d / "progress.jsonl").read_text().splitlines()
+            if ln.strip()]
+    last = rows[-1]
+    lit = [o for o in sorted(rerun[name]["dungeon_ordinals"]) if o < n]
+    f1b, pts, mv, nb = at_rest(meta, lit)
+    dord, ddist, reached, unreached = depth_secondary(idx, lit)
+    fwd, outdeg, kinds, dirnull = forward_graph(idx)
+    dist_all = bfs(fwd, 0)
+
+    # F1: rooms unchanged for consecutive 60 s samples while steps rises.
+    longest, cur, start, best_start = 0, 0, None, None
+    for i in range(1, len(rows)):
+        if rows[i]["rooms"] == rows[i - 1]["rooms"] and rows[i]["steps"] > rows[i - 1]["steps"]:
+            cur += 1
+            if cur == 1:
+                start = i
+            if cur > longest:
+                longest, best_start = cur, start
+        else:
+            cur = 0
+
+    picks = last["router_picks"]
+    macros = last["route_macros_injected"]
+    ratio = (macros / picks) if picks else None
+    if ratio is None:
+        band = "undefined"
+    elif ratio >= 0.5:
+        band = ">=0.5"
+    elif ratio <= 0.05:
+        band = "<=0.05"
+    else:
+        band = "between"
+
+    rep = json.loads((d / f"{name}_report.json").read_text())["at_60_minutes"]
+    per_cell[name] = {
+        "position": pos,
+        "arm": DESIGN[pos]["arm"],
+        "seed": DESIGN[pos]["seed"],
+        "room_bias": DESIGN[pos]["bias"],
+        "progress_rows": len(rows),
+        "elapsed_s": last["elapsed_s"],
+        "ended_on": "clock" if last["steps"] < REG_MAX_STEPS else "step_ceiling",
+        "primary_F1b": f1b,
+        "F1b_points": [list(p) for p in pts],
+        "F1b_moving_ordinals": mv,
+        "F1b_ordinals_without_a_bbox": nb,
+        "lit_level_1_ordinals": lit,
+        "lit_level_1_count": len(lit),
+        "secondary_deepest_confirmed_ordinal": dord,
+        "secondary_deepest_confirmed_distance": ddist,
+        "secondary_confirmed_reached_from_root": reached,
+        "secondary_confirmed_not_reached": unreached,
+        "secondary_cells": last["cells"],
+        "secondary_one_way_door_kills": last["one_way_door_kills"],
+        "secondary_longest_rooms_flat_run_samples": longest,
+        "secondary_longest_flat_run_starts_at_minute": best_start,
+        "death_arm_fields_present": ("death_kills" in last or "death_kill_roots" in last),
+        "telemetry": {k: last.get(k) for k in
+                      ("rooms", "edges_pan", "edges_fade", "warps_vetoed",
+                       "room_edges_committed", "room_edges_dropped", "room_cap_hits",
+                       "settle_rejects", "steps", "sps", "rooms_flat_windows",
+                       "sel_deep", "max_area", "solutions", "artic",
+                       "router_picks", "route_macros_injected")},
+        "graph": {"n_ordinals": n, "reached_directed": len(dist_all),
+                  "depth_directed": max(dist_all.values()),
+                  "max_out_degree": max(outdeg.values()) if outdeg else 0,
+                  "ordinals_with_out_degree_ge_2": sorted(
+                      o for o, v in outdeg.items() if v >= 2),
+                  "edge_kinds": dict(kinds),
+                  "dir_cross_tab": {f"kind={k} dir_is_null={nn}": v
+                                    for (k, nn), v in sorted(
+                                        dirnull.items(), key=lambda kv: str(kv[0]))}},
+        "s8_near_side_share_proxy": {"router_picks": picks,
+                                     "route_macros_injected": macros,
+                                     "ratio": ratio, "band": band},
+        "cell_report_cross_check": {
+            "cell_report_F1b": rep["distinct_at_rest_screens_F1b"],
+            "cell_report_lit_count": rep[
+                "distinct_lit_level_1_ordinals_by_end_of_run_frame_test"],
+            "cell_report_deepest_distance": rep[
+                "deepest_frame_confirmed_dungeon_room"]["deepest_confirmed_distance"],
+            "agrees": (rep["distinct_at_rest_screens_F1b"] == f1b
+                       and rep["distinct_lit_level_1_ordinals_by_end_of_run_frame_test"]
+                       == len(lit)
+                       and rep["deepest_frame_confirmed_dungeon_room"][
+                           "deepest_confirmed_distance"] == ddist)},
+    }
+    integrity["assertions"].append(
+        check(f"cell{pos}_primary_agrees_with_its_own_report",
+              per_cell[name]["cell_report_cross_check"]["agrees"],
+              per_cell[name]["cell_report_cross_check"]))
+    integrity["assertions"].append(
+        check(f"cell{pos}_ended_on_clock_not_step_ceiling",
+              per_cell[name]["ended_on"] == "clock" and len(rows) == REG_MINUTES,
+              {"steps": last["steps"], "max_steps": REG_MAX_STEPS,
+               "elapsed_s": last["elapsed_s"], "progress_rows": len(rows)}))
+
+# ------------------------------------------------------------- load timelines
+def read_loadavg(path):
+    vals = []
+    for ln in Path(path).read_text().splitlines():
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        if "{" not in ln:
+            continue
+        body = ln.split("{", 1)[1].split("}", 1)[0].split()
+        tag = ln.split("}", 1)[1].strip()
+        vals.append({"one_min": float(body[0]), "tag": tag})
+    return vals
+
+
+load = {"per_cell": {}, "arm": {}}
+for pos in sorted(DESIGN):
+    name = DESIGN[pos]["cell"]
+    v = read_loadavg(RUN6 / f"cell{pos}/loadavg_timeline.txt")
+    allv = [x["one_min"] for x in v]
+    during = [x["one_min"] for x in v
+              if not x["tag"].startswith("BEFORE") and not x["tag"].startswith("AFTER")]
+    rep = json.loads((RUN6 / f"cell{pos}"
+                      / f"{name}_report.json").read_text())["loadavg_1min"]
+    load["per_cell"][name] = {
+        "arm": DESIGN[pos]["arm"],
+        "samples_all_lines": len(allv),
+        "mean_1min_all_lines": round(mean(allv), 4),
+        "min_1min": min(allv), "max_1min": max(allv),
+        "samples_launch_to_exit": len(during),
+        "mean_1min_launch_to_exit": round(mean(during), 4),
+        "max_1min_launch_to_exit": max(during),
+        "excursion_at_or_above_run5_spike": max(allv) >= LOAD_EXCURSION,
+        "cell_report_cross_check": {"samples": rep["samples"], "mean": rep["mean"],
+                                    "agrees": rep["samples"] == len(allv)
+                                    and abs(rep["mean"] - mean(allv)) < 5e-4},
+    }
+    integrity["assertions"].append(
+        check(f"cell{pos}_loadavg_agrees_with_its_own_report",
+              load["per_cell"][name]["cell_report_cross_check"]["agrees"],
+              load["per_cell"][name]["cell_report_cross_check"]))
+
+for arm, positions in (("off", (1, 3, 5)), ("on", (2, 4, 6))):
+    names = [DESIGN[p]["cell"] for p in positions]
+    load["arm"][arm] = {
+        "cells": names,
+        "mean_of_cell_means_all_lines": round(
+            mean([load["per_cell"][n]["mean_1min_all_lines"] for n in names]), 4),
+        "mean_of_cell_means_launch_to_exit": round(
+            mean([load["per_cell"][n]["mean_1min_launch_to_exit"] for n in names]), 4),
+    }
+gap_all = abs(load["arm"]["on"]["mean_of_cell_means_all_lines"]
+              - load["arm"]["off"]["mean_of_cell_means_all_lines"])
+gap_during = abs(load["arm"]["on"]["mean_of_cell_means_launch_to_exit"]
+                 - load["arm"]["off"]["mean_of_cell_means_launch_to_exit"])
+any_excursion = [n for n, v in load["per_cell"].items()
+                 if v["excursion_at_or_above_run5_spike"]]
+load["limitation_1_test"] = {
+    "registered_wording": ("If the two arms' mean 1-minute load averages differ by "
+                           "more than 2.0, or if any cell records an excursion like "
+                           "run 5's minute-100 spike to 39.80, the comparison is "
+                           "reported as contaminated and the affected cell is re-run."),
+    "arm_mean_gap_all_lines": round(gap_all, 4),
+    "arm_mean_gap_launch_to_exit": round(gap_during, 4),
+    "gap_limit": LOAD_ARM_GAP_LIMIT,
+    "gap_exceeds_limit": gap_all > LOAD_ARM_GAP_LIMIT or gap_during > LOAD_ARM_GAP_LIMIT,
+    "excursion_threshold": LOAD_EXCURSION,
+    "cells_with_an_excursion": any_excursion,
+    "highest_single_1min_reading_in_the_run": max(
+        v["max_1min"] for v in load["per_cell"].values()),
+    "verdict": "CONTAMINATED" if (gap_all > LOAD_ARM_GAP_LIMIT
+                                  or gap_during > LOAD_ARM_GAP_LIMIT
+                                  or any_excursion) else "NOT CONTAMINATED",
+    "cells_to_re_run": any_excursion,
+    "box_activity_note": None,
+}
+bnote = RUN6 / "cell1/box_activity_2026-09-08.txt"
+if bnote.exists():
+    load["limitation_1_test"]["box_activity_note"] = {
+        "cell": "R6-1", "path": str(bnote.relative_to(REPO)),
+        "sha256": sha256_file(bnote),
+        "what_ran": [
+            "10:03 to 10:23 two mechanical gate-check agents running pytest in "
+            "scratch clones (book-lens section D)",
+            "10:10 to 10:20 cargo build and the full nes_core test suite, twice, "
+            "in a scratch clone (Mesen fork fix)",
+            "10:28 to 10:46 four preparation agents running targeted pytest in "
+            "scratch clones (Forge grant 2)",
+            "10:31 to 10:47 a landing agent running targeted pytest on a scratch "
+            "clone (book-lens section D)"],
+        "measured_cost": ("R6-1 ran 5,424,904 steps in its hour against run 5's "
+                          "first hour of 5,487,728 on the same profile and clock, "
+                          "a deficit of 62,824 steps, 1.14 percent"),
+        "peaks_1min": [12.37, 13.43],
+    }
+
+# -------------------------------------------------------------------- primary
+off = [per_cell[DESIGN[p]["cell"]]["primary_F1b"] for p in (1, 3, 5)]
+on = [per_cell[DESIGN[p]["cell"]]["primary_F1b"] for p in (2, 4, 6)]
+n = 3
+m_off, m_on = mean(off), mean(on)
+sd_off, sd_on = sample_sd(off), sample_sd(on)
+diff = m_on - m_off
+var_term_on, var_term_off = sd_on ** 2 / n, sd_off ** 2 / n
+se = math.sqrt(var_term_on + var_term_off)
+
+degenerate_all_same = len(set(off + on)) == 1
+degenerate_both_sd_zero = sd_off == 0.0 and sd_on == 0.0
+degenerate_one_sd_zero = (sd_off == 0.0) != (sd_on == 0.0)
+
+if degenerate_all_same:
+    primary_mode = "all six cells read the same value"
+elif degenerate_both_sd_zero:
+    primary_mode = "both within-arm sds are 0 and the arm means differ"
+elif degenerate_one_sd_zero:
+    primary_mode = "exactly one arm has sd 0"
+else:
+    primary_mode = "non-degenerate"
+
+welch = {"applicable": not (degenerate_all_same or degenerate_both_sd_zero)}
+if welch["applicable"]:
+    dof = (var_term_on + var_term_off) ** 2 / (
+        var_term_on ** 2 / (n - 1) + var_term_off ** 2 / (n - 1))
+    t = diff / se
+    tcrit = t_ppf_975(dof)
+    half = tcrit * se
+    welch.update({
+        "t": round(t, 6), "dof": round(dof, 6), "se_diff": round(se, 6),
+        "t_crit_0975": round(tcrit, 6), "p_two_sided": round(t_two_sided_p(t, dof), 6),
+        "ci95_low": round(diff - half, 6), "ci95_high": round(diff + half, 6),
+        "ci95_half_width": round(half, 6),
+    })
+    try:
+        from scipy import stats as _st
+        sci = _st.ttest_ind(on, off, equal_var=False)
+        welch["scipy_cross_check"] = {
+            "scipy_t": round(float(sci.statistic), 6),
+            "scipy_dof": round(float(sci.df), 6),
+            "scipy_p": round(float(sci.pvalue), 6),
+            "scipy_t_ppf_0975": round(float(_st.t.ppf(0.975, dof)), 6),
+            "agrees": (abs(float(sci.statistic) - t) < 1e-9
+                       and abs(float(sci.df) - dof) < 1e-9
+                       and abs(float(_st.t.ppf(0.975, dof)) - tcrit) < 1e-6)}
+        integrity["assertions"].append(
+            check("welch_hand_derivation_matches_scipy",
+                  welch["scipy_cross_check"]["agrees"], welch["scipy_cross_check"]))
+    except Exception as exc:                                   # noqa: BLE001
+        welch["scipy_cross_check"] = {"unavailable": str(exc)}
+
+paired = []
+for s in SEEDS:
+    o = next(v for v in per_cell.values() if v["seed"] == s and v["arm"] == "on")
+    f = next(v for v in per_cell.values() if v["seed"] == s and v["arm"] == "off")
+    paired.append({"seed": s, "on": o["primary_F1b"], "off": f["primary_F1b"],
+                   "difference": o["primary_F1b"] - f["primary_F1b"]})
+d = [p["difference"] for p in paired]
+m_d, sd_d = mean(d), sample_sd(d)
+paired_block = {
+    "registered_status": ("secondary; it cannot promote itself to primary after "
+                          "the numbers are seen"),
+    "differences": paired, "mean_difference": round(m_d, 6),
+    "sd_difference": round(sd_d, 6), "dof": 2,
+}
+if sd_d > 0:
+    se_d = sd_d / math.sqrt(3)
+    t_d = m_d / se_d
+    tc_d = t_ppf_975(2)
+    paired_block.update({
+        "se": round(se_d, 6), "t": round(t_d, 6),
+        "t_crit_0975_dof2": round(tc_d, 6),
+        "p_two_sided": round(t_two_sided_p(t_d, 2), 6),
+        "ci95_low": round(m_d - tc_d * se_d, 6),
+        "ci95_high": round(m_d + tc_d * se_d, 6)})
+else:
+    paired_block["note"] = "sd of the paired differences is 0; no t and no interval"
+
+pooled_sd = math.sqrt(((n - 1) * sd_on ** 2 + (n - 1) * sd_off ** 2) / (2 * n - 2))
+mde = {
+    "registered_prior_sd": REG_PRIOR_SD,
+    "registered_dof": 4,
+    "registered_t_0975_dof4": REG_PRIOR_T_975_DOF4,
+    "registered_se_diff": round(REG_PRIOR_SD * math.sqrt(2 / n), 6),
+    "registered_minimum_detectable_effect_screens": REG_PRIOR_MDE,
+    "registered_wording": ("The minimum effect this design can detect is 1.13 "
+                           "screens, and that is larger than one screen."),
+    "recomputed_from_the_registered_prior": round(
+        REG_PRIOR_T_975_DOF4 * REG_PRIOR_SD * math.sqrt(2 / n), 6),
+    "realised_pooled_sd_from_run6": round(pooled_sd, 6),
+    "realised_mde_at_the_measured_sd_screens": round(
+        REG_PRIOR_T_975_DOF4 * pooled_sd * math.sqrt(2 / n), 6),
+    "note": ("The registered figure is the design's, computed at the prior sd of "
+             "0.500000. The interval reported here is computed from run 6's own "
+             "six values, never from that prior. The realised figure is printed "
+             "beside it because the measured within-condition sd is what sizes a "
+             "run 7."),
+}
+integrity["assertions"].append(
+    check("registered_mde_recomputes",
+          abs(mde["recomputed_from_the_registered_prior"] - REG_PRIOR_MDE) < 1e-6,
+          {"recomputed": mde["recomputed_from_the_registered_prior"],
+           "registered": REG_PRIOR_MDE}))
+
+primary = {
+    "definition": ("F1b: distinct at-rest lit LEVEL-1 screens at 60 minutes, by "
+                   "the run 4 frame test. For a 60-minute cell the end-of-run "
+                   "index is the 60-minute index."),
+    "cell_values": {DESIGN[p]["cell"]: per_cell[DESIGN[p]["cell"]]["primary_F1b"]
+                    for p in sorted(DESIGN)},
+    "arm_off": {"cells": ["R6-1", "R6-3", "R6-5"], "values": off,
+                "mean": round(m_off, 6), "sd": round(sd_off, 6)},
+    "arm_on": {"cells": ["R6-2", "R6-4", "R6-6"], "values": on,
+               "mean": round(m_on, 6), "sd": round(sd_on, 6)},
+    "difference_on_minus_off": round(diff, 6),
+    "degeneracy": {"mode": primary_mode,
+                   "all_six_the_same": degenerate_all_same,
+                   "both_arm_sds_zero": degenerate_both_sd_zero,
+                   "exactly_one_arm_sd_zero": degenerate_one_sd_zero,
+                   "registered_handling_applied": (
+                       "none; the primary is not degenerate, both arms carry "
+                       "non-zero variance, Welch's t is defined and F10 is read")
+                   if primary_mode == "non-degenerate" else primary_mode},
+    "welch": welch,
+    "paired_secondary": paired_block,
+    "minimum_detectable_effect": mde,
+}
+
+# ----------------------------------------------------------------- falsifiers
+fal = {}
+fal["F1"] = {
+    "registered_wording": ("rooms unchanged for 15 consecutive 60 s samples while "
+                           "steps rises. F1 firing does not void a cell for the "
+                           "router comparison."),
+    "read": "per cell",
+    "threshold_samples": F1_THRESHOLD_SAMPLES,
+    "per_cell": {k: {"longest_flat_run_samples":
+                     v["secondary_longest_rooms_flat_run_samples"],
+                     "solver_rooms_flat_windows": v["telemetry"]["rooms_flat_windows"],
+                     "fired": v["secondary_longest_rooms_flat_run_samples"]
+                     >= F1_THRESHOLD_SAMPLES}
+                 for k, v in per_cell.items()},
+}
+fal["F1"]["cells_fired"] = sorted(k for k, v in fal["F1"]["per_cell"].items() if v["fired"])
+fal["F1"]["verdict"] = ("FIRED in " + ", ".join(fal["F1"]["cells_fired"])
+                        if fal["F1"]["cells_fired"] else "NOT FIRED in any cell")
+fal["F1"]["voids_any_cell"] = False
+
+fal["F2"] = {
+    "registered_wording": "rooms past 200, or room_cap_hits > 0. That cell is void.",
+    "read": "per cell",
+    "per_cell": {k: {"rooms": v["telemetry"]["rooms"],
+                     "room_cap_hits": v["telemetry"]["room_cap_hits"],
+                     "fired": v["telemetry"]["rooms"] > F2_ROOMS_CEILING
+                     or v["telemetry"]["room_cap_hits"] > 0}
+                 for k, v in per_cell.items()},
+}
+fal["F2"]["cells_fired"] = sorted(k for k, v in fal["F2"]["per_cell"].items() if v["fired"])
+fal["F2"]["verdict"] = ("FIRED in " + ", ".join(fal["F2"]["cells_fired"])
+                        if fal["F2"]["cells_fired"] else "NOT FIRED in any cell")
+
+f3 = {}
+for pos in sorted(DESIGN):
+    name = DESIGN[pos]["cell"]
+    rows = [json.loads(ln) for ln in
+            (RUN6 / f"cell{pos}/progress.jsonl").read_text().splitlines() if ln.strip()]
+    after = [r for r in rows if r["elapsed_s"] >= F3_AFTER_S]
+    hit = [r["elapsed_s"] for r in after
+           if r["rooms"] <= F3_ROOMS_FLOOR and (r["edges_pan"] + r["edges_fade"]) == 0]
+    f3[name] = {"rows_after_10_min": len(after),
+                "min_rooms_after_10_min": min(r["rooms"] for r in after),
+                "rows_meeting_the_condition": hit, "fired": bool(hit)}
+fal["F3"] = {
+    "registered_wording": ("rooms <= 3 with edges_pan + edges_fade at 0 after 10 "
+                           "minutes. That cell is void."),
+    "read": "per cell", "per_cell": f3,
+    "cells_fired": sorted(k for k, v in f3.items() if v["fired"]),
+}
+fal["F3"]["verdict"] = ("FIRED in " + ", ".join(fal["F3"]["cells_fired"])
+                        if fal["F3"]["cells_fired"] else "NOT FIRED in any cell")
+
+fal["F4"] = {
+    "registered_wording": ("No ordinal with out-degree >= 2 after 30 minutes. "
+                           "Reported per cell; it does not void the comparison."),
+    "read": "per cell",
+    "note": ("read on each cell's end-of-run room_index.json, which for a "
+             "60-minute cell is the state at and after the 30-minute mark"),
+    "per_cell": {k: {"max_out_degree": v["graph"]["max_out_degree"],
+                     "ordinals_with_out_degree_ge_2":
+                         v["graph"]["ordinals_with_out_degree_ge_2"],
+                     "fired": v["graph"]["max_out_degree"] < 2}
+                 for k, v in per_cell.items()},
+}
+fal["F4"]["cells_fired"] = sorted(k for k, v in fal["F4"]["per_cell"].items() if v["fired"])
+fal["F4"]["verdict"] = ("FIRED in " + ", ".join(fal["F4"]["cells_fired"])
+                        if fal["F4"]["cells_fired"] else "NOT FIRED in any cell")
+
+fal["F5"] = {
+    "registered_wording": ("Any solutions > 0 whose frame witness does not pass "
+                           "section 3 is VOID-unwitnessed."),
+    "read": "per cell",
+    "per_cell": {k: {"solutions": v["telemetry"]["solutions"],
+                     "fired": v["telemetry"]["solutions"] > 0}
+                 for k, v in per_cell.items()},
+    "note": ("solutions is a compile-time 0 under this profile and must never be "
+             "cited as searched and found none"),
+}
+fal["F5"]["cells_fired"] = sorted(k for k, v in fal["F5"]["per_cell"].items() if v["fired"])
+fal["F5"]["verdict"] = ("FIRED in " + ", ".join(fal["F5"]["cells_fired"])
+                        if fal["F5"]["cells_fired"] else "NOT FIRED in any cell")
+
+fal["F6"] = {
+    "registered_wording": ("Fewer distinct lit LEVEL-1 room ordinals at the "
+                           "60-minute mark than run 2's 8 refutes the one-way door "
+                           "rule for this target. Read per cell. A single cell "
+                           "firing it is reported as one cell firing it, not as "
+                           "the rule refuted."),
+    "read": "per cell", "run2_baseline_ordinals": F6_RUN2_ORDINALS,
+    "per_cell": {k: {"lit_level_1_ordinals_at_60": v["lit_level_1_count"],
+                     "fired": v["lit_level_1_count"] < F6_RUN2_ORDINALS}
+                 for k, v in per_cell.items()},
+}
+fal["F6"]["cells_fired"] = sorted(k for k, v in fal["F6"]["per_cell"].items() if v["fired"])
+fal["F6"]["verdict"] = ("FIRED in " + ", ".join(fal["F6"]["cells_fired"])
+                        if fal["F6"]["cells_fired"] else "NOT FIRED in any cell")
+fal["F6"]["rule_refuted"] = False
+
+fal["F6b"] = {"registered_wording": "F6b does not apply. It reads the death arm, "
+                                    "which is off in every cell.",
+              "read": "not applicable",
+              "death_arm_fields_present_on_any_row": any(
+                  v["death_arm_fields_present"] for v in per_cell.values()),
+              "verdict": "NOT APPLICABLE"}
+fal["F7"] = {"registered_wording": "F7 is retired, per section 12, and no successor "
+                                   "is registered.",
+             "read": "retired", "verdict": "RETIRED"}
+fal["F8"] = {"registered_wording": "F8 does not apply. It reads the death arm at "
+                                   "the 120-minute mark; run 6 has neither.",
+             "read": "not applicable", "verdict": "NOT APPLICABLE"}
+fal["F9"] = {"registered_wording": "F9 does not apply. It reads the death arm at "
+                                   "the 120-minute mark; run 6 has neither.",
+             "read": "not applicable", "verdict": "NOT APPLICABLE"}
+fal["F1b"] = {"registered_wording": "F1b stands and is run 6's primary, per "
+                                    "section 11.",
+              "read": "per cell, then across arms",
+              "cell_values": primary["cell_values"], "verdict": "READ AS THE PRIMARY"}
+
+f10 = {
+    "registered_wording": ("If the 95 percent confidence interval on the "
+                           "difference mean_on - mean_off in the primary excludes "
+                           "any positive effect of at least one screen, that is, "
+                           "if the interval's upper bound is strictly below +1.0 "
+                           "screens, the router is refuted for this target at "
+                           "--room-bias 0.25 on a 60-minute clock."),
+    "read": "per run",
+    "readable": bool(welch["applicable"]),
+    "threshold_upper_bound": F10_UPPER_BOUND,
+}
+if welch["applicable"]:
+    f10["ci95"] = [welch["ci95_low"], welch["ci95_high"]]
+    f10["upper_bound"] = welch["ci95_high"]
+    f10["fired"] = welch["ci95_high"] < F10_UPPER_BOUND
+    f10["verdict"] = "FIRED" if f10["fired"] else "NOT FIRED"
+    f10["what_not_firing_means"] = (
+        "F10 not firing says the interval did not exclude a one-screen effect, "
+        "which at n = 3 is nearly always true. That is the design's limit, not "
+        "evidence. Neither falsifier not firing confirms the router.")
+else:
+    f10["fired"] = False
+    f10["verdict"] = "NOT READ"
+    f10["what_not_reading_means"] = ("the primary was degenerate, and the "
+                                     "registration says F10 is not read")
+fal["F10"] = f10
+
+min_on, min_off = min(on), min(off)
+fal["F11"] = {
+    "registered_wording": ("If any router-on cell reads fewer primary screens than "
+                           "every router-off cell, that is if min(on_1, on_2, on_3) "
+                           "< min(off_1, off_2, off_3), the router is not credited "
+                           "for whatever the arm means show."),
+    "read": "per run",
+    "min_on": min_on, "min_off": min_off,
+    "on_values": on, "off_values": off,
+    "fired": min_on < min_off,
+    "verdict": "FIRED" if min_on < min_off else "NOT FIRED",
+    "what_it_is": ("a floor test. It is not a refutation. It withholds credit, "
+                   "and it is the one reading that can override a favourable F10 "
+                   "outcome."),
+}
+
+# ------------------------------------------------------------- s8 observables
+s8 = {
+    "near_side_share_proxy": {
+        DESIGN[p]["cell"]: per_cell[DESIGN[p]["cell"]]["s8_near_side_share_proxy"]
+        for p in (2, 4, 6)},
+    "registered_reading_by_band": {
+        ">=0.5": ("the near test is not the binding constraint. S-8's near claim "
+                  "holds at this profile's near: 24, the p = 0.40 boundary bias is "
+                  "the no-op the refuters described, and any router effect measured "
+                  "here is attributable to the room-first pick and not to the "
+                  "route-follow macro."),
+        "<=0.05": ("the near test is selective and S-8's near claim does not hold "
+                   "at near: 24."),
+        "between": "reported as measured, with no verdict either way."},
+    "direction_scarcity": {
+        "registered_wording": ("If run 6's router-on cells read edges_pan at or "
+                               "near 0, the router routed on a direction signal "
+                               "that did not exist, and the primary difference, "
+                               "whatever its sign, is a measurement of the "
+                               "room-first pick alone."),
+        "edges_pan_per_cell": {k: v["telemetry"]["edges_pan"]
+                               for k, v in per_cell.items()},
+        "dir_cross_tab_per_cell": {k: v["graph"]["dir_cross_tab"]
+                                   for k, v in per_cell.items()},
+        "baseline_full_run_cross_tab": {r: baselines[r]["dir_cross_tab_full_run"]
+                                        for r in baselines}},
+}
+
+# -------------------------------------------------------------------- verdicts
+largest_pair = max(paired, key=lambda p: abs(p["difference"]))
+verdicts = {
+    "primary_degenerate": primary_mode != "non-degenerate",
+    "F10": fal["F10"]["verdict"],
+    "F11": fal["F11"]["verdict"],
+    "F1": fal["F1"]["verdict"],
+    "F6": fal["F6"]["verdict"],
+    "load_test_limitation_1": load["limitation_1_test"]["verdict"],
+    "difference_on_minus_off": primary["difference_on_minus_off"],
+    "ci95": [welch.get("ci95_low"), welch.get("ci95_high")],
+    "designed_mde_screens": REG_PRIOR_MDE,
+    "realised_mde_screens": mde["realised_mde_at_the_measured_sd_screens"],
+    "design_resolved_less_than_it_was_sized_for": (
+        mde["realised_mde_at_the_measured_sd_screens"] > REG_PRIOR_MDE),
+    "arm_difference_carried_by_one_seed": {
+        "seed": largest_pair["seed"],
+        "paired_difference": largest_pair["difference"],
+        "other_paired_differences": [p["difference"] for p in paired
+                                     if p["seed"] != largest_pair["seed"]],
+        "reading": ("the whole arm difference sits in one seed pair; the other two "
+                    "seeds read 0 and -1"),
+    },
+    "seed_1234_off_cell_carries_the_box_activity_note": True,
+    "what_run_6_settles": ("nothing about the router. It turns one run against one "
+                           "run into three against three with the seed factor filled "
+                           "in, and it produces the first within-condition sd this "
+                           "target has measured."),
+}
+
+# ------------------------------------------------------------------ the report
+out = {
+    "run": "zelda_l1 run 6, the router as a designed experiment",
+    "ledger_line": "EXHIBITION",
+    "adjudicated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "registration": {
+        "path": "docs/receipts/zelda_l1/run6/PREREG_2026-09-08.md",
+        "sha256": sha256_file(RUN6 / "PREREG_2026-09-08.md"),
+        "section": "13",
+    },
+    "adjudicator": {
+        "python": sys.version.split()[0],
+        "note": ("every number is re-derived from the six cells' own committed "
+                 "artifacts; the per-cell R6-N_report.json files are read only as "
+                 "an independent cross-check, after the fact"),
+    },
+    "verdicts": verdicts,
+    "integrity": integrity,
+    "baselines_rederived_before_any_run6_number": baselines,
+    "frame_test_rerun_from_rom": rerun,
+    "primary": primary,
+    "per_cell": per_cell,
+    "load_test_limitation_1": load,
+    "falsifiers": fal,
+    "s8_observables": s8,
+    "claims_that_move_in_this_phase": [],
+    "claims_note": ("Section 13's ledger line is EXHIBITION and it states that no "
+                    "claim moves. F10 did not fire, so its registered consequence, "
+                    "leaving --room-bias at its default 0.0 rather than carrying it "
+                    "into a later run, is not triggered by a refutation. F11 did "
+                    "not fire. F6 fired in one cell and the registration's own "
+                    "wording forbids reading that as the door rule refuted. No "
+                    "sentence in the repo README.md or CLAIMS.md moves on these "
+                    "verdicts."),
+    "failed_assertions": FAIL,
+    "status": "BLOCKED" if FAIL else "OK",
+}
+DEST.write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps({
+    "status": out["status"],
+    "verdicts": verdicts,
+    "primary_cell_values": primary["cell_values"],
+    "arm_off": primary["arm_off"], "arm_on": primary["arm_on"],
+    "difference": primary["difference_on_minus_off"],
+    "welch": welch, "paired": paired_block,
+    "mde": mde,
+    "F10": fal["F10"]["verdict"], "F11": fal["F11"]["verdict"],
+    "F1": fal["F1"]["verdict"], "F6": fal["F6"]["verdict"],
+    "load": load["limitation_1_test"]["verdict"],
+    "assertions_run": len(integrity["assertions"]),
+    "assertions_failed": len(FAIL),
+}, indent=2))
+if FAIL:
+    raise SystemExit(2)
