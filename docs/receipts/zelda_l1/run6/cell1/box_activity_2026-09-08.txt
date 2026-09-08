@@ -1,0 +1,31 @@
+# Box activity during run 6 cell R6-1, and what it cost, re-derived from progress.jsonl
+#
+# Cell R6-1 ran 2026-09-08 10:05:38 to 11:05:40 local (17:05:38Z to 18:05:40Z).
+# The following ran on the same 16-core box during the cell, none of it part of run 6
+# (times local, from the orchestration transcripts and scratch file mtimes):
+#   10:03 to 10:23  two mechanical gate-check agents running pytest in scratch clones (book-lens section D)
+#   10:10 to 10:20  cargo build and the full nes_core test suite, twice, in a scratch clone (Mesen fork fix)
+#   10:28 to 10:46  four preparation agents running targeted pytest in scratch clones (Forge grant 2)
+#   10:31 to 10:47  a landing agent running targeted pytest on a scratch clone (book-lens section D)
+# loadavg_timeline.txt in this directory is the registered record; its 1-minute peaks are 12.37 (10:15)
+# and 13.43 (10:40) against 8.0 to 8.9 with the solver alone. Section 13, limitation 1, names two
+# re-run triggers: arm-mean 1-minute load averages more than 2.0 apart, or an excursion like run 5's
+# 39.80. Neither is met by this cell alone; the arm-mean test is read at the run-level adjudication.
+#
+# Cost, measured: cumulative steps per second from progress.jsonl, cell R6-1 against run 5's first hour
+# (same profile, same clock, run 5 on a box with nothing else running). Instantaneous rate per 10-minute
+# window is (steps_end - steps_start) / 600.
+window_min  r6_1_steps_end  r6_1_rate  run5_steps_end  run5_rate  r6_1_minus_run5_pct
+ 0-10              876200     1460.3          917624     1529.4     -4.51
+10-20             1773312     1495.2         1837056     1532.4     -2.43
+20-30             2690496     1528.6         2719744     1471.1     +3.91
+30-40             3581328     1484.7         3641432     1536.1     -3.35
+40-50             4503040     1536.2         4564312     1538.1     -0.13
+50-60             5424904     1536.4         5487728     1539.0     -0.17
+hour_total  r6_1=5424904  run5_first_hour=5487728  deficit=62824 steps = 1.14 percent of run 5's hour
+# The deficit sits in minutes 0 to 20 (the cargo and gate-check window, -4.5 and -2.4 percent) and in
+# minutes 30 to 40 (the four preparation agents and the landing agent, loadavg 13.43 at 10:40, -3.4 percent).
+# Minutes 40 to 60 are within 0.2 percent of run 5. Minutes 20 to 30 read faster than run 5 because run 5's
+# own rate dipped in that window (1471 against its 1530 to 1539 elsewhere), not because this cell sped up.
+# This note was written after analyze.sh had computed the cell's primary; the cell's standing does not
+# depend on the note, which only records what the registered timeline already shows and what it cost.

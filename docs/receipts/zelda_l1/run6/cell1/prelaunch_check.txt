@@ -1,0 +1,9 @@
+# pre-launch record for run 6 cell R6-1
+checked_utc 2026-09-08T17:05:38Z
+loadavg_raw { 2.39 4.27 7.26 }
+loadavg_1min 2.39
+loadavg_1min_limit 8
+loadavg_under_limit true
+pgrep_f_go_explore_solve_raw 79779
+  pid 79779 command /bin/zsh -c source /Users/stits/.claude/shell-snapshots/snapshot-zsh-1788447621944-4zqi0y.sh 2>/dev/null || true && export DEEP_SESSION_ID=2bce9d97-715b-4e0e-8b62-a48d7a1b5ad8\012export CLAUDE_TRANSCRIPT_PATH=/Users/stits/.claude/projects/-Users-stits-Documents-personal-os/2bce9d97-715b-4e0e-8b62-a48d7a1b5ad8.jsonl\012: && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval 'until [ "$(pgrep -f go_explore_solve | wc -l | tr -d '"'"' '"'"')" != "0" ]; do sleep 15; done\012echo "RUN 6 CELL 1 SOLVER LIVE at $(date '"'"'+%H:%M:%S'"'"'): $(ps -axo command | grep go_explore_solve | grep -v grep | head -1 | grep -o -E '"'"'\-\-(room-bias|seed|minutes|workers) [^ ]*'"'"' | tr '"'"'\n'"'"' '"'"' '"'"')"' < /dev/null && pwd -P >| /tmp/claude-ee53-cwd
+solver_processes_running 0
