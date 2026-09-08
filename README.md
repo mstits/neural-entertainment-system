@@ -204,6 +204,25 @@ hashes from both sides: `docs/receipts/parity/smb_full_2026-09-03/`
 above is unchanged and still stands on its own receipt; it covers 9.6% of the
 tape, which is why it did not see this.
 
+**Forward correction, 2026-09-08: the fork is attributed, and it is ours.** The
+divergence past 4-3 is a replay drift in nes_core's handling of the frame
+boundary, not a fidelity gap in either core's CPU or PPU.
+`NESEnvironment::advance_one_frame` (`nes_core/src/python.rs:1031`) runs a fixed
+29,781 CPU cycles per env step while an NTSC frame is 29,780.5, so both the
+per-frame RAM snapshot and the button-mask write creep forward through the PPU
+frame at 1.5 dots per frame. The first divergent byte lands at frame 55,099
+(cosmetic, a stack push caught mid-instruction); at frame ~57,080 the input
+write crosses SMB's controller strobe and the open-loop tape is read one game
+frame late, which is what kills it. Measured on both emulators on this machine
+and checked by two independent refuters. The correction also runs the other way:
+at the right row alignment (offset +1, 27,714 byte-exact rows against the 2 the
+2026-09-03 run selected) parity through 4-3 is **byte exact** at all fifteen
+agreeing boundaries, not "8 to 10 differing RAM bytes". The divergent region is
+unchanged, the tape still does not hold past 4-3, and `parity_held` is still
+`false`. Receipt: `docs/receipts/mesen/fork_54536_2026-09-08.md`. A fix is
+prepared and queued, not landed
+(`docs/receipts/mesen/fork_54536_2026-09-08.diff.txt`).
+
 The core is never claimed byte-identical to Mesen. The honest gap (the full
 public blargg gauntlet is not yet run end-to-end as a gate) is stated in
 *Accuracy status* below.
