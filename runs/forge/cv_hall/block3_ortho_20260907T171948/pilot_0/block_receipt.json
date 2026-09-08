@@ -1,0 +1,32 @@
+{
+  "abort_reason": null,
+  "aborted": false,
+  "attended_hours": null,
+  "attended_source": "unreviewed",
+  "banked": [],
+  "cycle_id": "block3_ortho_20260907T171948-pilot_0",
+  "ended": "2026-09-08T00:37:32",
+  "fabricated_clears_unretracted": 0,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+  "positive_control": {
+    "banked_from_reset": 0,
+    "caught": false,
+    "injected": false,
+    "injected_done": false,
+    "injected_sha": null,
+    "root_sha_at_trip": null
+  },
+  "quarantined_solutions": null,
+  "ratio_machine_per_attended": null,
+  "ratio_ok": false,
+  "ratio_reason": "no covering declaration",
+  "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/block3_ortho_20260907T171948/pilot_0/block_receipt.json",
+  "root_state_path": "/Users/stits/Documents/macos-emulation-and-training/runs/cv_chain_hw2/entrances/entrance_after_2.state",
+  "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "run_lock_hours": 0.2778,
+  "started": "2026-09-08T00:20:52",
+  "stop": "budget",
+  "wall_id": "cv_hall",
+  "watchdog_trips": 0
+}
