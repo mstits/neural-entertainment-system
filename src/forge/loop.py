@@ -214,8 +214,23 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
 
     stage2_cfg = proposal.get("gate", {}).get("stage2", {})
     threshold = stage2_cfg.get("threshold", 0)
-    pilot_metric = pilot_reading.get("metric_value", 0) or 0
-    control_metric = control_reading.get("metric_value", 0) or 0
+    pilot_metric_value = pilot_reading.get("metric_value", 0)
+    control_metric_value = control_reading.get("metric_value", 0)
+    # A reading whose metric_value is None means the progress row never
+    # carried the metric key at all -- distinct from a real zero. Caught
+    # here, before the "or 0" coercion below would silently fold it into
+    # a zero delta and let a control that cannot emit the metric score
+    # as MECHANISM_VALIDATED against an unrelated pilot reading.
+    if pilot_metric_value is None or control_metric_value is None:
+        reason = ("PILOT_METRIC_ABSENT" if pilot_metric_value is None
+                   else "CONTROL_METRIC_ABSENT")
+        return {
+            "stage1": stage1, "stage2": None, "stage3": None,
+            "control_crossed": False, "falsifier": False,
+            "verdict": VERDICT_VOID, "reason": reason,
+        }
+    pilot_metric = pilot_metric_value or 0
+    control_metric = control_metric_value or 0
     delta = pilot_metric - control_metric
     if isinstance(threshold, (int, float)) and delta >= threshold:
         stage2 = VERDICT_VALIDATED
@@ -315,7 +330,16 @@ def _default_reading_fn(block_receipt: dict, *, arm, prop: dict,
         row = {}
     n_obs = row.get(arm.activity_counter, 0) if arm.activity_counter else 0
     metric_name = prop.get("gate", {}).get("stage2", {}).get("metric")
-    metric_value = row.get(metric_name, 0) if metric_name else 0
+    # None (not 0) when the progress row never carried the metric key --
+    # a control run whose progress.jsonl lacks the key entirely is not
+    # the same reading as one that logged the metric at zero, and
+    # forge_gate treats the two differently (VOID vs. a real delta).
+    if not metric_name:
+        metric_value = 0
+    elif metric_name in row:
+        metric_value = row[metric_name]
+    else:
+        metric_value = None
     return {"n_obs": n_obs, "metric_value": metric_value,
             "stage3_true": False}
 

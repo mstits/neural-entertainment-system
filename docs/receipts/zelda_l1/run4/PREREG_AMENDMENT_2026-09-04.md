@@ -269,6 +269,41 @@ not measure what it was read as measuring.
   > this target** and **turned back off** rather than kept for a later
   > run.
 
+> **FORWARD CORRECTION, 2026-09-08.** F7 above is left as written, and
+> its threshold was scaled off a contaminated base. Run 3's 375
+> decomposes as ordinal 10 (183 visits, lit `LEVEL-1`) plus ordinal 12
+> (130 visits, lit `LEVEL-1`) plus ordinal 13 (62 visits, one of run 3's
+> `game_over_ordinals` `[6, 13]`, per `run3/rooms_frame_test.json`). 62
+> of 375, **16.5 percent** of the registered base, is exactly the
+> screen class the death arm exists to delete, so the 5x threshold it
+> set was inflated by the arm's own target.
+>
+> Class-matched, restricted to run 3's `dungeon_ordinals` (which
+> excludes ordinal 13), the base is **313** (ordinal 10 plus ordinal
+> 12), not 375, and five times that base is **1,565**, not 1,875. Run
+> 4's frontier ordinals, class-matched the same way against run 4's own
+> `dungeon_ordinals`, are ordinal 11 (507), ordinal 25 (23) and ordinal
+> 27 (22): **552**, not 740. Ordinal 12 (181 visits) and ordinal 32 (7
+> visits) fall outside run 4's `dungeon_ordinals` and are dropped from
+> the matched read for the same reason ordinal 13 is dropped from run
+> 3's.
+>
+> **The verdict does not flip.** 552 is still short of 1,565, so F7
+> still fires: `run4_report.json` reports 740 unmatched visits against
+> the registered 1,875 threshold and `"fired": true`. What changes is
+> only that the record now says nobody checked whether the base was
+> class-matched, not that the answer changed once someone did.
+>
+> **What this banner does to this file's own hash.** This file before
+> the banner is sha256
+> `b5f694825cae37ad83760e6698f98c726b55a32f35b9131ccd7894825f11173e`,
+> the value `SHA256SUMS` in this directory carried before this
+> correction. `SHA256SUMS` is updated in the same commit to the
+> post-banner digest; the pre-banner digest is stated here so the two
+> versions of this file stay tellable apart from the receipts alone. No
+> other line of this file, and no other file in this directory, is
+> touched.
+
 * **F6b, new, and it falsifies the death arm for costing something.**
   The same shape F6 has, method-matched the same way:
 

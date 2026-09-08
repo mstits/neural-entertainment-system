@@ -1314,7 +1314,20 @@ def stall_check(state: dict, repo: Path = REPO) -> None:
     in state["stalled_notified"][wall_id], the same way blocked_notified
     latches above, so a steady STALLED wall does not re-journal every
     tick. The verdict is also appended to STALL_RECEIPTS, sibling of
-    PROPOSED. Import of src.forge.stall is local: the Forge is optional
+    PROPOSED.
+
+    A verdict whose "degraded" is true is refused before any of that: it
+    is not STALLED-checked, never appended to STALL_RECEIPTS, and no
+    stall_verdict row is journaled for it. Instead one
+    stall_verdict_refused row is journaled the first time a wall reads
+    degraded -- latched per wall in state["degraded_notified"][wall_id],
+    the same latch discipline as stalled_notified above -- carrying the
+    wall_id and the verdict's own "missing" list, so a wall whose
+    prior_best_replay_verified is false (or that has an UNMEASURED
+    member) cannot silently seed a STALLED-triggered Forge action off an
+    unverified frontier.
+
+    Import of src.forge.stall is local: the Forge is optional
     machinery, off by default, and this function is only ever called
     behind --forge. The import and the per-manifest campaign_verdict()
     call are both guarded: a manifest missing a required key (wall_id,
@@ -1333,6 +1346,7 @@ def stall_check(state: dict, repo: Path = REPO) -> None:
     if not walls_dir.exists():
         return
     notified = state.setdefault("stalled_notified", {})
+    degraded_notified = state.setdefault("degraded_notified", {})
     for manifest_path in sorted(walls_dir.glob("*.json")):
         try:
             manifest = json.loads(manifest_path.read_text())
@@ -1345,6 +1359,13 @@ def stall_check(state: dict, repo: Path = REPO) -> None:
             journal({"type": "stall_check_error", "wall_id": wall_id,
                      "manifest": str(manifest_path), "error": str(e)})
             continue
+        if verdict["degraded"]:
+            if not degraded_notified.get(wall_id):
+                degraded_notified[wall_id] = True
+                journal({"type": "stall_verdict_refused", "wall_id": wall_id,
+                         "reason": "degraded", "missing": verdict["missing"]})
+            continue
+        degraded_notified.pop(wall_id, None)
         if verdict["verdict"] == "STALLED":
             if not notified.get(wall_id):
                 notified[wall_id] = True

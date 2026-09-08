@@ -601,3 +601,66 @@ def test_stall_check_survives_malformed_manifest(tmp_path, monkeypatch):
     # exception guard would have stopped the loop before reaching it,
     # and the journal would carry no trace it was ever read.
     assert "fixture_good" not in state.get("stalled_notified", {})
+
+
+def test_stall_check_refuses_a_degraded_verdict(tmp_path, monkeypatch):
+    """The real runs/forge/walls/cv_hall.json manifest has
+    prior_best_replay_verified: false -- its 767 prior_best is the
+    phantom pin the true frontier of 751 falsifies (PA §3.2) -- so
+    campaign_verdict() on it always reads degraded: true, whatever
+    verdict it lands on. stall_check() must refuse that verdict outright:
+    no stall_verdict row, no STALL_RECEIPTS append, one latched
+    stall_verdict_refused row naming the manifest's own "missing" gap.
+
+    Calls stall_check() directly, not tick(): tick() would route through
+    emulator_busy(), which is a real `ps` probe of the whole machine, not
+    of anything this test controls, and any go_explore_solve running on
+    this box during the run would make tick() return "wait" before
+    stall_check() ever executes -- the same environmental reason
+    test_engine_journal_byte_identical_without_forge_flag and
+    test_stall_check_survives_malformed_manifest already carry.
+
+    Revert-verify: delete the `if verdict["degraded"]:` guard (and its
+    `continue`) from stall_check so the STALLED branch runs unguarded --
+    this fails: STALL_RECEIPTS now exists, a stall_verdict row appears,
+    and no stall_verdict_refused row is ever written.
+    """
+    import shutil
+
+    import scripts.engine_driver as ed
+
+    engine_dir = tmp_path / "engine"
+    monkeypatch.setattr(ed, "ENGINE_DIR", engine_dir)
+    monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
+    monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
+    monkeypatch.setattr(ed, "STALL_RECEIPTS", engine_dir / "stall_receipts.jsonl")
+    monkeypatch.setattr(ed.time, "time", lambda: 1735689600.0)
+
+    walls_dir = tmp_path / "runs" / "forge" / "walls"
+    walls_dir.mkdir(parents=True)
+    shutil.copy(ROOT / "runs" / "forge" / "walls" / "cv_hall.json",
+                walls_dir / "cv_hall.json")
+
+    state = {"attempts": {}, "consecutive_failures": 0, "halted": None,
+             "running": None, "completed": {}}
+
+    ed.stall_check(state, repo=tmp_path)
+
+    assert not ed.STALL_RECEIPTS.exists()
+
+    lines = [json.loads(line) for line in ed.JOURNAL.read_text().splitlines()]
+    stall_verdict_rows = [r for r in lines if r.get("type") == "stall_verdict"]
+    refused_rows = [r for r in lines if r.get("type") == "stall_verdict_refused"]
+
+    assert stall_verdict_rows == []
+    assert len(refused_rows) == 1
+    assert refused_rows[0]["wall_id"] == "cv_hall"
+    assert refused_rows[0]["reason"] == "degraded"
+    assert any("phantom pin" in m for m in refused_rows[0]["missing"])
+
+    # Latched: a second call with the same manifest on disk must not
+    # re-journal a second stall_verdict_refused row for the same wall.
+    ed.stall_check(state, repo=tmp_path)
+    lines = [json.loads(line) for line in ed.JOURNAL.read_text().splitlines()]
+    refused_rows = [r for r in lines if r.get("type") == "stall_verdict_refused"]
+    assert len(refused_rows) == 1

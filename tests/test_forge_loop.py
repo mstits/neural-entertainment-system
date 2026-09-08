@@ -1018,6 +1018,61 @@ def test_gate_reads_unauditable_before_n_obs_is_consulted():
     assert gate["reason"] == "UNAUDITABLE"
 
 
+def test_default_reading_fn_returns_none_when_progress_row_lacks_the_metric_key(
+    tmp_path,
+):
+    """A progress.jsonl row that never carried the metric key -- the
+    shape of every row in
+    docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/
+    positive_control/progress.jsonl (2 rows, `grep -c ortho` returns 0,
+    because the positive control's config never lights the ortho knob)
+    -- must read metric_value None, not 0. Corrupt: restore
+    `row.get(metric_name, 0)` in place of the None branch at
+    loop.py:318 -- metric_value reads 0 for a row that never logged the
+    key, indistinguishable from a row that logged it at zero, failing
+    this test.
+    """
+    progress = tmp_path / "progress.jsonl"
+    progress.write_text(
+        json.dumps({"schema_version": 1, "elapsed_s": 60, "cells": 611}) + "\n"
+        + json.dumps({"schema_version": 1, "elapsed_s": 61, "cells": 629}) + "\n"
+    )
+    prop = _gate_proposal(metric="ortho_cols_improved")
+
+    reading = loop_mod._default_reading_fn(
+        {}, arm=FIXTURE_ARM, prop=prop, out_dir=tmp_path
+    )
+
+    assert reading["metric_value"] is None
+
+
+def test_gate_voids_a_control_that_cannot_emit_the_metric(tmp_path):
+    """A control reading built (via `_default_reading_fn`) from a
+    progress row lacking the metric key must VOID the gate, not read as
+    a zero-metric control the pilot beats. Corrupt: drop the None check
+    ahead of the `or 0` coercion in `forge_gate` (loop.py:217-218) --
+    the control's metric_value None folds to 0, delta becomes
+    100 - 0 = 100 >= threshold 8, and this reads MECHANISM_VALIDATED
+    instead of VOID, failing this test.
+    """
+    progress = tmp_path / "progress.jsonl"
+    progress.write_text(
+        json.dumps({"schema_version": 1, "elapsed_s": 60, "cells": 611}) + "\n"
+        + json.dumps({"schema_version": 1, "elapsed_s": 61, "cells": 629}) + "\n"
+    )
+    prop = _gate_proposal(threshold=8, metric="ortho_cols_improved")
+    control = loop_mod._default_reading_fn(
+        {}, arm=FIXTURE_ARM, prop=prop, out_dir=tmp_path
+    )
+    pilot = {"n_obs": 5, "metric_value": 100, "stage3_true": False}
+
+    gate = loop_mod.forge_gate(prop, pilot, control)
+
+    assert gate["verdict"] == "VOID"
+    assert gate["stage2"] is None
+    assert gate["reason"] == "CONTROL_METRIC_ABSENT"
+
+
 def test_cycle_refuses_an_unauditable_arm_before_any_block_launches(tmp_path):
     """An arm with no activity counter cannot be audited, so its null
     control cannot fail: forge_gate returns VOID for it no matter what

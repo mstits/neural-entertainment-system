@@ -192,6 +192,30 @@ arm. The fourth, `(102, -724)`, is a point neither run 3 nor run 4 ever stood
 in, and it is stated here rather than dropped because it is the one thing run
 5 found that the earlier runs did not.
 
+> **FORWARD CORRECTION, 2026-09-08.** The paragraph above is left as
+> written, and its central claim is wrong. `(102, -724)` is identity
+> hash `383ddf95a5d7581b`. Run 3 already reached this node, at ordinal
+> 17, bbox `[98, -724, 100, -724]`, 3 visits, and correctly excluded it
+> from the F1b at-rest screen count as a moving bbox: `run5_report.json`'s
+> own F1b block lists ordinal 17 in run 3's
+> `ordinals_with_a_moving_bbox_excluded`. Run 5 admitted the same node,
+> at ordinal 16, only because a single visit left its bbox degenerate,
+> `[102, -724, 102, -724]`, 1 visit, which the unpatched filter reads as
+> at-rest. It is not a new screen. It is the same node run 3 already
+> threw out, screened in this time by a filter that cannot tell a real
+> stop from a one-frame pass.
+>
+> Two consequences follow, both readable in the same committed
+> `run5_report.json`. F8's at-rest count reads 3, not 4, once this
+> point is dropped: still under the threshold of 5, so F8 still fired
+> and the verdict does not move, but the margin is 2 short of the
+> threshold, not 1 short. And F9's "margin 0, did not fire" is not two
+> rooms landing on the same depth. It is one node, hash
+> `383ddf95a5d7581b`, compared against itself: run 3's own deepest
+> confirmed room, ordinal 17, distance 7, is this same node, and run 5
+> reaches it again at ordinal 16. The F9 table above is correct on its
+> numbers and wrong about what those numbers mean.
+
 What run 5 did **not** reach is the row that carried run 4's advantage. Two of
 run 4's six screens, `(0, -1086)` and `(256, -1086)`, sit on a coordinate row
 beyond the frontier run 3 stalled at, and run 5 never stood at rest anywhere

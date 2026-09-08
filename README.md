@@ -1134,8 +1134,7 @@ The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
 - **37 mappers** implemented, covering **99.2%** of the 796-ROM library
   (live-screen boot, 2026-09-08 census: 790 of 796 = 99.246%, rounded to one
   decimal place; receipt
-  `docs/receipts/rom_census/full_census_2026-09-08.md`). Every
-  supported mapper passes at 100% on its carts.
+  `docs/receipts/rom_census/full_census_2026-09-08.md`).
 - Discrete logic: NROM (0), UxROM (2), CNROM (3), AxROM (7), Colordreams (11,
   66), CPROM (13), BNROM / NINA-001 (34), NTDEC 2722 / SMB2j (40), Caltron
   6-in-1 (41), NINA-06 / HES (113), Action 52 (228), Camerica Quattro (232),
