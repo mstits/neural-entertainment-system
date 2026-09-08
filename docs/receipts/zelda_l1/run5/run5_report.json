@@ -1,0 +1,1214 @@
+{
+  "run": "zelda_l1 run 5",
+  "seed": 5678,
+  "out_dir": "/Volumes/backup 2026/agent-scratch/2026-09-07/zelda-run5/out",
+  "scratch_dir": "/Volumes/backup 2026/agent-scratch/2026-09-07/zelda-run5",
+  "progress_rows": 120,
+  "progress_sha256": "2c79827d6059f799f346c606e5c6e0ce17f6d9b974c3a41aa166e5a2e0a39030",
+  "room_index_sha256": "68a5ac5b941a657ec9145d0bef92c85e05794d59bc88520941338857bf716257",
+  "rooms_frame_test_sha256": "e1bcdeb148e3b8c0512db5fe8e6b51e909ae1975b6d387703bb41e5aeabcd4bf",
+  "baselines_rederived_from_committed_receipts": {
+    "run2_dungeon_ordinals_at_60": 8,
+    "run3_dungeon_ordinals_at_60": 8,
+    "run3_at_rest_screens_at_120": 3,
+    "run3_deepest_confirmed_distance": 7,
+    "run4_at_rest_screens_at_120": 6,
+    "run4_deepest_confirmed_distance": 9,
+    "note": "each asserted against the value section 12 registers before any run 5 number is reported"
+  },
+  "at_60_minutes": {
+    "progress_row": {
+      "schema_version": 1,
+      "t": "2026-09-07T20:03:49",
+      "elapsed_s": 3600,
+      "cells": 22782,
+      "max_area": 255,
+      "max_gx_in_max_area": 240,
+      "max_sect": 16,
+      "solutions": 0,
+      "best_sol_actions": null,
+      "steps": 5487728,
+      "sps": 1524,
+      "stall_flat_windows": 0,
+      "c_local": 397,
+      "c_local_band": 397,
+      "c_local_delta": 9,
+      "c_local_band_delta": 9,
+      "c_local_elasticity": 2.1035,
+      "stasis_armed": false,
+      "door_macros_injected": 3889,
+      "max_room": 255,
+      "rooms": 10,
+      "edges_pan": 1,
+      "edges_fade": 11,
+      "warps_vetoed": 13120,
+      "aliased": 0,
+      "room_cap_hits": 0,
+      "settle_rejects": 300,
+      "artic": 0,
+      "router_picks": 0,
+      "route_macros_injected": 0,
+      "room_edges_committed": 26078,
+      "room_edges_dropped": 0,
+      "room_restore_transits": 0,
+      "one_way_door_kills": 17,
+      "death_kills": 10327
+    },
+    "cells": 22782,
+    "ordinals_reported": 10,
+    "ordinals_from_index_snapshot": 10,
+    "graph_from_index_snapshot": {
+      "root_ordinal": 0,
+      "n_ordinals": 10,
+      "reached_directed": 8,
+      "depth_directed": 5,
+      "deepest_ordinal": 9,
+      "deepest_ordinal_hash": "bcb5447920045378"
+    },
+    "deepest_frame_confirmed_dungeon_room": {
+      "deepest_confirmed_ordinal": 9,
+      "deepest_confirmed_distance": 5,
+      "deepest_confirmed_room_hash": "bcb5447920045378",
+      "confirmed_ordinals_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        6,
+        8,
+        9
+      ],
+      "confirmed_ordinals_unreached_from_root": [
+        3
+      ],
+      "distance_per_confirmed_ordinal": {
+        "0": 0,
+        "1": 1,
+        "2": 2,
+        "4": 2,
+        "6": 3,
+        "8": 4,
+        "9": 5
+      }
+    },
+    "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": 8,
+    "lit_level_1_ordinals": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      9
+    ],
+    "distinct_at_rest_screens_F1b": 3,
+    "one_way_door_kills": 17,
+    "death_kills": 10327
+  },
+  "at_120_minutes": {
+    "progress_row": {
+      "schema_version": 1,
+      "t": "2026-09-07T21:03:50",
+      "elapsed_s": 7201,
+      "cells": 34431,
+      "max_area": 255,
+      "max_gx_in_max_area": 240,
+      "max_sect": 16,
+      "solutions": 0,
+      "best_sol_actions": null,
+      "steps": 10395160,
+      "sps": 1444,
+      "stall_flat_windows": 0,
+      "c_local": 669,
+      "c_local_band": 669,
+      "c_local_delta": 14,
+      "c_local_band_delta": 14,
+      "c_local_elasticity": 3.7429,
+      "stasis_armed": false,
+      "door_macros_injected": 6420,
+      "max_room": 255,
+      "rooms": 19,
+      "edges_pan": 3,
+      "edges_fade": 22,
+      "warps_vetoed": 22076,
+      "aliased": 0,
+      "room_cap_hits": 0,
+      "settle_rejects": 836,
+      "artic": 0,
+      "router_picks": 0,
+      "route_macros_injected": 0,
+      "room_edges_committed": 48518,
+      "room_edges_dropped": 0,
+      "room_restore_transits": 0,
+      "one_way_door_kills": 56,
+      "death_kills": 18814
+    },
+    "cells": 34431,
+    "ordinals_reported": 19,
+    "ordinals_rederived_from_index": 19,
+    "graph_from_end_of_run_index": {
+      "root_ordinal": 0,
+      "n_ordinals": 19,
+      "reached_directed": 14,
+      "depth_directed": 8,
+      "deepest_ordinal": 17,
+      "deepest_ordinal_hash": "eb103ae1d7992601"
+    },
+    "deepest_frame_confirmed_dungeon_room": {
+      "deepest_confirmed_ordinal": 16,
+      "deepest_confirmed_distance": 7,
+      "deepest_confirmed_room_hash": "383ddf95a5d7581b",
+      "confirmed_ordinals_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        6,
+        8,
+        9,
+        10,
+        13,
+        15,
+        16
+      ],
+      "confirmed_ordinals_unreached_from_root": [
+        3,
+        11
+      ],
+      "distance_per_confirmed_ordinal": {
+        "0": 0,
+        "1": 1,
+        "2": 2,
+        "4": 2,
+        "6": 3,
+        "8": 4,
+        "9": 5,
+        "10": 6,
+        "13": 4,
+        "15": 4,
+        "16": 7
+      }
+    },
+    "distinct_lit_level_1_ordinals_by_frame_test": 13,
+    "lit_level_1_ordinals": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      9,
+      10,
+      11,
+      13,
+      15,
+      16
+    ],
+    "distinct_at_rest_screens_F1b": 4,
+    "overworld_ordinals": [],
+    "game_over_ordinals": [],
+    "one_way_door_kills": 56,
+    "death_kills": 18814
+  },
+  "terminal_arms": {
+    "one_way_door": {
+      "armed": true,
+      "telemetry_field_present_in_progress": true,
+      "lineages_ended_final": 56,
+      "lineages_ended_by_60_minutes": 17,
+      "first_elapsed_s_with_a_kill": 60
+    },
+    "death": {
+      "armed": true,
+      "telemetry_field_on_every_row_including_zero": true,
+      "lineages_ended_final": 18814,
+      "lineages_ended_by_60_minutes": 10327,
+      "first_elapsed_s_with_a_kill": 60
+    },
+    "note": "two counters, not one merged counter: one that moved and one that did not is a reading, a sum is not"
+  },
+  "triforce_witness": {
+    "method": "scan every frame the end-of-run frame test decoded, both the attributed per-ordinal readings and the unattributed blobs, for TRIFORCE in the decoded status label row or play area",
+    "ordinals_with_a_frame_read": 13,
+    "unattributed_blobs_scanned": 1,
+    "solutions_reported_by_the_solver": 0,
+    "hits_attributed": [],
+    "hits_unattributed": [],
+    "witnessed": false,
+    "note": "solutions is a compile-time 0 under this profile, so a pickup could only appear as a decoded frame, never as a solver result. No tape is banked on this reading either way: the Mesen gate stands."
+  },
+  "hud_inventory_from_nametable_tiles": {
+    "distinct_inventory_readings": 2,
+    "inventory_events_vs_root": 1,
+    "root_reading": {
+      "room_identity": "2a04842fe82f81b7",
+      "hud_overlay_byte": 98,
+      "status_label_row": "LEVEL.1",
+      "map_panel_sig": "5152",
+      "map_panel_nonblank_tiles": 10,
+      "near_black_block_count": 0,
+      "play_area_text": "................................ ................................ ................................ ................................ ................................ ................................ ................................ ................................ ................................ ................................ .. .......................... .. .. .......................... .. ................................ ................................ ................................ ................................ ................................ ................................ ................................ ............... ............... ................................ ................................",
+      "game_over": false,
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "inventory": {
+        "rupees": "0",
+        "keys": "0",
+        "bombs": "0",
+        "b_slot": "2424",
+        "a_slot": "2424",
+        "hearts_row": "f2656624242424242424"
+      }
+    },
+    "events": [
+      {
+        "inventory": {
+          "rupees": "0",
+          "keys": "1",
+          "bombs": "0",
+          "b_slot": "2424",
+          "a_slot": "2424",
+          "hearts_row": "66666624242424242424"
+        },
+        "room_identity": "2c29908f15b718b8",
+        "ordinal": 3,
+        "edge": {
+          "src": 3,
+          "dst": 5,
+          "kind": "fade",
+          "count": 18800,
+          "cap_hist": {
+            "0": 18800
+          }
+        },
+        "frame_raw_rgb_sha256": "55accfba99c75062c14bbedde5e60c0272151f1295f75fb13cde65ca99ef9bef"
+      }
+    ]
+  },
+  "stalled_both_ways_per_5_minutes": [
+    {
+      "sample": 1,
+      "minute_mark": 5.0,
+      "elapsed_s": 240,
+      "cells": 5509,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 2,
+      "death_kills": 416,
+      "loadavg": [
+        6.99560546875,
+        5.06103515625,
+        3.40625
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 2,
+      "minute_mark": 10.0,
+      "elapsed_s": 540,
+      "cells": 9256,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 4,
+      "death_kills": 1146,
+      "loadavg": [
+        7.677734375,
+        6.908203125,
+        4.7587890625
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 3,
+      "minute_mark": 15.0,
+      "elapsed_s": 840,
+      "cells": 11905,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 6,
+      "death_kills": 1964,
+      "loadavg": [
+        8.36328125,
+        7.5068359375,
+        5.6474609375
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 4,
+      "minute_mark": 20.0,
+      "elapsed_s": 1140,
+      "cells": 13876,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 6,
+      "death_kills": 2784,
+      "loadavg": [
+        7.75146484375,
+        7.50830078125,
+        6.1875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 5,
+      "minute_mark": 25.0,
+      "elapsed_s": 1440,
+      "cells": 15373,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 7,
+      "death_kills": 3684,
+      "loadavg": [
+        9.68359375,
+        8.25341796875,
+        6.86962890625
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 6,
+      "minute_mark": 30.0,
+      "elapsed_s": 1740,
+      "cells": 16530,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 8,
+      "death_kills": 4509,
+      "loadavg": [
+        9.939453125,
+        9.52490234375,
+        7.88232421875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 7,
+      "minute_mark": 35.0,
+      "elapsed_s": 2040,
+      "cells": 17593,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 10,
+      "death_kills": 5423,
+      "loadavg": [
+        8.50830078125,
+        8.9658203125,
+        8.1201171875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 8,
+      "minute_mark": 40.0,
+      "elapsed_s": 2340,
+      "cells": 18525,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 11,
+      "death_kills": 6301,
+      "loadavg": [
+        9.5634765625,
+        9.09423828125,
+        8.396484375
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 9,
+      "minute_mark": 45.0,
+      "elapsed_s": 2640,
+      "cells": 19429,
+      "rooms_reported": 8,
+      "rooms_rederived_from_index": 8,
+      "depth_directed": 3,
+      "one_way_door_kills": 11,
+      "death_kills": 7283,
+      "loadavg": [
+        8.46435546875,
+        8.8828125,
+        8.51513671875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 10,
+      "minute_mark": 50.0,
+      "elapsed_s": 2940,
+      "cells": 20477,
+      "rooms_reported": 9,
+      "rooms_rederived_from_index": 9,
+      "depth_directed": 4,
+      "one_way_door_kills": 14,
+      "death_kills": 8219,
+      "loadavg": [
+        9.58203125,
+        9.06103515625,
+        8.6826171875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 11,
+      "minute_mark": 55.0,
+      "elapsed_s": 3240,
+      "cells": 21429,
+      "rooms_reported": 9,
+      "rooms_rederived_from_index": 9,
+      "depth_directed": 4,
+      "one_way_door_kills": 16,
+      "death_kills": 9190,
+      "loadavg": [
+        9.279296875,
+        9.2275390625,
+        8.8681640625
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 12,
+      "minute_mark": 60.0,
+      "elapsed_s": 3540,
+      "cells": 22535,
+      "rooms_reported": 9,
+      "rooms_rederived_from_index": 9,
+      "depth_directed": 4,
+      "one_way_door_kills": 17,
+      "death_kills": 10151,
+      "loadavg": [
+        9.42724609375,
+        9.30224609375,
+        9.00927734375
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": true
+    },
+    {
+      "sample": 13,
+      "minute_mark": 65.0,
+      "elapsed_s": 3840,
+      "cells": 23855,
+      "rooms_reported": 11,
+      "rooms_rederived_from_index": 11,
+      "depth_directed": 5,
+      "one_way_door_kills": 21,
+      "death_kills": 11017,
+      "loadavg": [
+        9.85400390625,
+        9.89306640625,
+        9.39794921875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 14,
+      "minute_mark": 70.0,
+      "elapsed_s": 4140,
+      "cells": 25033,
+      "rooms_reported": 13,
+      "rooms_rederived_from_index": 13,
+      "depth_directed": 5,
+      "one_way_door_kills": 26,
+      "death_kills": 11867,
+      "loadavg": [
+        8.50927734375,
+        9.1025390625,
+        9.17919921875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 15,
+      "minute_mark": 75.0,
+      "elapsed_s": 4440,
+      "cells": 26262,
+      "rooms_reported": 15,
+      "rooms_rederived_from_index": 15,
+      "depth_directed": 5,
+      "one_way_door_kills": 28,
+      "death_kills": 12681,
+      "loadavg": [
+        10.0341796875,
+        9.50048828125,
+        9.3310546875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 16,
+      "minute_mark": 80.0,
+      "elapsed_s": 4740,
+      "cells": 27356,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 5,
+      "one_way_door_kills": 29,
+      "death_kills": 13535,
+      "loadavg": [
+        10.31787109375,
+        9.5498046875,
+        9.3583984375
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 17,
+      "minute_mark": 85.0,
+      "elapsed_s": 5040,
+      "cells": 28316,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 37,
+      "death_kills": 14355,
+      "loadavg": [
+        9.99072265625,
+        9.591796875,
+        9.40283203125
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 18,
+      "minute_mark": 90.0,
+      "elapsed_s": 5340,
+      "cells": 29268,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 40,
+      "death_kills": 15119,
+      "loadavg": [
+        11.17578125,
+        9.95263671875,
+        9.57861328125
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 19,
+      "minute_mark": 95.0,
+      "elapsed_s": 5640,
+      "cells": 30243,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 43,
+      "death_kills": 15890,
+      "loadavg": [
+        10.55078125,
+        10.0869140625,
+        9.73681640625
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 20,
+      "minute_mark": 100.0,
+      "elapsed_s": 5940,
+      "cells": 30792,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 44,
+      "death_kills": 16224,
+      "loadavg": [
+        39.802734375,
+        28.01220703125,
+        17.89892578125
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 21,
+      "minute_mark": 105.0,
+      "elapsed_s": 6241,
+      "cells": 31237,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 44,
+      "death_kills": 16553,
+      "loadavg": [
+        18.453125,
+        24.08447265625,
+        19.3544921875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 22,
+      "minute_mark": 110.0,
+      "elapsed_s": 6541,
+      "cells": 32041,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 47,
+      "death_kills": 17197,
+      "loadavg": [
+        8.94384765625,
+        16.12060546875,
+        17.267578125
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 23,
+      "minute_mark": 115.0,
+      "elapsed_s": 6841,
+      "cells": 33157,
+      "rooms_reported": 16,
+      "rooms_rederived_from_index": 16,
+      "depth_directed": 6,
+      "one_way_door_kills": 50,
+      "death_kills": 17921,
+      "loadavg": [
+        8.2685546875,
+        11.19970703125,
+        14.6171875
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    },
+    {
+      "sample": 24,
+      "minute_mark": 120.0,
+      "elapsed_s": 7141,
+      "cells": 34237,
+      "rooms_reported": 18,
+      "rooms_rederived_from_index": 18,
+      "depth_directed": 8,
+      "one_way_door_kills": 55,
+      "death_kills": 18637,
+      "loadavg": [
+        6.9638671875,
+        8.8544921875,
+        12.521484375
+      ],
+      "stall_archive_verdict": "ADVANCING",
+      "stall_archive_reason": null,
+      "stall_campaign_below_elapsed_floor": false
+    }
+  ],
+  "falsifier_margins": {
+    "F1_room_graph_stops_growing": {
+      "threshold": "15 consecutive flat 60 s samples while steps rise",
+      "measured_longest_flat_run": 45,
+      "margin_samples_to_threshold": -30,
+      "ended_at_elapsed_s": 2760,
+      "fired": true
+    },
+    "F2_identity_fragments": {
+      "threshold": "rooms > 200 or room_cap_hits > 0",
+      "measured_rooms": 19,
+      "measured_room_cap_hits": 0,
+      "margin_rooms_to_threshold": 181,
+      "fired": false
+    },
+    "F3_identity_collapses": {
+      "threshold": "rooms <= 3 and edges_pan + edges_fade == 0 after 10 minutes",
+      "measured_rooms_at_10min": 8,
+      "measured_edges_at_10min": 9,
+      "fired": false
+    },
+    "F4_graph_is_a_line": {
+      "threshold": "no ordinal with out-degree >= 2 after 30 minutes",
+      "measured_max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        2,
+        4,
+        6,
+        8,
+        10,
+        13,
+        14
+      ],
+      "fired": false
+    },
+    "F5_unwitnessed_clear": {
+      "threshold": "any solutions > 0 whose frame witness fails section 3",
+      "measured_solutions": 0,
+      "note": "solutions is a compile-time constant 0 under this profile's no_clear_predicate; it is never a search result",
+      "fired": false
+    },
+    "F6_door_rule_costs_dungeon_rooms": {
+      "threshold": "fewer distinct lit LEVEL-1 room ordinals at the 60-minute mark than run 2's 8",
+      "run2_baseline_rederived_from_run2_receipt": 8,
+      "run2_dungeon_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        12,
+        23,
+        25
+      ],
+      "run5_ordinals_minted_by_minute_60": 10,
+      "run5_dungeon_ordinals_at_60": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        8,
+        9
+      ],
+      "run5_dungeon_rooms_at_60": 8,
+      "margin_rooms_vs_run2": 0,
+      "fired": false,
+      "verdict": "not refuted at the 60-minute mark; one-sided by registration, so this does not confirm the rule"
+    },
+    "F6b_death_arm_costs_dungeon_rooms": {
+      "threshold": "fewer distinct lit LEVEL-1 room ordinals at the 60-minute mark than run 3's 8",
+      "run3_baseline_rederived_from_run3_receipts": 8,
+      "run3_dungeon_ordinals_at_60": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        10,
+        11
+      ],
+      "run3_ordinals_minted_by_minute_60": 12,
+      "run5_dungeon_rooms_at_60": 8,
+      "margin_rooms_vs_run3": 0,
+      "fired": false,
+      "verdict": "not refuted at the 60-minute mark; one-sided by registration, so this does not confirm the arm"
+    },
+    "F7_retired": {
+      "note": "F7 counted meta.visits to the fixed box [0,-905,0,-905] and fired on run 4. Section 12 retires it rather than re-reading it: a one-sided threshold on visits to a fixed point cannot separate 'the search still cannot get there' from 'the search got there and kept going'. Run 4's verdict stands and is not restored, softened or re-read here. No successor threshold on visits to a fixed bbox is registered, and none is computed.",
+      "read_on_run5": false
+    },
+    "F8_arm_screen_count_does_not_replicate": {
+      "threshold": "fewer than 5 distinct at-rest screens among the frame-confirmed lit LEVEL-1 ordinals at 120 minutes",
+      "band_low_run3_without_the_arm_rederived": 3,
+      "band_high_run4_with_the_arm_rederived": 6,
+      "run5_at_120": {
+        "count": 4,
+        "screens": [
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              9,
+              11
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              6,
+              8,
+              10,
+              15
+            ]
+          },
+          {
+            "point": [
+              102,
+              -724
+            ],
+            "ordinals": [
+              16
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              3
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1,
+          4,
+          13
+        ],
+        "distinct_bbox_unfiltered": 7
+      },
+      "run5_at_rest_screens_at_120": 4,
+      "margin_screens_to_threshold": -1,
+      "fired": true,
+      "verdict": "REFUTED for this target: the death arm's screen-count effect did not replicate on a seed it was not tuned on, and it is not carried into any later run"
+    },
+    "F9_arm_depth_does_not_replicate": {
+      "threshold": "deepest frame-confirmed lit LEVEL-1 room at a directed distance from the root below 7, run 3's value without the arm",
+      "band_low_run3_without_the_arm_rederived": 7,
+      "band_high_run4_with_the_arm_rederived": 9,
+      "run5_at_120": {
+        "deepest_confirmed_ordinal": 16,
+        "deepest_confirmed_distance": 7,
+        "deepest_confirmed_room_hash": "383ddf95a5d7581b",
+        "confirmed_ordinals_reached_from_root": [
+          0,
+          1,
+          2,
+          4,
+          6,
+          8,
+          9,
+          10,
+          13,
+          15,
+          16
+        ],
+        "confirmed_ordinals_unreached_from_root": [
+          3,
+          11
+        ],
+        "distance_per_confirmed_ordinal": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "4": 2,
+          "6": 3,
+          "8": 4,
+          "9": 5,
+          "10": 6,
+          "13": 4,
+          "15": 4,
+          "16": 7
+        }
+      },
+      "run5_deepest_confirmed_distance_at_120": 7,
+      "margin_distance_to_threshold": 0,
+      "fired": false,
+      "verdict": "not refuted; one-sided by registration, so this does not confirm the arm"
+    },
+    "F1b_at_rest_screen_count": {
+      "note": "a metric correction, not a threshold. From section 11 on, THIS number, not the ordinal count, is what the Level 1 claim cites. F8 is the threshold built on it.",
+      "method": "distinct at-rest coordinate points (bbox with both corners equal) among the frame-confirmed lit LEVEL-1 ordinals",
+      "run3_baseline_rederived_at_60": {
+        "count": 3,
+        "screens": [
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              10
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              4,
+              9,
+              11
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              5
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1
+        ],
+        "distinct_bbox_unfiltered": 4
+      },
+      "run3_baseline_rederived_at_120": {
+        "count": 3,
+        "screens": [
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              10,
+              12
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              4,
+              9,
+              11,
+              16
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              5
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1,
+          14,
+          15,
+          17
+        ],
+        "distinct_bbox_unfiltered": 7
+      },
+      "run4_baseline_rederived_at_120": {
+        "count": 6,
+        "screens": [
+          {
+            "point": [
+              -256,
+              -724
+            ],
+            "ordinals": [
+              30
+            ]
+          },
+          {
+            "point": [
+              0,
+              -1086
+            ],
+            "ordinals": [
+              17,
+              18
+            ]
+          },
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              11,
+              25,
+              27
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              4,
+              8,
+              10,
+              22,
+              23
+            ]
+          },
+          {
+            "point": [
+              256,
+              -1086
+            ],
+            "ordinals": [
+              33
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              5,
+              14,
+              16
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1,
+          9,
+          13,
+          15,
+          19,
+          26,
+          28,
+          31
+        ],
+        "distinct_bbox_unfiltered": 14
+      },
+      "run5_at_60": {
+        "count": 3,
+        "screens": [
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              9
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              6,
+              8
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              3
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1,
+          4
+        ],
+        "distinct_bbox_unfiltered": 5
+      },
+      "run5_at_120": {
+        "count": 4,
+        "screens": [
+          {
+            "point": [
+              0,
+              -905
+            ],
+            "ordinals": [
+              9,
+              11
+            ]
+          },
+          {
+            "point": [
+              0,
+              -724
+            ],
+            "ordinals": [
+              0,
+              6,
+              8,
+              10,
+              15
+            ]
+          },
+          {
+            "point": [
+              102,
+              -724
+            ],
+            "ordinals": [
+              16
+            ]
+          },
+          {
+            "point": [
+              256,
+              -724
+            ],
+            "ordinals": [
+              2,
+              3
+            ]
+          }
+        ],
+        "ordinals_with_a_moving_bbox_excluded": [
+          1,
+          4,
+          13
+        ],
+        "distinct_bbox_unfiltered": 7
+      },
+      "run5_ordinals_at_60": 10,
+      "run5_ordinals_at_120": 19
+    }
+  }
+}

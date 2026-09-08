@@ -1,0 +1,166 @@
+{
+  "root": {
+    "png": "root_entrance.png",
+    "room_identity": "2a04842fe82f81b7",
+    "ordinal": 0,
+    "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+    "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83"
+  },
+  "ordinals": {
+    "0": {
+      "png": "room_00_2a04842fe82f81b7.png",
+      "room_identity": "2a04842fe82f81b7",
+      "from_edge": {
+        "src": 0,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "2": {
+      "png": "room_02_7a864545dcff85b7.png",
+      "room_identity": "7a864545dcff85b7",
+      "from_edge": {
+        "src": 1,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "9f0a7574190cfefd145bb49f3a3a549037779285713c4166e3a0fe0686b96348",
+      "png_sha256": "29c41f1cb09d66d105820ed502016719ec2767b5e54768a79ea579986c894b3f"
+    },
+    "3": {
+      "png": "room_03_2c29908f15b718b8.png",
+      "room_identity": "2c29908f15b718b8",
+      "from_edge": {
+        "src": 3,
+        "dst": 5,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "55accfba99c75062c14bbedde5e60c0272151f1295f75fb13cde65ca99ef9bef",
+      "png_sha256": "dc8e8a24de91d933e5e6c6eb09bd767e9831f8c7f8b93827ea54e4d7d2021711"
+    },
+    "1": {
+      "png": "room_01_59298207ec1dd44c.png",
+      "room_identity": "59298207ec1dd44c",
+      "from_edge": {
+        "src": 4,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "01d18e1d7f4143badf44b18e01ca07190065639364da8fb9846521ac9882feec",
+      "png_sha256": "3fde82cc62ddeb14b3b9d4892baffdd5f74be717d120e8e1ff8aeb422ffa4d6f"
+    },
+    "4": {
+      "png": "room_04_ed5ecea29010b950.png",
+      "room_identity": "ed5ecea29010b950",
+      "from_edge": {
+        "src": 4,
+        "dst": 6,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "84d391a26bb80b6453a3ef5bf6a688941e83d8c5a22399aee48a1d5b3842f2fa",
+      "png_sha256": "abfba28775f06669ea662a91cd3635910d474f771b17af776b441872b9294214"
+    },
+    "6": {
+      "png": "room_06_6f2a39611c6421bd.png",
+      "room_identity": "6f2a39611c6421bd",
+      "from_edge": {
+        "src": 6,
+        "dst": 1,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d"
+    },
+    "8": {
+      "png": "room_08_71f83ca29c112436.png",
+      "room_identity": "71f83ca29c112436",
+      "from_edge": {
+        "src": 8,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "11": {
+      "png": "room_11_a2e05e5e4597c922.png",
+      "room_identity": "a2e05e5e4597c922",
+      "from_edge": {
+        "src": 11,
+        "dst": 12,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "6aab4a6c63ec4a7bc56d3efe049f586f2b4b03472d479206d5fef6804ae4a8be",
+      "png_sha256": "e2f71a5963d87b3671c1e509ea6a615065db55ac300557a115e4cdf642c9311c"
+    },
+    "13": {
+      "png": "room_13_4057e41e238929bc.png",
+      "room_identity": "4057e41e238929bc",
+      "from_edge": {
+        "src": 13,
+        "dst": 2,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "ad32064aa562b12c3f06c3f8a1ea8573224a82fdb5eb727f3b52dad967d7daef",
+      "png_sha256": "27611422a8e45425197dbc8b7e4c86b9092957d46aa0022d7f04779a0955ca39"
+    },
+    "10": {
+      "png": "room_10_83739c5109e45c05.png",
+      "room_identity": "83739c5109e45c05",
+      "from_edge": {
+        "src": 10,
+        "dst": 9,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a"
+    },
+    "15": {
+      "png": "room_15_5e33ed11e6776a2c.png",
+      "room_identity": "5e33ed11e6776a2c",
+      "from_edge": {
+        "src": 15,
+        "dst": 13,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "f00936c39ce8c2ba4c56ba3972d97ee74ae1410349feed38a6cfae1d8ad116e6",
+      "png_sha256": "48b01fd30e57a674719ead1159d5229ad8ba471822baedda8e0739eaba5db812"
+    },
+    "9": {
+      "png": "room_09_bcb5447920045378.png",
+      "room_identity": "bcb5447920045378",
+      "from_edge": {
+        "src": 9,
+        "dst": 10,
+        "kind": "pan"
+      },
+      "frame_raw_rgb_sha256": "ef32ea654c8c6442923913fbbb23a5432a46a4088cbdbd0dfa05076c9fc4249d",
+      "png_sha256": "54c16ec0ffb6c9a790581c8f82d6d3faf3ae238ac7b539f005b69e593a2b4646"
+    },
+    "16": {
+      "png": "room_16_383ddf95a5d7581b.png",
+      "room_identity": "383ddf95a5d7581b",
+      "from_edge": {
+        "src": 16,
+        "dst": 17,
+        "kind": "fade"
+      },
+      "frame_raw_rgb_sha256": "7537c58b72c1e9723a8c003d35c8154551405fabc341f87b99619a362de00915",
+      "png_sha256": "1e495c5af270fb6f557cd278f43dc1bf1926f5fc750c20f0c91871c2d0abd359"
+    }
+  },
+  "distinct_rendered_frames": 11,
+  "ordinals_with_a_frame": 13,
+  "ordinal_groups_rendering_an_identical_frame": [
+    [
+      0,
+      6
+    ],
+    [
+      8,
+      10
+    ]
+  ]
+}

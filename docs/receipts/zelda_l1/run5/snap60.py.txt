@@ -1,0 +1,47 @@
+"""Freezes the run's own room_index.json and progress.jsonl at the 60-minute
+mark so F6 can be read against a real file rather than a remembered number.
+
+F6 compares run 3's distinct lit LEVEL-1 rooms at 60 minutes with run 2's 8.
+The registered reading is: the ordinals minted by the run's 60-minute sample,
+classified by the END-OF-RUN frame test. Ordinals are discovery-order ids that
+never renumber, so freezing the index at minute 60 fixes the ordinal set; the
+classification is applied later, from the end-of-run rooms_frame_test.json.
+
+    python snap60.py <out_dir> <dest_dir> <t0_epoch> [<mark_seconds>]
+"""
+import json, shutil, sys, tempfile, time
+from pathlib import Path
+
+OUT = Path(sys.argv[1])
+DEST = Path(sys.argv[2])
+T0 = float(sys.argv[3])
+MARK = float(sys.argv[4]) if len(sys.argv) > 4 else 3600.0
+
+target = T0 + MARK + 10.0
+while time.time() < target:
+    time.sleep(min(10.0, max(0.5, target - time.time())))
+
+src = OUT / "room_index.json"
+snap = None
+for _ in range(8):
+    try:
+        tmp = Path(tempfile.mkdtemp()) / "room_index.json"
+        shutil.copy2(src, tmp)
+        json.loads(tmp.read_text())
+        snap = tmp
+        break
+    except Exception:
+        time.sleep(2)
+
+if snap is not None:
+    shutil.copy2(snap, DEST / "room_index_min60.json")
+    idx = json.loads((DEST / "room_index_min60.json").read_text())
+    print(f"min60 index snapshot: {len(idx.get('hashes') or [])} ordinals", flush=True)
+else:
+    print("min60 index snapshot FAILED", flush=True)
+
+prog = OUT / "progress.jsonl"
+if prog.exists():
+    shutil.copy2(prog, DEST / "progress_min60.jsonl")
+    n = len([l for l in (DEST / "progress_min60.jsonl").read_text().splitlines() if l.strip()])
+    print(f"min60 progress snapshot: {n} rows", flush=True)

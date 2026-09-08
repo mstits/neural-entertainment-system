@@ -1,0 +1,41 @@
+#!/bin/zsh
+# One commit for the run 5 receipts. `git add -f` because *.jsonl and *.log are
+# ignored repo-wide; the manifest assertion after the commit is what turns
+# "added" into "tracked", since -f on an ignored path is exactly the case where
+# a silent miss is possible.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+D=docs/receipts/zelda_l1/run5
+cd "$R"
+
+# Writer lock: nothing outside these receipts may be dirty, and no index.lock.
+# The whitelist is by PATH, not by status code: the gate delta this commit
+# carries has to be taken with the receipts already staged, so they are staged
+# (A) rather than untracked (??) by the time this runs. Anything under any
+# other path, in any state, aborts.
+if [[ -e .git/index.lock ]]; then print -r -- "index.lock present, ABORT"; exit 1; fi
+dirty=$(git status --porcelain | grep -v " $D/" || true)
+if [[ -n "$dirty" ]]; then
+  print -r -- "tree dirty outside the run 5 receipts, ABORT"
+  print -r -- "$dirty"
+  exit 1
+fi
+
+git add -f "$D"
+git commit -F "$1"
+
+# the manifest assertion: every file SHA256SUMS names is tracked at HEAD
+missing=0
+while IFS= read -r line; do
+  f="${line#*  }"
+  if ! git ls-files --error-unmatch "$D/$f" >/dev/null 2>&1; then
+    print -r -- "UNTRACKED: $D/$f"
+    missing=$((missing+1))
+  fi
+done < "$D/SHA256SUMS"
+if ! git ls-files --error-unmatch "$D/SHA256SUMS" >/dev/null 2>&1; then
+  print -r -- "UNTRACKED: $D/SHA256SUMS"
+  missing=$((missing+1))
+fi
+if [[ $missing -gt 0 ]]; then print -r -- "$missing manifest entries are not tracked"; exit 1; fi
+print -r -- "manifest assertion: all $(wc -l < "$D/SHA256SUMS" | tr -d ' ') files plus SHA256SUMS are tracked at $(git rev-parse --short HEAD)"

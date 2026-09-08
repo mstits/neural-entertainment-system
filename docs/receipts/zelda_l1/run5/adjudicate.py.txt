@@ -1,0 +1,133 @@
+"""End-of-run adjudication: re-derives every number in the pre-registration's
+section 2 from the run's own files, reads the five registered falsifiers, and
+reads the STALLED rule both ways. Nothing is quoted from a report."""
+import json, sys, hashlib
+from collections import deque, Counter
+from pathlib import Path
+
+sys.path.insert(0, "/Users/stits/Documents/macos-emulation-and-training")
+from src.forge.stall import (archive_verdict, MIN_MEMBER_ELAPSED_S,
+                             MIN_TERMINAL, FROZEN_WINDOWS_MAX,
+                             EFFORT_MIN_STEPS, _member_progress)
+
+OUT = Path(sys.argv[1])
+DEST = Path(sys.argv[2])
+ROOT_HASH = "2a04842fe82f81b7"
+
+rows = [json.loads(l) for l in (OUT / "progress.jsonl").read_text().splitlines() if l.strip()]
+idx = json.loads((OUT / "room_index.json").read_text())
+stats = json.loads((OUT / "archive.stats.json").read_text())
+hashes = idx["hashes"]
+root = hashes.index(ROOT_HASH)
+
+fwd, und, kinds = {}, {}, Counter()
+outdeg = Counter()
+for s, d in idx["adj"].items():
+    s = int(s)
+    for t, e in d.items():
+        t = int(t)
+        fwd.setdefault(s, set()).add(t)
+        und.setdefault(s, set()).add(t)
+        und.setdefault(t, set()).add(s)
+        kinds[e["kind"]] += 1
+        outdeg[s] += 1
+
+
+def bfs(g, start):
+    dist = {start: 0}
+    q = deque([start])
+    while q:
+        u = q.popleft()
+        for v in g.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+
+df, du = bfs(fwd, root), bfs(und, root)
+deepest = max(df.items(), key=lambda kv: kv[1])
+last = rows[-1]
+
+# ---- F1: rooms flat for 15 consecutive 60s samples while steps rise
+flat, best_flat, best_at = 0, 0, None
+prev = None
+for r in rows:
+    if prev is not None and r.get("rooms") == prev.get("rooms") and r["steps"] > prev["steps"]:
+        flat += 1
+        if flat > best_flat:
+            best_flat, best_at = flat, r["elapsed_s"]
+    else:
+        flat = 0
+    prev = r
+f1 = {"longest_flat_rooms_run_of_60s_samples": best_flat,
+      "threshold_N": 15, "fired": best_flat >= 15,
+      "ended_at_elapsed_s": best_at,
+      "rooms_at_end": last.get("rooms"),
+      "final_rooms_first_reached_at_elapsed_s": next(
+          (r["elapsed_s"] for r in rows if r.get("rooms") == last.get("rooms")), None)}
+
+f2 = {"rooms": last.get("rooms"), "room_cap_hits": last.get("room_cap_hits"),
+      "fired": (last.get("rooms", 0) > 200) or (last.get("room_cap_hits", 0) > 0)}
+r10 = next((r for r in rows if r["elapsed_s"] >= 600), None)
+f3 = {"rooms_at_10min": (r10 or {}).get("rooms"),
+      "edges_at_10min": ((r10 or {}).get("edges_pan", 0) + (r10 or {}).get("edges_fade", 0)),
+      "fired": bool(r10 and r10.get("rooms", 0) <= 3
+                    and (r10.get("edges_pan", 0) + r10.get("edges_fade", 0)) == 0)}
+f4 = {"max_out_degree": (max(outdeg.values()) if outdeg else 0),
+      "ordinals_with_out_degree_ge_2": sorted(o for o, n in outdeg.items() if n >= 2),
+      "checked_at_min": 30, "fired": (max(outdeg.values()) if outdeg else 0) < 2}
+f5 = {"solutions": last.get("solutions"), "fired": last.get("solutions", 0) > 0}
+
+av = archive_verdict(rows)
+mp = _member_progress(OUT, prior_best=-1, member_name="run1")
+
+out = {
+    "out_dir": str(OUT),
+    "progress_rows": len(rows),
+    "first_row": rows[0], "last_row": last,
+    "archive_stats": stats,
+    "room_index_sha256": hashlib.sha256((OUT / "room_index.json").read_bytes()).hexdigest(),
+    "progress_sha256": hashlib.sha256((OUT / "progress.jsonl").read_bytes()).hexdigest(),
+    "roots_sha256": hashlib.sha256((OUT / "roots.json").read_bytes()).hexdigest(),
+    "archive_pkl_sha256": hashlib.sha256((OUT / "archive.pkl").read_bytes()).hexdigest(),
+    "section2": {
+        "rooms_reported_in_progress": last.get("rooms"),
+        "rooms_rederived_from_room_index": len(hashes),
+        "room_index_config_sha": idx["config_sha"],
+        "root_ordinal": root,
+        "root_ordinal_hash": hashes[root],
+        "depth_directed_from_root": deepest[1],
+        "deepest_ordinal_directed": deepest[0],
+        "deepest_ordinal_hash": hashes[deepest[0]],
+        "ordinals_reached_directed": len(df),
+        "ordinals_reached_undirected": len(du),
+        "depth_undirected_from_root": max(du.values()),
+        "unreachable_ordinals_from_root_directed": sorted(set(range(len(hashes))) - set(df)),
+        "edges_pan_rederived": kinds["pan"], "edges_fade_rederived": kinds["fade"],
+        "edges_pan_reported": last.get("edges_pan"),
+        "edges_fade_reported": last.get("edges_fade"),
+        "warps_vetoed": last.get("warps_vetoed"),
+        "warp_count_rederived": idx.get("warp_count"),
+        "room_edges_committed": last.get("room_edges_committed"),
+        "room_edges_dropped": last.get("room_edges_dropped"),
+        "room_cap_hits": last.get("room_cap_hits"),
+        "settle_rejects": last.get("settle_rejects"),
+        "cells": last.get("cells"),
+        "distance_histogram_directed": dict(Counter(df.values())),
+    },
+    "falsifiers": {"F1": f1, "F2": f2, "F3": f3, "F4": f4, "F5": f5},
+    "stall": {
+        "archive_verdict": av,
+        "constants": {"FROZEN_WINDOWS_MAX": FROZEN_WINDOWS_MAX,
+                      "EFFORT_MIN_STEPS": EFFORT_MIN_STEPS,
+                      "MIN_TERMINAL": MIN_TERMINAL,
+                      "MIN_MEMBER_ELAPSED_S": MIN_MEMBER_ELAPSED_S},
+        "campaign_member_reading": mp,
+        "last_row_elapsed_s": last.get("elapsed_s"),
+        "below_elapsed_floor": last.get("elapsed_s", 0) < MIN_MEMBER_ELAPSED_S,
+    },
+}
+DEST.write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps({k: v for k, v in out.items()
+                  if k not in ("first_row", "last_row", "archive_stats")}, indent=2))

@@ -1,0 +1,43 @@
+#!/bin/zsh
+# Copies run 5's scratch artifacts into docs/receipts/zelda_l1/run5/ and writes
+# SHA256SUMS over the directory. Scripts land as .txt so the purity scan reads
+# receipts as receipts and not as running code (the convention commit 5f209f4
+# set). PREREG_2026-09-07.md is already committed there and is not touched:
+# receipts are immutable.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/2026-09-07/zelda-run5"
+OUT="$S/out"
+D="$R/docs/receipts/zelda_l1/run5"
+mkdir -p "$D/frames"
+
+# the run's four required artifacts, plus stasis
+for f in progress.jsonl room_index.json archive.stats.json roots.json stasis.json; do
+  [[ -f "$OUT/$f" ]] && cp "$OUT/$f" "$D/$f"
+done
+
+# the run's own records
+for f in seed.txt root_verify.txt loadavg_timeline.txt samples.jsonl \
+         run5.stdout.log progress_min60.jsonl room_index_min60.json \
+         adjudication.json rooms_frame_test.json frames_manifest.json \
+         frame_collisions.json exit_report.json hud_final.json run5_report.json \
+         gate_receipts_baseline.txt gate_receipts_delta.txt; do
+  [[ -f "$S/$f" ]] && cp "$S/$f" "$D/$f"
+done
+for f in "$S"/hud_sample_*.json; do [[ -f "$f" ]] && cp "$f" "$D/$(basename "$f")"; done
+for f in "$S"/frames/*.png; do [[ -f "$f" ]] && cp "$f" "$D/frames/$(basename "$f")"; done
+
+# every script as run, as .txt
+cp "$S/launch.sh"  "$D/launch.sh.txt"
+cp "$S/analyze.sh" "$D/analyze.sh.txt"
+cp "$S/gates.sh"   "$D/gates.sh.txt"
+cp "$S/stage.sh"   "$D/stage.sh.txt"
+cp "$S/sums.sh"    "$D/sums.sh.txt"
+cp "$S/commit.sh"  "$D/commit.sh.txt"
+for f in adjudicate dump_frames exit_report frame_collisions hud_inventory \
+         hud_sampler rooms_frame_test run5_report sample snap60; do
+  cp "$S/scripts/$f.py" "$D/$f.py.txt"
+done
+cp "$S/scripts/loadavg_logger.sh" "$D/loadavg_logger.sh.txt"
+
+print -r -- "copied into $D"

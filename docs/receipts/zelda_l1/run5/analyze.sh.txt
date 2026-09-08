@@ -1,0 +1,30 @@
+#!/bin/zsh
+# Post-run adjudication for the registered Zelda Level 1 run 5.
+# Every script here is the one a prior run committed, run against run 5's own
+# files. adjudicate.py is byte-identical to run 1's committed copy, which is
+# what makes runs 1 to 5 one method rather than five. run5_report.py is
+# run4_report.py with F7's frontier reading removed and F8 and F9 added, which
+# section 12 registers.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/2026-09-07/zelda-run5"
+OUT="$S/out"
+P="$R/.venv/bin/python"
+ROOT="$R/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+cd "$R"
+
+"$P" "$S/scripts/adjudicate.py" "$OUT" "$S/adjudication.json" > "$S/adjudicate.stdout.txt"
+"$P" "$S/scripts/rooms_frame_test.py" "$OUT/room_index.json" "$ROOT" "$S/rooms_frame_test.json" \
+  > "$S/rooms_frame_test.stdout.txt"
+"$P" "$S/scripts/dump_frames.py" "$OUT/room_index.json" "$S/frames" "$ROOT" "$S/frames_manifest.json" \
+  > "$S/dump_frames.stdout.txt"
+"$P" "$S/scripts/frame_collisions.py" "$OUT/room_index.json" "$S/frames_manifest.json" \
+  "$S/frame_collisions.json" > "$S/frame_collisions.stdout.txt"
+"$P" "$S/scripts/exit_report.py" "$OUT" "$S/rooms_frame_test.json" "$S/exit_report.json" \
+  > "$S/exit_report.stdout.txt"
+"$P" "$S/scripts/hud_inventory.py" "$OUT/room_index.json" "$ROOT" "$S/hud_final.json" \
+  > "$S/hud_final.stdout.txt"
+"$P" "$S/scripts/run5_report.py" "$OUT" "$S" "$S/rooms_frame_test.json" "$S/run5_report.json" \
+  > "$S/run5_report.stdout.txt"
+
+print -r -- "analysis done"
