@@ -29,6 +29,18 @@ refusing to save a discovery would delete the search's only output.
 a tape crosses OUT of scratch and into something later work cites:
 `scripts/assemble_full_run.py` before it writes `receipts.json`, and
 `src/forge/block.py::_bank_solutions` before it returns.
+
+THE RECEIPT MUST BE FOR THE TAPE'S OWN FRAME MODE. The env steps either
+a fixed 29,781 CPU cycles or one real PPU frame (`src/utils/
+frame_mode.py`), and an open-loop tape is bound to the mode it was
+searched in: the flagship tape replayed under `--hw-flags frame_anchor`
+is NOT HELD with Mario dying at frame 2,594 (`docs/receipts/mesen/
+fork_54536_2026-09-08.md` section 5). So a receipt whose `frame_mode`
+differs from the tape's recorded lineage is refused with the mode
+named, exactly like a partial one. A tape without a recorded mode, and
+a receipt without the field, are both `fixed_29781` by definition: no
+committed receipt is edited, and every one of them stays valid for the
+fixed-step tapes it was made for.
 """
 from __future__ import annotations
 
@@ -37,6 +49,11 @@ import json
 import os
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
+
+from src.utils.frame_mode import (  # noqa: E402
+    DEFAULT as DEFAULT_FRAME_MODE, MODES as FRAME_MODES, FrameModeError,
+    recorded_frame_mode,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -109,17 +126,56 @@ def tape_identity(path: Path):
     return hashlib.sha256(arr.tobytes()).hexdigest(), int(arr.size)
 
 
+def tape_lineage_frame_mode(tape_path: Path) -> str:
+    """The frame mode a solver tape's own sidecar records.
+
+    ``sol_NNN.actions.npy`` sits next to ``sol_NNN.json``
+    (``src/training/tape_replay.py::solution_paths``), and the sidecar's
+    ``hw_provenance`` names the machine the search ran on. No sidecar,
+    or a sidecar without the field, is ``fixed_29781`` by definition. A
+    sidecar that names ``frame_anchor`` without the field raises
+    ``FrameModeError``: it is an unlabelled anchored tape and must not
+    bank as fixed. An unreadable sidecar raises ``ParityReceiptError``,
+    because a tape whose lineage cannot be read cannot be banked."""
+    p = Path(tape_path)
+    if not p.name.endswith(".actions.npy"):
+        return DEFAULT_FRAME_MODE
+    side = p.with_name(p.name[:-len(".actions.npy")] + ".json")
+    if not side.exists():
+        return DEFAULT_FRAME_MODE
+    try:
+        rec = json.loads(side.read_text())
+    except (OSError, ValueError) as exc:
+        raise ParityReceiptError(
+            f"[parity_gate] refusing to bank {p.name}: its sidecar {side} "
+            f"does not parse ({exc}), so the tape's frame mode is "
+            f"unknown.") from exc
+    if not isinstance(rec, dict):
+        return DEFAULT_FRAME_MODE
+    prov = rec.get("hw_provenance")
+    return recorded_frame_mode(prov if isinstance(prov, dict) else rec,
+                               label=str(side))
+
+
 def require_parity_receipt(tape_sha: str, frames: int, *,
                            label: str = "tape",
-                           extra_roots: Optional[Sequence[Path]] = None) -> dict:
+                           extra_roots: Optional[Sequence[Path]] = None,
+                           frame_mode: Optional[str] = None) -> dict:
     """Return the full-length parity receipt for ``tape_sha``, or raise.
 
     ``frames`` is the tape's length IN REAL FRAMES (actions x
-    frame_skip). A receipt satisfies the gate only when all of:
+    frame_skip). ``frame_mode`` is the mode the tape's own lineage
+    records; ``None`` means the caller has no record, which is
+    ``fixed_29781`` by definition. A receipt satisfies the gate only
+    when all of:
 
       * its ``tape_sha256`` equals ``tape_sha`` -- a forged receipt
         pointing at some other tape is refused here, and the refusal
         names both hashes;
+      * its ``frame_mode`` (absent reads ``fixed_29781``) equals the
+        tape's -- a replay on the other frame length is refused by
+        name, since the tape's masks were searched against one input
+        point and the other machine reads them on different frames;
       * its ``frames_compared`` is at least ``frames`` -- the two
         existing partial receipts (12,000 and 6,964 frames) are refused
         by this clause, which is the whole point of the word
@@ -137,6 +193,11 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
         raise ParityReceiptError(
             f"[parity_gate] refusing to bank {label}: no tape sha256 was "
             "computed, so no receipt can be matched against it.")
+    want_mode = DEFAULT_FRAME_MODE if frame_mode is None else str(frame_mode)
+    if want_mode not in FRAME_MODES:
+        raise FrameModeError(
+            f"[parity_gate] {label}: frame_mode {want_mode!r} is not one "
+            f"of {FRAME_MODES}")
     frames = int(frames)
     near_misses = []
     for path, rec in iter_receipts(extra_roots):
@@ -147,6 +208,18 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
             near_misses.append(
                 f"{path}: matches the tape sha but is missing "
                 f"{', '.join(missing)}")
+            continue
+        try:
+            have_mode = recorded_frame_mode(rec, label=str(path))
+        except FrameModeError as exc:
+            near_misses.append(f"{path}: {exc}")
+            continue
+        if have_mode != want_mode:
+            near_misses.append(
+                f"{path}: FRAME MODE MISMATCH, the receipt's replay stepped "
+                f"nes_core in {have_mode} but the tape's recorded lineage is "
+                f"{want_mode}; a replay on the other frame length is not "
+                f"evidence for this tape")
             continue
         compared = int(rec.get("frames_compared") or 0)
         if compared < frames:
@@ -165,7 +238,7 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
     raise ParityReceiptError(
         f"[parity_gate] refusing to bank {label}: no full-length Mesen "
         f"parity receipt for tape sha256 {tape_sha} covering all "
-        f"{frames} frames.{detail}\n"
+        f"{frames} frames in frame_mode {want_mode}.{detail}\n"
         f"  searched: {searched}\n"
         f"  produce one with: python scripts/mesen_parity.py --tape "
         f"<tape.npy> --rom <rom.nes> --out "
@@ -174,7 +247,8 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
 
 def gate_bank_files(paths: Sequence[Path], *, frame_skip: int = 1,
                     label: str = "solution",
-                    extra_roots: Optional[Sequence[Path]] = None) -> list:
+                    extra_roots: Optional[Sequence[Path]] = None,
+                    frame_mode: Optional[str] = None) -> list:
     """Run the gate over every file about to be banked and return the
     tapes it cleared, as ``(path, sha, frames)``.
 
@@ -183,6 +257,12 @@ def gate_bank_files(paths: Sequence[Path], *, frame_skip: int = 1,
     gate is about tapes, and pretending a metadata file needs a parity
     receipt would make the refusal meaningless. Every ``.npy`` holding a
     1-D integer array IS a tape and must have its receipt.
+
+    ``frame_mode`` is the tapes' lineage mode when the caller knows it.
+    When it is ``None`` each tape's own sidecar is read
+    (``tape_lineage_frame_mode``), so a solver's ``solutions/`` bank
+    gets the rule without its caller changing; a tape whose sidecar
+    cannot be read as a mode refuses with the reason named.
     """
     cleared = []
     for p in paths:
@@ -191,8 +271,17 @@ def gate_bank_files(paths: Sequence[Path], *, frame_skip: int = 1,
             continue
         sha, actions = ident
         frames = actions * max(1, int(frame_skip))
+        mode = frame_mode
+        if mode is None:
+            try:
+                mode = tape_lineage_frame_mode(Path(p))
+            except FrameModeError as exc:
+                raise ParityReceiptError(
+                    f"[parity_gate] refusing to bank {label} {Path(p).name}: "
+                    f"{exc}") from exc
         require_parity_receipt(sha, frames,
                                label=f"{label} {Path(p).name}",
-                               extra_roots=extra_roots)
+                               extra_roots=extra_roots,
+                               frame_mode=mode)
         cleared.append((str(p), sha, frames))
     return cleared

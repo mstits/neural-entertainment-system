@@ -43,14 +43,18 @@ from scripts.go_explore_solve import (
     merge_gate_axes,
     ortho_armed,
     ortho_pool,
+    recover_lineage,
     resolve_gate_pin_secs,
     resolve_hw_flags,
     resolve_inversion_pin_secs,
     resolve_verify_bank,
+    resume_lineage_diff,
+    sidecar_path,
     stamp_stats_provenance,
     update_stall,
     write_state_sidecar,
 )
+from src.utils.frame_mode import FIXED_29781, HW_ANCHOR
 from src.training import interaction_basis as ib
 from src.training.profile_utils import action_space_to_bitmasks
 
@@ -445,6 +449,205 @@ def test_frame_anchor_becomes_selectable_once_the_core_exposes_it():
         {"solve": {"hw_flags": ["frame_anchor"]}}, None) == ["frame_anchor"]
 
 
+# ---------------------------------------------------------------------
+# frame_mode: the env step length, recorded wherever the machine is
+# already described. src/utils/frame_mode.py states the field, its two
+# values and the default; these tests pin that every solver writer
+# derives it from the flag list the pool was configured with and that
+# the sidecar check reads it. Fakes only: _FakePool records what the
+# pool was told, and that is the expected value.
+# ---------------------------------------------------------------------
+
+def _anchor_was_set(pool: _FakePool) -> bool:
+    return ("set_hw_frame_anchor", True) in pool.calls
+
+
+@pytest.mark.parametrize("flags", [[], ["mmio_read_timing"],
+                                   ["frame_anchor"],
+                                   ["reset_alignment", "frame_anchor"]])
+def test_hw_provenance_frame_mode_is_what_apply_hw_flags_set(flags):
+    """Catches a writer that spells the mode by hand. A literal
+    "fixed_29781" in hw_provenance fails on the two anchored lists, a
+    literal "hw_anchor" fails on the two unanchored ones, and keying on
+    any name but frame_anchor fails on the mixed list. The expected
+    value is read back from what the fake pool was actually told."""
+    pool = _FakePool()
+    apply_hw_flags(pool, flags)
+    want = HW_ANCHOR if _anchor_was_set(pool) else FIXED_29781
+    assert hw_provenance(flags, 4)["frame_mode"] == want
+
+
+def test_hw_provenance_default_is_fixed_and_the_old_keys_survive():
+    """Catches a provenance record that gains the field by losing one:
+    the pre-field keys (hw_flags, frame_skip, nes_core) must still be
+    present and unchanged next to frame_mode, and the empty default
+    must read fixed_29781."""
+    prov = hw_provenance([], 4)
+    assert prov["frame_mode"] == FIXED_29781
+    assert prov["hw_flags"] == [] and prov["frame_skip"] == 4
+    assert "nes_core" in prov
+
+
+def test_state_sidecar_carries_the_frame_mode_of_its_flags(tmp_path):
+    """Catches a sidecar written without the field, which would read as
+    fixed_29781 by definition even for an anchored blob. The anchored
+    sidecar must say hw_anchor on disk and the unanchored one
+    fixed_29781, next to the flags they were derived from."""
+    anchored = tmp_path / "anchored.state"
+    fixed = tmp_path / "fixed.state"
+    anchored.write_bytes(b"\x00")
+    fixed.write_bytes(b"\x00")
+    write_state_sidecar(anchored, hw_provenance(["frame_anchor"], 4))
+    write_state_sidecar(fixed, hw_provenance([], 4))
+    a = json.loads(sidecar_path(anchored).read_text())
+    f = json.loads(sidecar_path(fixed).read_text())
+    assert a["frame_mode"] == HW_ANCHOR and a["hw_flags"] == ["frame_anchor"]
+    assert f["frame_mode"] == FIXED_29781 and f["hw_flags"] == []
+
+
+def test_check_state_sidecar_reads_an_old_sidecar_as_fixed_29781(
+        tmp_path, capsys):
+    """Catches a check that refuses every pre-field sidecar. A sidecar
+    with hw_flags and no frame_mode (every one written before the
+    field) must pass a run with the same flags, silently, exactly as
+    it did before the field existed."""
+    blob = tmp_path / "old.state"
+    blob.write_bytes(b"\x00")
+    sidecar_path(blob).write_text(json.dumps(
+        {"hw_flags": ["mmio_read_timing"], "frame_skip": 4,
+         "nes_core": {}, "blob": "old.state"}))
+    assert check_state_sidecar(blob, ["mmio_read_timing"]) is True
+    assert capsys.readouterr().out == ""
+
+
+def test_check_state_sidecar_names_the_frame_length_change_behind_a_flag_change(
+        tmp_path, capsys):
+    """Catches a report that says only "hw-flag mismatch" when the flag
+    that differs is the one that moves the frame length. A fixed
+    sidecar loaded by an anchored run must return False and print
+    BOTH the flag line and a frame-mode line naming fixed_29781 and
+    hw_anchor, so the operator sees which consequence they are in."""
+    blob = tmp_path / "e.state"
+    blob.write_bytes(b"\x00")
+    write_state_sidecar(blob, hw_provenance([], 4))
+    assert check_state_sidecar(blob, ["frame_anchor"]) is False
+    out = capsys.readouterr().out
+    assert "HW-FLAG LINEAGE MISMATCH" in out
+    assert "FRAME-MODE LINEAGE MISMATCH" in out
+    assert "fixed_29781" in out and "hw_anchor" in out
+
+
+def test_check_state_sidecar_refuses_an_unlabelled_anchored_sidecar(
+        tmp_path, capsys):
+    """Catches the flag compare passing what the field must refuse: a
+    sidecar whose hw_flags name frame_anchor with no frame_mode, under
+    a run with the same flags. The flags agree, so the old check
+    returned True; it must now return False and say the field is
+    missing rather than read the blob as either mode."""
+    blob = tmp_path / "u.state"
+    blob.write_bytes(b"\x00")
+    sidecar_path(blob).write_text(json.dumps(
+        {"hw_flags": ["frame_anchor"], "frame_skip": 4, "nes_core": {}}))
+    assert check_state_sidecar(blob, ["frame_anchor"]) is False
+    out = capsys.readouterr().out
+    assert "FRAME-MODE LINEAGE MISMATCH" in out and "no frame_mode" in out
+    assert "HW-FLAG LINEAGE MISMATCH" not in out
+
+
+def test_check_state_sidecar_refuses_a_sidecar_that_contradicts_itself(
+        tmp_path, capsys):
+    """Catches trusting one half of a self-contradictory sidecar: flags
+    [] with frame_mode hw_anchor under a fixed run agrees on the flags
+    and disagrees on the field. It must return False and name the
+    contradiction, not pass on the flags or fail on the field alone."""
+    blob = tmp_path / "c.state"
+    blob.write_bytes(b"\x00")
+    rec = hw_provenance([], 4)
+    rec["frame_mode"] = HW_ANCHOR
+    sidecar_path(blob).write_text(json.dumps(rec))
+    assert check_state_sidecar(blob, []) is False
+    out = capsys.readouterr().out
+    assert "FRAME-MODE LINEAGE MISMATCH" in out and "contradicts" in out
+
+
+def test_gate_run_header_records_the_frame_mode_next_to_the_flags():
+    """Catches an A/B header that records the flags but not the frame
+    length, so two arms run in different modes would compare as the
+    same machine: the header's frame_mode must follow hw_flags."""
+    def hdr(flags):
+        return gate_run_header(
+            SimpleNamespace(seed=1, workers=8, burst=64, gate_opener="enumerate",
+                            gate_pin_secs=600.0, gate_target_typed=True,
+                            gate_band=24),
+            commit="abc123", hw_flags=flags, root_sha="0" * 16,
+            sidecar_sha="1" * 16, axes=[], active_predicate="p")
+    assert hdr([])["frame_mode"] == FIXED_29781
+    assert hdr(["frame_anchor"])["frame_mode"] == HW_ANCHOR
+
+
+def test_stamp_stats_provenance_carries_the_frame_mode(tmp_path):
+    """Catches archive.stats.json losing the field between
+    hw_provenance and the stamp: the stats sidecar must carry
+    hw_provenance.frame_mode equal to what hw_provenance said, in
+    both modes."""
+    for flags, want in (([], FIXED_29781), (["frame_anchor"], HW_ANCHOR)):
+        d = tmp_path / want
+        d.mkdir()
+        (d / "archive.stats.json").write_text(json.dumps({"cells": 1}))
+        stamp_stats_provenance(d / "archive.pkl", hw_provenance(flags, 4))
+        got = json.loads((d / "archive.stats.json").read_text())
+        assert got["hw_provenance"]["frame_mode"] == want
+        assert got["cells"] == 1
+
+
+def test_resume_lineage_diff_names_a_frame_mode_change():
+    """Catches a resume that reports only "hw_flags differ" when the
+    difference is the frame length: an archive banked fixed (no field,
+    the pre-field shape) resumed into an anchored run must produce a
+    mismatch line that starts with frame_mode and names both values;
+    two anchored records must produce no frame_mode line at all."""
+    run_anchored = hw_provenance(["frame_anchor"], 4)
+    banked_fixed = {"hw_flags": [], "frame_skip": 4,
+                    "nes_core": dict(run_anchored["nes_core"])}
+    diff = resume_lineage_diff({"hw_provenance": banked_fixed,
+                                "key_config": {}}, run_anchored, {})
+    lines = [m for m in diff["mismatch"] if m.startswith("frame_mode")]
+    assert len(lines) == 1, diff["mismatch"]
+    assert FIXED_29781 in lines[0] and HW_ANCHOR in lines[0]
+    same = resume_lineage_diff({"hw_provenance": run_anchored,
+                                "key_config": {}}, run_anchored, {})
+    assert not [m for m in same["mismatch"] if m.startswith("frame_mode")]
+
+
+def test_recover_lineage_from_a_sidecar_carries_the_frame_mode(tmp_path):
+    """Catches a recovery that rebuilds hw_provenance from a root
+    sidecar and drops the field, or reads an unlabelled anchored
+    sidecar as fixed. An anchored sidecar recovers hw_anchor, a
+    pre-field sidecar recovers fixed_29781, and a sidecar naming
+    frame_anchor without the field recovers nothing, with a note that
+    says why."""
+    blob = tmp_path / "root.state"
+    blob.write_bytes(b"x")
+    (tmp_path / "roots.json").write_text(json.dumps(
+        {"entrance": {"path": str(blob)}}))
+
+    write_state_sidecar(blob, hw_provenance(["frame_anchor"], 4))
+    prov, notes = recover_lineage(tmp_path, {})
+    assert prov["frame_mode"] == HW_ANCHOR and len(notes) == 1
+
+    sidecar_path(blob).write_text(json.dumps(
+        {"hw_flags": ["mmio_read_timing"], "frame_skip": 4, "nes_core": {}}))
+    prov, notes = recover_lineage(tmp_path, {})
+    assert prov["frame_mode"] == FIXED_29781
+    assert prov["hw_flags"] == ["mmio_read_timing"]
+
+    sidecar_path(blob).write_text(json.dumps(
+        {"hw_flags": ["frame_anchor"], "frame_skip": 4, "nes_core": {}}))
+    prov, notes = recover_lineage(tmp_path, {})
+    assert prov is None
+    assert len(notes) == 1 and "no frame_mode" in notes[0]
+
+
 def test_solver_cli_hw_flags_defaults_to_none_so_nothing_is_set():
     # Guards the default-off contract at the argparse layer: absent
     # --hw-flags must arrive as None (profile decides), NOT as "" or [].
@@ -507,6 +710,20 @@ def test_solution_receipt_records_the_machine_under_hw_provenance(tmp_path):
                                                 "nmi_poll_timing"]
     assert rec["hw_provenance"]["frame_skip"] == 4
     assert "nes_core" in rec["hw_provenance"]
+
+
+def test_solution_receipt_records_the_frame_mode_under_hw_provenance(tmp_path):
+    """Catches a receipt that drops the field on the way from
+    hw_provenance to disk, or writes the default whatever the flags:
+    the anchored receipt must say hw_anchor and the default one
+    fixed_29781, both under hw_provenance next to hw_flags, and the
+    honest-origin marker must still be the string "search"."""
+    anchored = _dump_one_solution(tmp_path / "a", flags=("frame_anchor",))
+    fixed = _dump_one_solution(tmp_path / "f", flags=())
+    assert anchored["hw_provenance"]["frame_mode"] == HW_ANCHOR
+    assert anchored["hw_provenance"]["hw_flags"] == ["frame_anchor"]
+    assert fixed["hw_provenance"]["frame_mode"] == FIXED_29781
+    assert anchored["provenance"] == fixed["provenance"] == "search"
 
 
 def test_solution_receipt_is_type_compatible_with_the_banked_corpus(tmp_path):

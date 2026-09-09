@@ -32,6 +32,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 import nes_core  # noqa: E402
+from src.utils.frame_mode import HW_ANCHOR, MODES, recorded_frame_mode  # noqa: E402
 
 ROM = REPO / "roms/Super Mario Bros. (World).nes"
 TAPE = REPO / "docs/receipts/full_run/full_tape.npy"
@@ -61,6 +62,20 @@ def build_provenance() -> dict:
     }
 
 
+def configure_frame_mode(env, frame_mode: str) -> str:
+    """Put `env` in the tape's recorded frame mode BEFORE its first
+    reset() (the setter's own order rule, nes_core/src/python.rs:483).
+    fixed_29781 is the env's default and sets nothing; hw_anchor calls
+    set_hw_frame_anchor(True). Returns the mode it configured so the
+    receipt records what was set, not what was read."""
+    if frame_mode not in MODES:
+        raise SystemExit(f"[verify] receipts.json frame_mode {frame_mode!r} "
+                         f"is not one of {MODES}")
+    if frame_mode == HW_ANCHOR:
+        env.set_hw_frame_anchor(True)
+    return frame_mode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None,
@@ -82,7 +97,13 @@ def main() -> int:
           f"so={build['so_path']} sha256={build['so_sha256'][:16]}...",
           flush=True)
 
+    # The tape is bound to the frame mode it was searched in, and the
+    # committed receipts.json predates the field, which reads as
+    # fixed_29781 by definition (src/utils/frame_mode.py).
     env = nes_core.NESEnvironment(str(ROM))
+    frame_mode = configure_frame_mode(
+        env, recorded_frame_mode(rc, label=str(RECEIPTS)))
+    print(f"[verify] frame_mode={frame_mode} (from receipts.json)", flush=True)
     env.reset()
     levels = []
     t0 = time.perf_counter()
@@ -126,6 +147,7 @@ def main() -> int:
         "rom": str(ROM.relative_to(REPO)),
         "rom_sha256": sha256_file(ROM),
         "tape_sha256": tape_sha256,
+        "frame_mode": frame_mode,
         "build": build,
         "cmd": " ".join([sys.executable] + sys.argv),
         "wall_s": wall_s,

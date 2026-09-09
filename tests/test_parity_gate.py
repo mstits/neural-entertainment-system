@@ -32,8 +32,10 @@ if str(REPO) not in sys.path:
 
 from src.forge.block import _bank_solutions  # noqa: E402
 from src.utils import parity_gate  # noqa: E402
+from src.utils.frame_mode import FIXED_29781, HW_ANCHOR  # noqa: E402
 from src.utils.parity_gate import (  # noqa: E402
-    ParityReceiptError, require_parity_receipt, tape_identity,
+    ParityReceiptError, gate_bank_files, require_parity_receipt,
+    tape_identity, tape_lineage_frame_mode,
 )
 
 # The committed flagship tape, and the frames a receipt must cover for
@@ -376,6 +378,168 @@ def test_the_committed_receipt_carries_no_machine_specific_paths():
     assert rec["mesen_cmd_str"].startswith(
         "/Applications/Mesen.app/Contents/MacOS/Mesen --testRunner")
     assert "<repo>/roms/" in rec["mesen_cmd_str"]
+
+
+# --------------------------------------------------------------------
+# The frame-mode rule: a receipt is evidence only for the frame length
+# the tape was searched in (src/utils/frame_mode.py, and the charter at
+# reports/.../2026-09-08-mesen-fork/frame-mode/CHARTER.md).
+# --------------------------------------------------------------------
+
+def test_a_receipt_in_the_other_frame_mode_is_refused_with_both_modes_named(
+        tmp_path):
+    """Catches the gate accepting an anchored replay as evidence for a
+    fixed-step tape. The receipt is full length, held, and for the
+    right sha; only its frame mode differs. It must be refused, and
+    the refusal must name both modes so the operator knows it is not
+    a partial or a forgery."""
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"fixed tape").hexdigest()
+    write_receipt(receipts, "anchored_replay", sha, frames=500,
+                  hw_flags=["frame_anchor"], frame_mode=HW_ANCHOR)
+    with pytest.raises(ParityReceiptError) as exc:
+        require_parity_receipt(sha, 500, extra_roots=[receipts])
+    msg = str(exc.value)
+    assert "FRAME MODE MISMATCH" in msg, msg
+    assert HW_ANCHOR in msg and FIXED_29781 in msg, msg
+    assert "PARTIAL" not in msg and "parity_held" not in msg
+
+
+def test_an_old_receipt_without_the_field_reads_as_fixed_and_banks_only_a_fixed_tape(
+        tmp_path):
+    """Catches either wrong reading of absence: a gate that refuses
+    every pre-field receipt (the committed SMB and Bubble Bobble ones
+    have no frame_mode) fails the first two calls; a gate that reads
+    absence as "any mode" fails the third, where the same receipt must
+    not bank an anchored tape."""
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"old tape").hexdigest()
+    write_receipt(receipts, "pre_field", sha, frames=500)
+    assert require_parity_receipt(sha, 500, extra_roots=[receipts])
+    assert require_parity_receipt(sha, 500, extra_roots=[receipts],
+                                  frame_mode=FIXED_29781)
+    with pytest.raises(ParityReceiptError) as exc:
+        require_parity_receipt(sha, 500, extra_roots=[receipts],
+                               frame_mode=HW_ANCHOR)
+    assert "FRAME MODE MISMATCH" in str(exc.value)
+
+
+def test_an_anchored_tape_banks_only_on_an_anchored_receipt(tmp_path):
+    """The positive control for the other mode. Catches a gate that
+    only ever accepts fixed_29781: an anchored tape with a matching
+    anchored receipt must pass, and the refusal message for a missing
+    receipt must name the mode it searched for."""
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"anchored tape").hexdigest()
+    write_receipt(receipts, "anchored", sha, frames=500,
+                  hw_flags=["frame_anchor"], frame_mode=HW_ANCHOR)
+    rec = require_parity_receipt(sha, 500, extra_roots=[receipts],
+                                 frame_mode=HW_ANCHOR)
+    assert rec["frame_mode"] == HW_ANCHOR
+    with pytest.raises(ParityReceiptError) as exc:
+        require_parity_receipt(hashlib.sha256(b"other").hexdigest(), 500,
+                               extra_roots=[receipts], frame_mode=HW_ANCHOR)
+    assert f"in frame_mode {HW_ANCHOR}" in str(exc.value)
+
+
+def test_an_unlabelled_anchored_receipt_is_refused_not_read_as_fixed(
+        tmp_path):
+    """Catches the misread the decision document warns about: a receipt
+    whose hw_flags name frame_anchor but that carries no frame_mode
+    (an anchored run from before the field). It must not bank a fixed
+    tape as if it were a fixed receipt, and it must not bank an
+    anchored tape either, since it cannot be read as a mode at all."""
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"tape").hexdigest()
+    write_receipt(receipts, "unlabelled", sha, frames=500,
+                  hw_flags=["frame_anchor"])
+    for mode in (None, FIXED_29781, HW_ANCHOR):
+        with pytest.raises(ParityReceiptError) as exc:
+            require_parity_receipt(sha, 500, extra_roots=[receipts],
+                                   frame_mode=mode)
+        assert "no frame_mode" in str(exc.value), (mode, str(exc.value))
+
+
+def test_gate_bank_files_reads_the_tape_lineage_from_its_sidecar(tmp_path):
+    """Catches the forge bank ignoring the tape's own sidecar. A
+    solver tape whose sol_N.json records hw_provenance.frame_mode
+    hw_anchor must be refused against a fixed receipt with the modes
+    named, cleared against an anchored one, and a tape with no sidecar
+    must clear against a fixed receipt as before."""
+    sols = tmp_path / "solutions"
+    sols.mkdir()
+    sha_a = write_tape(sols / "sol_000.actions.npy", n=50, seed=4)
+    (sols / "sol_000.json").write_text(json.dumps(
+        {"provenance": "search", "hw_provenance": {
+            "hw_flags": ["frame_anchor"], "frame_skip": 4,
+            "frame_mode": HW_ANCHOR}}))
+    sha_b = write_tape(sols / "sol_001.actions.npy", n=50, seed=5)
+    assert tape_lineage_frame_mode(sols / "sol_000.actions.npy") == HW_ANCHOR
+    assert tape_lineage_frame_mode(sols / "sol_001.actions.npy") == FIXED_29781
+
+    fixed_only = tmp_path / "fixed_receipts"
+    write_receipt(fixed_only, "a", sha_a, frames=200)
+    write_receipt(fixed_only, "b", sha_b, frames=200)
+    with pytest.raises(ParityReceiptError) as exc:
+        gate_bank_files([sols / "sol_000.actions.npy"], frame_skip=4,
+                        extra_roots=[fixed_only])
+    assert "FRAME MODE MISMATCH" in str(exc.value)
+    assert gate_bank_files([sols / "sol_001.actions.npy"], frame_skip=4,
+                           extra_roots=[fixed_only])
+
+    both = tmp_path / "both_receipts"
+    write_receipt(both, "a", sha_a, frames=200,
+                  hw_flags=["frame_anchor"], frame_mode=HW_ANCHOR)
+    write_receipt(both, "b", sha_b, frames=200)
+    cleared = gate_bank_files(sorted(sols.glob("*.npy")), frame_skip=4,
+                              extra_roots=[both])
+    assert [c[1] for c in cleared] == [sha_a, sha_b]
+
+
+def test_an_unlabelled_anchored_tape_sidecar_refuses_the_bank(tmp_path):
+    """Catches a solver tape whose sidecar names frame_anchor without
+    the field banking as a fixed tape: gate_bank_files must refuse
+    with a ParityReceiptError (the type the forge catches) that says
+    the field is missing, before any receipt is consulted."""
+    sols = tmp_path / "solutions"
+    sols.mkdir()
+    sha = write_tape(sols / "sol_000.actions.npy", n=50, seed=6)
+    (sols / "sol_000.json").write_text(json.dumps(
+        {"hw_provenance": {"hw_flags": ["frame_anchor"], "frame_skip": 4}}))
+    receipts = tmp_path / "receipts"
+    write_receipt(receipts, "a", sha, frames=200)
+    with pytest.raises(ParityReceiptError) as exc:
+        gate_bank_files([sols / "sol_000.actions.npy"], frame_skip=4,
+                        extra_roots=[receipts])
+    assert "no frame_mode" in str(exc.value)
+
+
+def test_the_committed_full_run_receipt_carries_no_frame_mode_and_reads_fixed():
+    """Catches an edit to a banked receipt. The 2026-09-03 parity
+    receipt and the flagship receipts.json predate the field; their
+    absence of it is what makes them fixed_29781 by definition, and a
+    backfilled field would be a rewrite of history."""
+    rec = json.loads((REPO / "docs" / "receipts" / "parity" /
+                      "smb_full_2026-09-03" / "parity_receipt.json").read_text())
+    rc = json.loads((FULL_RUN / "receipts.json").read_text())
+    assert "frame_mode" not in rec and rec["hw_flags"] == []
+    assert "frame_mode" not in rc and "hw_flags" not in rc
+    from src.utils.frame_mode import recorded_frame_mode
+    assert recorded_frame_mode(rec) == FIXED_29781
+    assert recorded_frame_mode(rc) == FIXED_29781
+
+
+def test_assemble_passes_the_tape_frame_mode_to_the_gate():
+    """Catches the flagship assembly calling the gate without the mode
+    it replayed under, which would gate every assembly as fixed by
+    default whatever the profile's flags said. The call must pass
+    `frame_mode=`, and receipts.json must be built by
+    receipts_document, which derives the field from the flag list."""
+    src = (REPO / "scripts" / "assemble_full_run.py").read_text()
+    gate_at = src.index("parity_gate.require_parity_receipt(")
+    call = src[gate_at:gate_at + 200]
+    assert "frame_mode=frame_mode" in call, call
+    assert 'json.dumps(receipts_document(' in src
 
 
 def test_solver_solutions_dirs_are_documented_as_ungated():

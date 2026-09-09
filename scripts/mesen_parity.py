@@ -69,6 +69,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from scripts.tracing.nes_core_ram_dump import materialize_tape  # noqa: E402
+from src.utils.frame_mode import frame_mode_for, recorded_frame_mode  # noqa: E402
 
 RAM_BYTES = 2048
 DEFAULT_MESEN = "/Applications/Mesen.app/Contents/MacOS/Mesen"
@@ -273,7 +274,21 @@ def nes_core_dump(rom: Path, frame_tape: np.ndarray, out_path: Path,
     return {"rows": int(frame_tape.size) + 1, "out": str(out_path),
             "wall_s": round(time.time() - t0, 2),
             "frame_skip": 1, "hw_flags": hw_flags,
+            # Derived from the list the set_hw_ loop above applied, so
+            # the dump record names the frame length the env stepped.
+            "frame_mode": frame_mode_for(hw_flags),
             "sha256": sha256_file(out_path)}
+
+
+def tape_lineage_frame_mode(boundaries_doc, label: str = "--boundaries"):
+    """The frame mode the tape's own lineage record claims, or None when
+    no lineage record was given. `--boundaries` is the run's
+    receipts.json; a record without the field is fixed_29781 by
+    definition (src/utils/frame_mode.py), and one that names
+    frame_anchor without the field raises rather than read as fixed."""
+    if boundaries_doc is None:
+        return None
+    return recorded_frame_mode(boundaries_doc, label=label)
 
 
 def verify_lineage(rom: Path, actions: np.ndarray, frame_tape: np.ndarray,
@@ -435,10 +450,27 @@ def main(argv: list | None = None) -> int:
 
     boundaries = []
     boundary_src = None
+    doc = None
     if args.boundaries:
         boundary_src = Path(args.boundaries)
         doc = json.loads(boundary_src.read_text())
         boundaries = [int(lv["end_step"]) for lv in doc.get("levels", [])]
+
+    # The frame length this run steps nes_core in, derived from the flag
+    # list the set_hw_ loops apply, against the mode the tape's lineage
+    # records. A run on the other machine is a legitimate diagnostic
+    # (that is how docs/receipts/mesen/fork_54536_2026-09-08.md section
+    # 5 was measured) but its receipt is not evidence for the tape, and
+    # src/utils/parity_gate.py refuses it by name; say so up front.
+    frame_mode = frame_mode_for(hw_flags)
+    tape_frame_mode = tape_lineage_frame_mode(
+        doc, label=str(boundary_src) if boundary_src else "--boundaries")
+    if tape_frame_mode is not None and tape_frame_mode != frame_mode:
+        print(f"[mesen_parity] WARNING: the tape's recorded lineage is "
+              f"{tape_frame_mode} but this run steps nes_core in "
+              f"{frame_mode} (hw_flags {hw_flags or '[]'}). The receipt "
+              f"records both; the bank gate will refuse it for this tape.",
+              flush=True)
 
     print(f"[mesen_parity] tape {tape_path} sha256 {tape_sha[:16]} "
           f"({actions.size} actions -> {frames_total} frames)", flush=True)
@@ -633,6 +665,8 @@ def main(argv: list | None = None) -> int:
         "materialize": args.materialize,
         "materialize_at": args.materialize_at,
         "hw_flags": hw_flags,
+        "frame_mode": frame_mode,
+        "tape_frame_mode": tape_frame_mode,
         "load_state": str(load_state) if load_state else None,
         "input_phase": phase,
         "input_phase_source": phase_source,

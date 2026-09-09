@@ -64,6 +64,10 @@ from transition_witness import (  # noqa: E402
 from src.training import interaction_basis as ib  # noqa: E402
 from src.training.go_explore import GoExploreArchive, keep_exploring  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
+from src.utils.frame_mode import (  # noqa: E402
+    FrameModeError, frame_mode_for, recorded_frame_mode,
+    sidecar_frame_mode_conflict,
+)
 from src.utils.run_lock import acquire as _acquire_run_lock  # noqa: E402
 from src.utils.run_lock import (  # noqa: E402
     acquire_resource as _acquire_pool_resource_lock,
@@ -208,8 +212,15 @@ _core_build_id._cache = None
 
 
 def hw_provenance(flags, frame_skip: int) -> dict:
-    """The machine description that must travel with any state blob."""
+    """The machine description that must travel with any state blob.
+
+    `frame_mode` is derived from the same flag list `apply_hw_flags`
+    fed to `set_hw_frame_anchor`, so the record names the frame length
+    the env actually stepped. It is never a literal written here: the
+    values and the default live in src/utils/frame_mode.py, and a
+    record without the field reads as fixed_29781 by definition."""
     return {"hw_flags": list(flags), "frame_skip": int(frame_skip),
+            "frame_mode": frame_mode_for(flags),
             "nes_core": _core_build_id()}
 
 
@@ -238,24 +249,45 @@ def check_state_sidecar(state_path, flags) -> bool:
     sidecar exists to check against). Deliberately non-fatal: an
     unlabelled blob is the common case until backfill catches up, and a
     warning that names both sets is what turns an invisible config
-    mismatch into a five-second diagnosis."""
+    mismatch into a five-second diagnosis.
+
+    Two axes are compared: the flag list, and the frame mode the
+    sidecar records against the mode this run's flags put the env in
+    (src/utils/frame_mode.py). A sidecar without the field is
+    fixed_29781 by definition and stays silent under a fixed run. One
+    that names frame_anchor without the field, or whose field
+    contradicts its own flags, is reported rather than read as either
+    mode, because an open-loop tape found under one frame length does
+    not replay under the other."""
     path = sidecar_path(state_path)
     if not path.exists():
         return True
     try:
-        want = list(json.loads(path.read_text()).get("hw_flags", []))
+        rec = json.loads(path.read_text())
+        if not isinstance(rec, dict):
+            rec = {}
+        want = list(rec.get("hw_flags", []))
     except (OSError, ValueError) as e:
         print(f"[go_explore_solve] unreadable state sidecar {path}: {e}",
               flush=True)
         return True
-    if sorted(want) == sorted(flags):
+    mode_conflict = sidecar_frame_mode_conflict(
+        rec, flags, label=Path(state_path).name)
+    if sorted(want) == sorted(flags) and mode_conflict is None:
         return True
-    print(f"[go_explore_solve] *** HW-FLAG LINEAGE MISMATCH *** "
-          f"{Path(state_path).name} was built with {want or '[]'} but this "
-          f"run uses {list(flags) or '[]'}. The restored machine is not the "
-          f"machine that produced this state; expect divergence that looks "
-          f"like nondeterminism. Pass --hw-flags {','.join(want) or 'none'} "
-          f"to match the lineage.", flush=True)
+    if sorted(want) != sorted(flags):
+        print(f"[go_explore_solve] *** HW-FLAG LINEAGE MISMATCH *** "
+              f"{Path(state_path).name} was built with {want or '[]'} but "
+              f"this run uses {list(flags) or '[]'}. The restored machine is "
+              f"not the machine that produced this state; expect divergence "
+              f"that looks like nondeterminism. Pass --hw-flags "
+              f"{','.join(want) or 'none'} to match the lineage.", flush=True)
+    if mode_conflict is not None:
+        print(f"[go_explore_solve] *** FRAME-MODE LINEAGE MISMATCH *** "
+              f"{mode_conflict}. The restored machine steps a different "
+              f"frame length than the one that produced this state, and a "
+              f"tape searched under one length does not replay under the "
+              f"other.", flush=True)
     return False
 
 
@@ -435,6 +467,23 @@ def resume_lineage_diff(prev_stats: dict, provenance: dict,
             mismatch.append(
                 f"hw_flags: archive {got or '[]'} vs run {want or '[]'} — "
                 f"restored savestates run a different machine")
+        # The frame length is its own line even though it follows from
+        # the flags: the consequence (cells reached under one env step
+        # length resumed into the other) is what the operator acts on,
+        # and a record that cannot be read as a mode is named here
+        # instead of being read as the fixed step.
+        try:
+            got_mode = recorded_frame_mode(prov, label="archive hw_provenance")
+            want_mode = recorded_frame_mode(provenance,
+                                            label="run hw_provenance")
+        except FrameModeError as e:
+            mismatch.append(f"frame_mode: {e}")
+        else:
+            if got_mode != want_mode:
+                mismatch.append(
+                    f"frame_mode: archive {got_mode} vs run {want_mode}, "
+                    f"the resumed cells were reached under a different env "
+                    f"step length")
         if int(prov.get("frame_skip", -1)) != int(
                 provenance.get("frame_skip", -1)):
             mismatch.append(
@@ -545,8 +594,17 @@ def recover_lineage(prev_dir, prev_stats: dict) -> tuple:
             continue
         if "hw_flags" not in rec:
             continue
+        try:
+            mode = recorded_frame_mode(rec, label=str(side))
+        except FrameModeError as e:
+            # An unlabelled anchored sidecar, or one that contradicts
+            # itself, recovers nothing: reading it as the fixed step is
+            # the misread this field exists to prevent.
+            return None, [f"hw_provenance NOT recovered from {Path(side).name} "
+                          f"(roots.json[{rid}]): {e}"]
         prov = {"hw_flags": list(rec.get("hw_flags") or []),
                 "frame_skip": int(rec.get("frame_skip", -1)),
+                "frame_mode": mode,
                 "nes_core": dict(rec.get("nes_core") or {})}
         note = (f"hw_provenance RECOVERED from the root blob's sidecar "
                 f"{Path(side).name} (roots.json[{rid}])")
@@ -3873,6 +3931,7 @@ def gate_run_header(args, *, commit, hw_flags, root_sha, sidecar_sha,
         "workers": int(getattr(args, "workers", 0)),
         "burst": int(getattr(args, "burst", 0)),
         "hw_flags": list(hw_flags),
+        "frame_mode": frame_mode_for(hw_flags),
         "root_sha": root_sha,
         "sidecar_sha": sidecar_sha,
         "gate_axes": list(axes),
@@ -9333,7 +9392,10 @@ def main() -> int:
                          "profile pins, else NONE — a state blob records no "
                          "timing config, so a lineage built under flags must "
                          "be re-solved under the same flags or the restored "
-                         "machine is not the machine that produced it.")
+                         "machine is not the machine that produced it. "
+                         "frame_anchor selects the hardware-true frame "
+                         "length; the mode is recorded as frame_mode in "
+                         "every receipt (src/utils/frame_mode.py).")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--burst", type=int, default=64)
     ap.add_argument("--sticky", type=float, default=0.5)

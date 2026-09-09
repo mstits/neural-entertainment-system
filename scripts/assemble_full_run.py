@@ -40,6 +40,7 @@ sys.path.insert(0, str(REPO))
 from nes_core import Pool  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
 from src.utils import parity_gate  # noqa: E402
+from src.utils.frame_mode import frame_mode_for  # noqa: E402
 
 ROM = str(REPO / "roms/Super Mario Bros. (World).nes")
 START_MASK = 0x08
@@ -127,6 +128,49 @@ def check_recorded_profile(sol: Path, bm, profile: str) -> None:
         f"silently splice a wrong-but-plausible button tape")
 
 
+def check_recorded_frame_mode(sol: Path, frame_mode: str) -> None:
+    """Raise if `sol` was solved in a different frame mode than the one
+    this assembly replays in. A tape found under one env step length
+    does not replay under the other (docs/receipts/mesen/
+    fork_54536_2026-09-08.md section 5), so a splice across modes is a
+    wrong-but-plausible button tape. A sidecar without the field, or no
+    sidecar, is fixed_29781 by definition (every ge_chain_final_*
+    solution predates the field and is one)."""
+    have = parity_gate.tape_lineage_frame_mode(sol)
+    assert have == frame_mode, (
+        f"{sol}: solved in frame_mode {have} but this assembly replays in "
+        f"{frame_mode}; a tape found under one frame length does not replay "
+        f"under the other")
+
+
+def receipts_document(*, fs: int, tape_len: int, sha: str, levels: list,
+                      hw_flags: list) -> dict:
+    """The receipts.json body. `frame_mode` is derived from the flag list
+    the replay pool was configured with (the same list the set_hw_ loop
+    in main applied before reset_all), never written by hand. A reader
+    of an older receipts.json without the field gets fixed_29781 by
+    definition (src/utils/frame_mode.py)."""
+    return {
+        "rom": "Super Mario Bros. (World).nes",
+        "frame_skip": fs,
+        "cold_boot": True, "state_loads": 0,
+        "steps": tape_len, "frames": tape_len * fs,
+        "duration_s": tape_len * fs / 60.0,
+        "tape_sha256": sha,
+        # The domain matters: sha256 over tape_arr.tobytes() (raw uint8
+        # action bytes), NOT over the .npy file, whose ~128-byte header
+        # makes a naive file hash differ. Recorded explicitly since
+        # 2026-08-29, when the unstated domain read as an integrity
+        # failure on an intact banked tape and froze a 127G archival
+        # decision. tests/test_full_run_receipt_integrity.py is the
+        # verification recipe.
+        "tape_sha256_domain": "raw uint8 action bytes (arr.tobytes()), "
+                              "not the .npy file",
+        "hw_flags": list(hw_flags),
+        "frame_mode": frame_mode_for(hw_flags),
+        "levels": levels}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", default="configs/smb_4_4_micro.yaml")
@@ -143,7 +187,17 @@ def main():
     print(f"[assemble] {len(levels)} level solutions on the chain")
     assert len(levels) == 32, f"expected 32 levels, found {len(levels)}"
 
+    # The profile's solve.hw_flags, applied before reset_all exactly as
+    # scripts/go_explore_solve.py's apply_hw_flags does (reset_alignment
+    # changes boot cycle accounting, so the order is load-bearing). The
+    # flagship profile pins none, so the replay is bit-identical to the
+    # pre-field one; the list is what frame_mode is derived from.
+    hw_flags = [str(n) for n in
+                ((prof.get("solve") or {}).get("hw_flags") or [])]
     pool = Pool(rom_path=ROM, num_workers=1, frame_skip=fs)
+    for name in hw_flags:
+        getattr(pool, f"set_hw_{name}")(True)
+    frame_mode = frame_mode_for(hw_flags)
     pool.set_headless(args.video is None)
     pool.reset_all()                      # COLD BOOT — no state loads, ever
 
@@ -177,6 +231,7 @@ def main():
 
     for name, sol in levels:
         check_recorded_profile(sol, bm, args.profile)
+        check_recorded_frame_mode(sol, frame_mode)
         acts = np.load(sol).astype(int)
         start_wd = (int(ram[0x75F]), int(ram[0x75C]))
         is_finale = (start_wd == (7, 3))
@@ -233,7 +288,8 @@ def main():
     # script after the parity run and the same deterministic tape passes.
     try:
         parity = parity_gate.require_parity_receipt(
-            sha, len(tape) * fs, label="the full-run tape")
+            sha, len(tape) * fs, label="the full-run tape",
+            frame_mode=frame_mode)
     except parity_gate.ParityReceiptError as exc:
         (outdir / "PARITY_REQUIRED.json").write_text(json.dumps({
             "tape": str(outdir / "full_tape.npy"),
@@ -241,12 +297,15 @@ def main():
             "tape_sha256_domain": ("raw uint8 action bytes "
                                    "(arr.tobytes()), not the .npy file"),
             "steps": len(tape), "frames": len(tape) * fs,
+            "hw_flags": hw_flags,
+            "frame_mode": frame_mode,
             "refusal": str(exc),
             "next_command": [
                 "python", "scripts/mesen_parity.py",
                 "--tape", str(outdir / "full_tape.npy"),
                 "--rom", ROM, "--frame-skip", str(fs),
                 "--one-byte-per-action",
+                "--hw-flags", ",".join(hw_flags) or "none",
                 "--out", "docs/receipts/parity/<name>/"],
         }, indent=2))
         print(f"[assemble] REFUSED to write receipts.json:\n{exc}")
@@ -254,23 +313,9 @@ def main():
     print(f"[assemble] parity receipt OK: "
           f"{parity['frames_compared']} frames compared on Mesen")
 
-    (outdir / "receipts.json").write_text(json.dumps({
-        "rom": "Super Mario Bros. (World).nes",
-        "frame_skip": fs,
-        "cold_boot": True, "state_loads": 0,
-        "steps": len(tape), "frames": len(tape) * fs,
-        "duration_s": len(tape) * fs / 60.0,
-        "tape_sha256": sha,
-        # The domain matters: sha256 over tape_arr.tobytes() (raw uint8
-        # action bytes), NOT over the .npy file, whose ~128-byte header
-        # makes a naive file hash differ. Recorded explicitly since
-        # 2026-08-29, when the unstated domain read as an integrity
-        # failure on an intact banked tape and froze a 127G archival
-        # decision. tests/test_full_run_receipt_integrity.py is the
-        # verification recipe.
-        "tape_sha256_domain": "raw uint8 action bytes (arr.tobytes()), "
-                              "not the .npy file",
-        "levels": receipts}, indent=2))
+    (outdir / "receipts.json").write_text(json.dumps(receipts_document(
+        fs=fs, tape_len=len(tape), sha=sha, levels=receipts,
+        hw_flags=hw_flags), indent=2))
     print(f"[assemble] COMPLETE: {len(tape)} steps ({len(tape)*fs/60.0:.0f}s "
           f"of gameplay), tape sha256 {sha[:16]}…")
 
