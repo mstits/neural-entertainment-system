@@ -8,6 +8,6 @@ The pickles (archive.pkl, traces.pkl) stay on the run volume and are pinned in P
 - S (time-averaged cells over the 60 s grid): 3102.0
 - stop: budget  abort_reason: None
 - cycle stop reason: leverage_ratio_unmeasured
-- control caught: None
+- control caught: True  (from cycle_receipt.json at /positive_control_block/positive_control/caught)
 - proposal frozen sha256: 0b0ae4e265eaa872d5454ec5a7e5f314fb622e2b92e182b4a1c616f7e1959377
 - redundancy: replicate design, redundancy waived by FORGE-GRANT-cv_hall-2026-09-08
