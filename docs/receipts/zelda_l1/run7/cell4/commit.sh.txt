@@ -1,0 +1,24 @@
+#!/bin/zsh
+# One commit for run 7 cell R7-4's receipts.
+# *.jsonl and *.log are force-added because the repo ignores both globs, and
+# every path in SHA256SUMS is then asserted tracked with
+# `git ls-files --error-unmatch` before the commit is made.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+D=docs/receipts/zelda_l1/run7/cell4
+cd "$R"
+
+git add "$D"
+git add -f "$D"/*.jsonl "$D"/*.log
+
+# assert every manifest path is tracked; abort before committing if one is not
+missing=0
+while read -r _h f; do
+  git ls-files --error-unmatch "$D/$f" >/dev/null 2>&1 || { print -r -- "UNTRACKED: $D/$f"; missing=1; }
+done < "$D/SHA256SUMS"
+git ls-files --error-unmatch "$D/SHA256SUMS" >/dev/null 2>&1 || { print -r -- "UNTRACKED: $D/SHA256SUMS"; missing=1; }
+if [[ $missing -ne 0 ]]; then print -r -- "MANIFEST NOT FULLY TRACKED, ABORT"; exit 6; fi
+print -r -- "all manifest paths tracked"
+
+git commit -q -F "$1"
+git --no-pager log -1 --stat

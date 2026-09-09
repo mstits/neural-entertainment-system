@@ -1,0 +1,42 @@
+#!/bin/zsh
+# Stage run 7 cell R7-4's receipts into the repo. Copies only; no commit here.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell4"
+OUT="$S/run7/R7-4"
+D="$R/docs/receipts/zelda_l1/run7/cell4"
+mkdir -p "$D"
+
+# Section 8's four required solver artifacts
+cp "$OUT/progress.jsonl"      "$D/progress.jsonl"
+cp "$OUT/room_index.json"     "$D/room_index.json"
+cp "$OUT/archive.stats.json"  "$D/archive.stats.json"
+cp "$OUT/roots.json"          "$D/roots.json"
+cp "$OUT/stasis.json"         "$D/stasis.json"
+
+# Section 14's per-cell additions
+cp "$S/seed.txt"              "$D/seed.txt"
+cp "$S/root_verify.txt"       "$D/root_verify.txt"
+cp "$S/prelaunch_check.txt"   "$D/prelaunch_check.txt"
+cp "$S/loadavg_timeline.txt"  "$D/loadavg_timeline.txt"
+cp "$S/R7-4.stdout.log"       "$D/R7-4.stdout.log"
+cp "$S/rooms_frame_test.json" "$D/rooms_frame_test.json"
+
+# the adjudication, and every script as run, verbatim. Run 6's stage.sh
+# promised "every script as run" and omitted sums.sh and commit.sh; run 7
+# stages both so the promise is true of this directory.
+cp "$S/R7-4_report.json"            "$D/R7-4_report.json"
+cp "$S/R7-4_report.stdout.txt"      "$D/R7-4_report.stdout.txt"
+cp "$S/rooms_frame_test.stdout.txt" "$D/rooms_frame_test.stdout.txt"
+cp "$S/scripts/launch.sh"           "$D/launch.sh.txt"
+cp "$S/scripts/loadavg_logger.sh"   "$D/loadavg_logger.sh.txt"
+cp "$S/scripts/analyze.sh"          "$D/analyze.sh.txt"
+cp "$S/scripts/stage.sh"            "$D/stage.sh.txt"
+cp "$S/scripts/sums.sh"             "$D/sums.sh.txt"
+cp "$S/scripts/commit.sh"           "$D/commit.sh.txt"
+cp "$S/scripts/run7_report.py"      "$D/run7_report.py.txt"
+cp "$S/scripts/rooms_frame_test.py" "$D/rooms_frame_test.py.txt"
+
+chmod 644 "$D"/*
+print -r -- "staged to $D"
+ls -la "$D"
