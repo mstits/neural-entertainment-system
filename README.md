@@ -272,6 +272,8 @@ own preamble calls authoritative, and that section is to be read against
 this correction rather than instead of it. The addendum is owed; nothing in
 the attribution above waits on it.
 
+**Forward correction, 2026-09-08, 19:05: the ledger has absorbed it.** The dated addendum landed under CLAIMS.md's *SMB FULL-LENGTH MESEN CROSS-CHECK 2026-09-03* section in commit `2576fa6`, beneath the sentence it corrects; the receipt, this README and the ledger now say the same thing, and the paragraph above is kept as the record that they briefly did not.
+
 The core is never claimed byte-identical to Mesen. The honest gap (the full
 public blargg gauntlet is not yet run end-to-end as a gate) is stated in
 *Accuracy status* below.
