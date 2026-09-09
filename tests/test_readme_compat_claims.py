@@ -3,7 +3,7 @@
 README once carried two library-compatibility figures at the same time: a
 "~99.9%" that traced to `reports/full_library.md` (a 2026-04-27 scan over 794
 ROMs whose `ok` only meant "no panic in 300 frames") and the live-screen census
-figure of 793 of 796. Same numerator by coincidence, different denominator,
+figure of the day. Same numerator by coincidence, different denominator,
 different definition, four months apart. These tests pin the numbers together so
 they cannot drift again:
 
@@ -19,7 +19,13 @@ its prose. A census receipt narrates the count it superseded as well as the one
 it establishes, so a plain substring search over the file would let a
 coordinated drift to a historical count pass. The convention these receipts
 follow, and this test enforces, is that the count a receipt establishes is
-written in bold: `**793 of 796**`.
+written in bold: `**790 of 796**` in the 2026-09-08 census.
+
+A bare count with no denominator is the other way this drifts. The
+2026-09-08 census moved 793 to 790 at six sites and missed a seventh,
+"a lookup table that ends at 793 rows", because nothing here matched a
+three-digit numeral that was not written over 796. That is what
+`test_readme_states_no_bare_library_count` now pins.
 
 The asm-core hit rate (`99.97%`) is a different measurement (the AArch64
 assembly 6502 core against the pure-Rust reference, not the ROM library) and is
@@ -45,7 +51,7 @@ NON_COMPAT_PERCENTAGES = {
     "99.97%": "asm 6502 core hit rate against the pure-Rust reference",
 }
 
-# `793 of 796`, `793/796`, `793 of 796 ROMs`, `(793/796 ROMs ...)`.
+# `790 of 796`, `790/796`, `790 of 796 ROMs`, `(790/796 ROMs ...)`.
 NUMERATOR_RE = re.compile(r"(\d{3})\s*(?:of|/)\s*%d\b" % LIBRARY_TOTAL)
 # Any percentage with one or more decimals, e.g. `99.6%`, `99.623%`.
 PERCENT_RE = re.compile(r"\b(\d{2}\.\d+)%")
@@ -53,6 +59,27 @@ PERCENT_RE = re.compile(r"\b(\d{2}\.\d+)%")
 RECEIPT_RESULT_RE = re.compile(r"\*\*(\d{3}) of %d\*\*" % LIBRARY_TOTAL)
 # The census date a receipt's filename carries, e.g. `..._2026-09-02.md`.
 RECEIPT_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+# A three-digit numeral that directly quantifies "rows" or "ROMs", whether or
+# not it is written over a denominator: `790 rows`, `790 of 796 library ROMs`,
+# `790/796 ROMs`, `796-ROM library`. The lookbehind and lookahead on digits keep
+# it off a group inside a longer number (the `714` of `27,714`), and requiring
+# the noun to follow the numeral directly keeps it off unrelated prose that
+# merely mentions a ROM later in the sentence.
+BARE_COUNT_RE = re.compile(
+    r"(?<![\d.,])(\d{3})(?![\d.,])"
+    r"(?=(?:\s*(?:of|/)\s*\d+)?[\s-]*(?:library[\s-]+)?(?:rows?|ROMs?)\b)"
+)
+# Three-digit counts of rows that are not library counts. Each entry is
+# (numeral, a substring of the sentence it belongs to, why it is not a library
+# figure). The context is part of the key so the same numeral cannot pass in a
+# sentence that really is about the ROM library.
+NON_LIBRARY_ROW_COUNTS = {
+    (
+        "772",
+        "rows of PPO",
+        "PPO metric rows under checkpoints/contra*, not library ROMs",
+    ),
+}
 
 
 def _readme() -> str:
@@ -221,4 +248,42 @@ def test_docs_enumerate_every_supported_mapper() -> None:
         "docs/ARCHITECTURE.md's mapper tree disagrees with "
         f"nes_core.supported_mappers(): missing {sorted(supported - arch_ids)}, "
         f"extra {sorted(arch_ids - supported)}"
+    )
+
+
+def test_readme_states_no_bare_library_count() -> None:
+    """A library count written without its denominator is still a claim.
+
+    The other tests here key on `N of 796`, so they only see a numeral that
+    carries the denominator. The 2026-09-08 census rewrote 793 to 790 at six
+    sites and left the seventh, "a lookup table that ends at 793 rows",
+    standing for a day: it stated the count with no `796` next to it, so no
+    guard here matched it. This asserts that every three-digit numeral that
+    directly quantifies rows or ROMs is either the current census count or the
+    library total, unless it is a declared non-library figure.
+    """
+    text = _readme()
+    _, counted = _current_census()
+    allowed = {str(counted), str(LIBRARY_TOTAL)}
+
+    stale: list[str] = []
+    for match in BARE_COUNT_RE.finditer(text):
+        numeral = match.group(1)
+        if numeral in allowed:
+            continue
+        window = text[match.start() : match.start() + 60]
+        if any(
+            numeral == n and ctx in window for n, ctx, _ in NON_LIBRARY_ROW_COUNTS
+        ):
+            continue
+        line_no = text.count("\n", 0, match.start()) + 1
+        stale.append(f"line {line_no}: {text.splitlines()[line_no - 1].strip()}")
+
+    assert not stale, (
+        f"README quantifies rows or ROMs with a count that is neither the "
+        f"current census {counted} nor the {LIBRARY_TOTAL}-ROM library total, "
+        "and carries no denominator that the other tests here would catch. "
+        "Either a census moved without every site moving with it, or the "
+        "figure needs an entry in NON_LIBRARY_ROW_COUNTS:\n  "
+        + "\n  ".join(stale)
     )

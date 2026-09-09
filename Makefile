@@ -23,8 +23,9 @@ help:
 	@echo "                             clear rate + furthest stage reached"
 	@echo "    make demo GAME=mario   - play the best checkpoint + record demos/<game>.gif"
 	@echo "    make gui               - launch the desktop GUI (pick ROM + profile, watch live)"
-	@echo "    make show              - Beat the Game (Live): the search system plays SMB"
-	@echo "                             power-on through 8-4 in a window, audio on every clear"
+	@echo "    make show              - Beat the Game (Live): the live-solve window. A bare"
+	@echo "                             make show runs PROFILE (default configs/smb_4_4_micro.yaml,"
+	@echo "                             a World 1-2 diagnostic from a saved state), audio on clears"
 	@echo "                             (make show GAME=contra or PROFILE=configs/x.yaml for others)"
 	@echo "    make launcher          - the show control panel: browse every game + banked wins,"
 	@echo "                             edit every show/profile knob, save/load profiles, then"
@@ -75,8 +76,9 @@ demo:
 gui:
 	. .venv/bin/activate && python src/gui/main.py
 
-# Live-solve campaign window (streaming entry). Default = SMB from
-# power-on; any profile with a verified `solve:` section works:
+# Live-solve campaign window (streaming entry). The default PROFILE below is
+# a single-level World 1-2 diagnostic started from its own start_state_path,
+# NOT SMB from power-on. Any profile with a verified `solve:` section works:
 #   make show PROFILE=configs/castlevania.yaml
 #   make show GAME=contra          # convenience: resolves configs/contra.yaml
 PROFILE ?= configs/smb_4_4_micro.yaml

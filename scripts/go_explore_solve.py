@@ -5533,9 +5533,12 @@ class Solver:
         # key component. Castle mazes (4-4/7-4/8-4) loop wrong paths back —
         # observable as a discontinuous gx->0 collapse in our own rollouts —
         # so gx alone aliases first-pass and looped-back states and the
-        # frontier saturates (4-4: pinned at gx 2064, 0 solutions, 1.5M
-        # records). With the counter, the same coordinates on different
-        # maze phases are DIFFERENT cells and search explores each pass.
+        # frontier saturates (4-4: pinned at gx 2064, 0 solutions, 5,970
+        # cells saturated per docs/research/MAZE_DOSSIER_2026-07-24.md;
+        # the "1.5M records" this comment carried until 2026-09-08 is
+        # stated by no measurement in the tree). With the counter, the
+        # same coordinates on different maze phases are DIFFERENT cells
+        # and search explores each pass.
         # Search-derived (a property of the agent's own path), no internals.
         #
         # SECOND MAZE FIX (same day, v4): the loop-count alone still aliased

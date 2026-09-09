@@ -77,7 +77,8 @@ def test_receipt_field_gap_is_recorded_as_closed():
     readme = _flat(README)
     assert "folding them into the record is an open item" not in readme, (
         "README still calls the receipt-field gap an open item; it closed "
-        "2026-08-27 (scripts/eval_game.py:331,374)."
+        "2026-08-27 (scripts/eval_game.py:331, :373-375 for the per-episode "
+        "_Lane fields and :1239, :1277-1291 for the summary row)."
     )
     assert "but **not** `sticky_prob`" not in readme, (
         "README still says eval.jsonl omits sticky_prob, start_jitter and "

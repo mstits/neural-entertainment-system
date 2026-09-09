@@ -6,8 +6,11 @@ Two encoders are available, picked by the `encoder` constructor arg
 
 * `nature_dqn` (default) — the same 3-conv stack used in DQN and most
   Atari PPO papers. ~1.7M params. Fast forward pass, well understood.
-* `impala` — IMPALA-style ResNet (3 stages × 2 residual blocks). ~3-4×
-  the params, slower forward pass, but transfers across levels much
+* `impala` (IMPALA-style ResNet, 3 stages of 2 residual blocks).
+  2,086,361 params against nature_dqn's 1,689,769 at a 4-frame stack,
+  84x84 input and 8 actions, so about 1.23x the params, not the "~3-4x"
+  this docstring claimed until 2026-09-08: CHANNELS below has never
+  widened. Slower forward pass, but transfers across levels much
   better and learns sample-efficiently from sparse rewards. Worth
   the perf hit when training Zelda / Metroid-style exploration games.
 
