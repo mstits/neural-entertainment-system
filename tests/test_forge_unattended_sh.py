@@ -39,6 +39,16 @@ ROOT = Path(__file__).resolve().parent.parent
 LAUNCH_SRC = ROOT / "scripts" / "forge_unattended.sh"
 CLOSE_SRC = ROOT / "scripts" / "forge_unattended_close.sh"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils import box_lock  # noqa: E402
+
+# The two modules step 1 runs. They are copied into the throwaway tree
+# by _make_repo, because the scripts resolve them under their own repo
+# root and that root is the fake one here.
+BOX_MODULES = ("box_lock.py", "proc_shape.py", "run_lock.py")
+
 LABEL = "com.stits.nes-engine"
 SUDO_OFF = (
     "sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate "
@@ -72,7 +82,7 @@ RECORD_KEYS = [
     "engine_disable_override_before", "engine_disable_override_line",
     "automatic_install_macos_updates", "software_update_defaults_file",
     "pmset_g_file", "pmset_custom_file",
-    "caffeinate_bin", "busy_patterns", "preflight_matches",
+    "caffeinate_bin", "busy_kinds", "box_holder", "preflight_matches",
     "driver_script", "driver_log", "driver_pid_file", "driver_stop_file",
     "driver_summary_file", "driver_argv_file", "processes_file",
     "sudo_line", "sudo_line_run_by_script",
@@ -138,6 +148,15 @@ exit 0
 printf 'sudo %s\n' "$*" >> "$SHIM_LOG"
 exit 0
 """,
+    # Two shapes are asked of `ps` here. The close script asks for one
+    # pid (`ps -p PID -o command=`); src/utils/proc_shape.py asks for the
+    # whole table (`ps -axo pid=,command=`) and rejoins the continuation
+    # lines of a multi-line argument list. The fixture file is one
+    # `pid|command` row per line, the command is everything after the
+    # FIRST bar (so a command may contain bars, as a shell running a
+    # pipeline does), and the two-character sequence \n inside a command
+    # becomes a real newline, which is how a fixture reproduces the
+    # multi-line argv that the 2026-09-08 record split into twelve rows.
     "ps": r"""#!/bin/bash
 printf 'ps %s\n' "$*" >> "$SHIM_LOG"
 pid=""
@@ -148,7 +167,16 @@ for a in "$@"; do
 done
 table="$SHIM_DIR/ps_table"
 [ -f "$table" ] || exit 1
-awk -F'|' -v p="$pid" '$1 == p { print $2 }' "$table"
+awk -v want="$pid" '
+{
+  bar = index($0, "|")
+  if (bar == 0) next
+  rowpid = substr($0, 1, bar - 1)
+  cmd = substr($0, bar + 1)
+  gsub(/\\n/, "\n", cmd)
+  if (want == "") { printf "%5s %s\n", rowpid, cmd }
+  else if (rowpid == want) { print cmd }
+}' "$table"
 exit 0
 """,
     # Stands in for the venv interpreter, i.e. for scripts/detach.py. It
@@ -202,6 +230,11 @@ def _make_shims(tmp_path: Path) -> Path:
                                       "Battery Power:\n sleep 1\n")
     _write(shim / "launchctl_list.out", "")
     _write(shim / "launchctl_print_disabled.out", "")
+    # A quiet box by default. Every test that wants a busy one writes its
+    # own table over this; the two rows here classify as nothing at all.
+    _write(shim / "ps_table",
+           "101|/bin/zsh -l\n"
+           "102|/usr/sbin/cfprefsd\n")
     return shim
 
 
@@ -215,6 +248,12 @@ def _make_repo(tmp_path: Path, driver_flags=None, with_driver=True,
     shutil.copy(LAUNCH_SRC, repo / "scripts" / "forge_unattended.sh")
     shutil.copy(CLOSE_SRC, repo / "scripts" / "forge_unattended_close.sh")
     _write(repo / "scripts" / "detach.py", "# stub for detach.py\n")
+    (repo / "src" / "utils").mkdir(parents=True, exist_ok=True)
+    _write(repo / "src" / "__init__.py", "")
+    _write(repo / "src" / "utils" / "__init__.py", "")
+    for name in BOX_MODULES:
+        shutil.copy(ROOT / "src" / "utils" / name,
+                    repo / "src" / "utils" / name)
     if with_driver:
         flags = DRIVER_FLAGS if driver_flags is None else driver_flags
         wall_line = ("" if driver_wall is None
@@ -331,7 +370,6 @@ def test_launch_refuses_when_a_solver_is_in_the_process_table(tmp_path):
     """
     shim = _make_shims(tmp_path)
     repo = _make_repo(tmp_path)
-    _write(shim / "pgrep_table", "go_explore_solve|31337 python3.11\n")
     _write(shim / "ps_table",
            "31337|.venv/bin/python scripts/go_explore_solve.py "
            "--wall cv_hall\n")
@@ -355,7 +393,6 @@ def test_launch_refuses_when_pytest_is_in_the_process_table(tmp_path):
     """
     shim = _make_shims(tmp_path)
     repo = _make_repo(tmp_path)
-    _write(shim / "pgrep_table", "pytest|68247 python3.11\n")
     _write(shim / "ps_table",
            "68247|.venv/bin/python -m pytest tests/ -q --timeout=180\n")
     res = _run(repo / "scripts" / "forge_unattended.sh",
@@ -377,7 +414,6 @@ def test_launch_refuses_when_cargo_is_in_the_process_table(tmp_path):
     """
     shim = _make_shims(tmp_path)
     repo = _make_repo(tmp_path)
-    _write(shim / "pgrep_table", "cargo|9110 cargo\n")
     _write(shim / "ps_table", "9110|cargo build --release -p nes_core\n")
     res = _run(repo / "scripts" / "forge_unattended.sh",
                _env(repo, shim, tmp_path))
@@ -386,21 +422,25 @@ def test_launch_refuses_when_cargo_is_in_the_process_table(tmp_path):
     assert "9110" in out and "cargo build --release -p nes_core" in out
 
 
-def test_launch_names_what_pgrep_saw_when_ps_has_nothing_to_add(tmp_path):
+def test_launch_names_the_kind_the_pid_and_the_whole_command(tmp_path):
     """Catches a refusal that names a pid and nothing else.
 
-    A process can exit between the pgrep and the ps, and on that path the
-    script must still print what pgrep saw. A refusal that says only
-    "1 process is live" cannot be acted on.
+    Corruption this test distinguishes: dropping the command from step
+    1's refusal loop and printing the kind and the pid alone. A refusal
+    that says "1 process is live" cannot be acted on: the reader cannot
+    tell a trainer of theirs from a stray one, and the pid is gone by
+    the time anybody looks.
     """
     shim = _make_shims(tmp_path)
     repo = _make_repo(tmp_path)
-    _write(shim / "pgrep_table", "train_game|5150 train_game.py\n")
+    _write(shim / "ps_table",
+           "5150|.venv/bin/python scripts/train_game.py --wall cv_hall\n")
     res = _run(repo / "scripts" / "forge_unattended.sh",
                _env(repo, shim, tmp_path))
     out = _all_output(res)
     assert res.returncode == 3, out
-    assert "5150" in out and "train_game.py" in out
+    assert "trainer" in out and "5150" in out
+    assert "scripts/train_game.py --wall cv_hall" in out
 
 
 def test_launch_refuses_when_the_driver_script_is_missing(tmp_path):
@@ -822,6 +862,107 @@ def test_launch_records_that_it_will_not_resume_after_a_reboot(tmp_path):
     assert not (Path(env["HOME"]) / "Library" / "LaunchAgents").exists()
     assert "launchctl bootstrap" not in _log(shim)
     assert "launchctl load" not in _log(shim)
+
+
+# ------------------------------------------- launch: the box and the shape
+
+
+def test_launch_refuses_when_the_box_lock_is_held_and_names_the_owner(
+        tmp_path):
+    """Catches a launch onto a box a registered cell already holds.
+
+    Corruption this test distinguishes: the `box_lock.py require-free`
+    call removed from step 1. The box lock is the one thing a load
+    average and a process table cannot see. A registered cell between
+    two solver launches shows an idle table and a low load for a few
+    seconds, and the 2026-09-08 entry is three heavy workflows landing
+    in exactly that window. Without the call the launch below exits 0,
+    boots the engine agent out and starts the driver on somebody else's
+    hour; with it the launch exits 3, names the owner, and nothing on
+    the machine has been touched.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    lock = tmp_path / "box.lock"
+    child = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        refused = box_lock.hold(owner="R7-3", kind="registered-run",
+                                reason="registered run 7 cell 3",
+                                minutes=75, path=lock, pid=child.pid)
+        assert refused is None, box_lock.describe(refused)
+        res = _run(repo / "scripts" / "forge_unattended.sh",
+                   _env(repo, shim, tmp_path, NES_BOX_LOCK=str(lock)))
+    finally:
+        _reap(child.pid)
+        child.wait()
+
+    out = _all_output(res)
+    assert res.returncode == 3, out
+    assert "R7-3" in out and "registered run 7 cell 3" in out
+    record = _record(tmp_path)
+    assert "R7-3" in record["box_holder"]
+    assert record["status"] == "refused"
+    assert "launchctl bootout" not in _log(shim)
+    assert _launched_lines(shim) == []
+
+
+def test_launch_ignores_a_shell_whose_argv_quotes_the_solver_word(tmp_path):
+    """Catches a refusal on another shell's argument list.
+
+    Corruption this test distinguishes: substring matching over the
+    process table in place of the shape test. The single zsh row below
+    is the one from the 2026-09-08 record: it names go_explore_solve,
+    pytest and cargo inside a quoted `eval`, and its argument list spans
+    three lines. Under a substring match over a line-by-line parse it
+    reads as three busy processes, `preflight_matches` records 3 and the
+    launch exits 3 on a box that is quiet. Under the shape test it is
+    one shell, `preflight_matches` reads 0 and the launch proceeds.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    _write(shim / "ps_table",
+           "38013|/bin/zsh -c source /x/snapshot-zsh.sh; eval 'sleep 590; "
+           "ps | grep go_explore_solve\\nexport CARGO_HOME=/x/cargo\\n"
+           "try: import pytest'\n"
+           "101|/bin/zsh -l\n")
+    res = _run(repo / "scripts" / "forge_unattended.sh",
+               _env(repo, shim, tmp_path))
+    out = _all_output(res)
+    assert res.returncode == 0, out
+    record = _record(tmp_path)
+    assert record["preflight_matches"] == 0
+    assert record["busy_kinds"] == "solver,trainer,suite,build"
+    assert "38013" not in out
+
+
+def test_launch_creates_the_marker_directory_from_an_empty_root(tmp_path):
+    """Catches the CURRENT marker being written into a directory that
+    does not exist.
+
+    Corruption this test distinguishes: the `mkdir -p` before the marker
+    write removed. With --run-dir the run lives wherever the operator
+    put it, so nothing has created the runs root, and the 2026-09-08
+    launch wrote `runs/forge/unattended/CURRENT: No such file or
+    directory` to its log and carried on. That leaves a live run with no
+    marker: the close script finds nothing to close, and the next launch
+    is not refused by step 0. Under the corruption the marker below is
+    absent and the message is in the output.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    elsewhere = tmp_path / "elsewhere" / "run"
+    root = tmp_path / "runs"
+    assert not root.exists()
+
+    res = _run(repo / "scripts" / "forge_unattended.sh",
+               _env(repo, shim, tmp_path), "--run-dir", str(elsewhere))
+    out = _all_output(res)
+    assert res.returncode == 0, out
+    assert "No such file or directory" not in out
+
+    marker = root / "CURRENT"
+    assert marker.exists(), out
+    assert marker.read_text().strip() == str(elsewhere)
 
 
 # ------------------------------------------------------- launch: --check

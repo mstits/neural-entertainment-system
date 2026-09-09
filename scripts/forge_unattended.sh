@@ -120,7 +120,9 @@
 #   FORGE_UNATTENDED_ROOT         runs root (default $REPO/runs/forge/unattended)
 #   FORGE_UNATTENDED_UID          launchd domain uid (default `id -u`)
 #   FORGE_UNATTENDED_PLIST        agent plist path
-#   FORGE_UNATTENDED_BUSY_PATTERNS  space separated pgrep -f patterns
+#   FORGE_UNATTENDED_BUSY_KINDS   comma separated process kinds, the
+#                                 names src/utils/proc_shape.py classifies
+#   NES_BOX_LOCK                  the box lock file src/utils/box_lock.py uses
 #
 # EXIT CODES
 #   0  launched, or --check completed
@@ -129,7 +131,7 @@
 #   4  refused: a run is already live (this is the no-auto-resume rule)
 #   5  refused: a prerequisite is missing, or the driver does not accept
 #      a flag this script would pass, or launchctl disable failed
-#   6  the launch itself failed
+#   6  the launch itself failed, or a box check could not be run
 #
 set -uo pipefail
 
@@ -183,10 +185,16 @@ DRIVER="$REPO/scripts/forge_grant_driver.py"
 DETACH="$REPO/scripts/detach.py"
 CURRENT="$RUNS_ROOT/CURRENT"
 
-# The patterns are the two solvers plus the two build and test tools that
-# the 2026-09-08 entry measured against a registered cell.
-BUSY_DEFAULT="go_explore_solve train_game pytest cargo"
-read -r -a BUSY_PATTERNS <<< "${FORGE_UNATTENDED_BUSY_PATTERNS:-$BUSY_DEFAULT}"
+# The kinds are the two solver shapes plus the build and test tools that
+# the 2026-09-08 entry measured against a registered cell. They are
+# KINDS and not substrings: src/utils/proc_shape.py reads argv[0] and
+# the script path it runs, so a shell whose argument list quotes the
+# word go_explore_solve is a shell and nothing else. The 2026-09-08
+# false alarm (MISTAKES.md, the E3 entry) was this script reading one
+# such shell as twelve live solvers on a box that was quiet.
+BUSY_KINDS="${FORGE_UNATTENDED_BUSY_KINDS:-solver,trainer,suite,build}"
+BOX_LOCK="$REPO/src/utils/box_lock.py"
+PROC_SHAPE="$REPO/src/utils/proc_shape.py"
 
 # Checked here, before the first refusal path: every refusal below writes
 # its receipt with this interpreter, and a refusal that claims a receipt
@@ -326,7 +334,7 @@ rec_s driver_stop_file "$STOP_FILE"
 rec_s driver_summary_file "$SUMMARY_FILE"
 rec_s driver_argv_file "$RUN_DIR/launch_argv.txt"
 rec_s processes_file "$PROCESSES_FILE"
-rec_s busy_patterns "${BUSY_PATTERNS[*]}"
+rec_s busy_kinds "$BUSY_KINDS"
 rec_s sudo_line "$SUDO_LINE"
 rec_b sudo_line_run_by_script false
 
@@ -344,49 +352,77 @@ echo "  run dir   $RUN_DIR"
 echo "  mode      $MODE"
 
 # ---------------------------------- step 1: is the box actually quiet?
+#
+# Two questions, each answered by a module and not by a substring match
+# written out here. 1a: does anybody hold the box? The lock file lives
+# outside every checkout, so a registered cell holding it is visible
+# from the live tree and from any clone. 1b: is anything heavy running?
+# proc_shape classifies a process by the shape of a real launch (an
+# interpreter followed by a script path, a pytest, a cargo) and rejoins
+# the continuation lines of a multi-line argument list, which is the
+# two defects the 2026-09-08 false alarm had.
 
-: > "$RUN_DIR/preflight_processes.txt"
-BUSY_COUNT=0
-for pat in "${BUSY_PATTERNS[@]}"; do
-    out="$(pgrep -fl "$pat" 2> "$RUN_DIR/pgrep_stderr.txt")"
-    if [ -z "$out" ]; then
-        continue
+for path in "$BOX_LOCK" "$PROC_SHAPE"; do
+    if [ ! -f "$path" ]; then
+        die 5 "$path does not exist, so the box cannot be checked.
+  Nothing is changed and nothing is started."
     fi
-    while IFS= read -r line; do
-        [ -z "$line" ] && continue
-        pid="${line%% *}"
-        # Our own shell and its parent are not the box being busy.
-        [ "$pid" = "$$" ] && continue
-        [ "$pid" = "$PPID" ] && continue
-        # `pgrep -f` MATCHES on the full argument list but `-l` PRINTS
-        # only the executable name, so on this box a suite_check and a
-        # targeted run both read `python3.11`. The argument list is the
-        # thing worth naming, and only `ps` has it.
-        full="$(ps -p "$pid" -o command= \
-            2>> "$RUN_DIR/preflight_ps_stderr.txt")"
-        if [ -z "$full" ]; then
-            full="$line"
-        fi
-        printf '%s\t%s\t%s\n' "$pat" "$pid" "$full" \
-            >> "$RUN_DIR/preflight_processes.txt"
-        BUSY_COUNT=$((BUSY_COUNT + 1))
-    done <<< "$out"
 done
+
+if ! "$SYS_PYTHON" "$BOX_LOCK" require-free --me forge_unattended \
+        > "$RUN_DIR/box_lock.txt" 2>&1; then
+    rec_s box_holder "$(cat "$RUN_DIR/box_lock.txt")"
+    die 3 "$(cat "$RUN_DIR/box_lock.txt")
+  A grant block measured beside somebody else's registered work is a
+  biased throughput statistic. Wait for the holder to finish, or clear
+  the lock if it is stale, then run this again."
+fi
+rec_s box_holder none
+
+"$SYS_PYTHON" "$PROC_SHAPE" busy --kinds "$BUSY_KINDS" \
+    --exclude-pid $$ --exclude-pid $PPID \
+    > "$RUN_DIR/preflight_processes.txt" \
+    2> "$RUN_DIR/proc_shape_stderr.txt"
+SHAPE_RC=$?
+BUSY_COUNT=0
+case "$SHAPE_RC" in
+    0)
+        BUSY_COUNT=0
+        ;;
+    3)
+        BUSY_COUNT="$(wc -l < "$RUN_DIR/preflight_processes.txt" \
+            | tr -d ' ')"
+        # Exit 3 with no rows is the other refusal proc_shape owns: the
+        # process table could not be read at all. Unknown is busy, never
+        # free, so this is a refusal and not a shrug.
+        if [ "$BUSY_COUNT" -eq 0 ]; then
+            rec_i preflight_matches 0
+            die 3 "the process table could not be read
+  ($(tr '\n' ' ' < "$RUN_DIR/proc_shape_stderr.txt")). A launch onto a
+  box whose processes cannot be listed is a launch onto an unknown box."
+        fi
+        ;;
+    *)
+        die 6 "$PROC_SHAPE exited $SHAPE_RC, which is neither quiet (0)
+  nor busy (3). Its stderr is in $RUN_DIR/proc_shape_stderr.txt.
+  Nothing is changed and nothing is started."
+        ;;
+esac
 rec_i preflight_matches "$BUSY_COUNT"
 
 if [ "$BUSY_COUNT" -ne 0 ]; then
     echo "" >&2
     echo "  the process table is not quiet:" >&2
-    while IFS=$'\t' read -r pat pid full; do
-        echo "    pattern $pat matched pid $pid: $full" >&2
+    while IFS=$'\t' read -r pid kind full; do
+        echo "    $kind pid $pid: $full" >&2
     done < "$RUN_DIR/preflight_processes.txt"
-    die 3 "$BUSY_COUNT process(es) matching {${BUSY_PATTERNS[*]}} are live,
+    die 3 "$BUSY_COUNT process(es) of kind {$BUSY_KINDS} are live,
   named above and in $RUN_DIR/preflight_processes.txt. A grant block on a
   loaded box is a biased throughput statistic, and a second solver is
   refused by the pool lock two seconds after launch, which reads as a
   completed block. Wait for them, then run this again."
 fi
-echo "  process table quiet against: ${BUSY_PATTERNS[*]}"
+echo "  process table quiet against: $BUSY_KINDS"
 
 # ------------------------- step 1b: are the prerequisites really there?
 
@@ -554,6 +590,12 @@ fi
 # The marker goes down FIRST, so that every refusal from here on leaves a
 # run the close script can find and restore.
 
+# The marker's directory is not always the run directory's parent: with
+# --run-dir the run lives wherever the operator put it and the runs root
+# may never have been created. The 2026-09-08 launch wrote its marker
+# into a directory that did not exist and carried on, leaving a live run
+# no close script could find (MISTAKES.md, the E3 entry, line 557).
+mkdir -p "$(dirname "$CURRENT")" || exit 6
 printf '%s\n' "$RUN_DIR" > "$CURRENT"
 
 launchctl bootout "gui/$UID_NUM/$LABEL" \

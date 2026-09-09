@@ -3,11 +3,13 @@ FORGE-GRANT-cv_hall-2026-09-08.
 
 Every block here is a fake: a stub ``run_block`` that writes a
 progress.jsonl and a receipt, and a stub ``forge_cycle`` that writes a
-control-only cycle receipt. No emulator, no solver, no process started,
-no sleeping. One test replaces the driver module's own ``subprocess``
-name so the real ``_default_process_rows`` can be run against a ``ps``
-that fails; it reads no real process table and starts nothing. What is
-real is everything the driver is supposed to get
+control-only cycle receipt. No emulator and no solver. One test
+replaces the reader ``_default_process_rows`` calls, so that reader can
+be exercised against a process table that could not be read; it reads no
+real process table. Two tests start one ``/bin/sleep`` each, to give a
+box lock a live pid to belong to, and kill it in a ``finally``. The box
+lock every test here touches is a file under ``tmp_path``, never the
+machine's own. What is real is everything the driver is supposed to get
 right around them: which arm a block belongs to, that one frozen
 proposal per arm is reused, that the spend on disk is what the ceiling
 reads, that a control which does not catch stops the run rather than
@@ -27,6 +29,8 @@ import ast
 import dataclasses
 import itertools
 import json
+import os
+import subprocess
 import sys
 import time
 import types
@@ -45,6 +49,7 @@ from src.forge import proposal as proposal_mod  # noqa: E402
 from src.forge import registry as registry_mod  # noqa: E402
 from src.forge.ledger import VocabularyViolation, check_vocabulary  # noqa: E402
 from src.forge.registry import ARMS, REFERENCE_KIND  # noqa: E402
+from src.utils import box_lock  # noqa: E402
 
 import forge_grant_driver as driver_mod  # noqa: E402
 
@@ -202,11 +207,29 @@ def fake_forge_cycle(*, stop_reason=None, caught=True, on_disk=True):
     return cycle
 
 
+def _a_holder(*, pid, owner, kind="registered-run",
+              reason="registered run 7 cell 3"):
+    """One box_lock.Holder, built by hand rather than by taking a real
+    lock, so a gate test needs no lock file and no live process."""
+    return box_lock.Holder(
+        pid=pid, pid_start="Tue Sep  9 09:00:00 2026", owner=owner,
+        kind=kind, reason=reason, since="2026-09-09T09:00:00",
+        until="2026-09-09T10:25:00",
+        cmd=".venv/bin/python scripts/go_explore_solve.py",
+        path=Path("/nonexistent/box.lock"))
+
+
 def make_driver(tmp_path, *, arms=K3_ARMS, run_block=None, cycle=None,
                 loadavg=(0.5, 0.5, 0.5), ps_rows=(), max_blocks=None,
-                stop_file=None, out_dir=None):
+                stop_file=None, out_dir=None, box_lock_path=None,
+                lock_fn=None):
     """A driver wired to fakes and to a tmp tree: no repo path, no real
     clock, no process table, no sleeping.
+
+    The box lock is a file under tmp_path and the holder reader is a
+    stub that answers None, so nothing in this file reads or writes the
+    machine's real box lock, and a suite run while a registered cell
+    holds the box measures the same thing as one run on a free box.
 
     The clock advances a minute per reading, which is what makes the
     quiet gate's own 30 minute wait terminate in a test: with a real
@@ -226,6 +249,8 @@ def make_driver(tmp_path, *, arms=K3_ARMS, run_block=None, cycle=None,
         ps_fn=lambda: list(ps_rows),
         sleep_fn=sleeps.append,
         clock_fn=lambda: next(ticks),
+        box_lock_path=box_lock_path or (tmp_path / "box.lock"),
+        lock_fn=lock_fn or (lambda: None),
         free_gb_fn=lambda _p: 900.0,
         out_base=tmp_path / "runs" / "forge",
         attended_log=tmp_path / "runs" / "forge" / "attended.jsonl",
@@ -477,109 +502,78 @@ def test_the_quiet_gate_refuses_a_busy_process_table(tmp_path):
     assert idle["quiet"] is True and idle["busy"] == []
 
 
-def test_the_quiet_gate_refuses_a_loaded_box_and_the_sentinel_row():
+def test_the_quiet_gate_refuses_a_loaded_box_and_an_unreadable_table():
     """Two refusals the gate itself owns: a one-minute load over the
-    floor, and a process table handed to it as the sentinel row
-    `_default_process_rows` returns when it cannot read the real one.
+    floor, and a process table it was handed as None.
 
     This test is about what the GATE does with those two inputs. The
-    reader that produces the sentinel row is a separate function and is
+    reader that produces the None is a separate function and is
     exercised in
-    `test_the_real_process_reader_returns_the_sentinel_row_when_ps_fails`
-    below, which is where returning an empty list on a failed `ps` is
-    caught; nothing here would notice that, because the row is written
-    out by hand.
+    `test_the_real_process_reader_returns_none_when_ps_cannot_be_read`
+    below.
 
     Corrupt: drop the load term from the quiet test (`if not busy` in
     `quiet_gate`) -- the box at load 9.9 with an empty table reads
-    quiet and the first half fails on `quiet is False`. Corrupt: skip
-    rows whose pid is not a real process id in `busy_rows`
-    (`if pid < 0: continue`) -- the sentinel row's pid is -1, so an
-    unreadable table reads quiet and the second half fails.
+    quiet and the first half fails on `quiet is False`. Corrupt: read
+    None as an empty table (`rows or []`) -- a box whose process table
+    cannot be listed reads quiet and the second half fails.
     """
     loaded = driver_mod.quiet_gate(
         loadavg_fn=lambda: (9.9, 9.0, 8.0), ps_fn=lambda: [],
+        lock_fn=lambda: None,
         sleep_fn=lambda _s: None, clock_fn=lambda: 0.0, max_wait_s=0.0)
     assert loaded["quiet"] is False
     assert "one-minute load 9.9" in loaded["reason"]
 
-    # The row `_default_process_rows` returns when `ps` cannot be run
-    # at all: it names every busy pattern, so it can only read busy.
-    sentinel = [(-1, "process table unreadable: "
-                     + " ".join(driver_mod.BUSY_PATTERNS))]
+    # What `_default_process_rows` returns when `ps` cannot be run at
+    # all. Unknown is busy and never free.
     gate = driver_mod.quiet_gate(
-        loadavg_fn=lambda: (0.1, 0.1, 0.1), ps_fn=lambda: sentinel,
+        loadavg_fn=lambda: (0.1, 0.1, 0.1), ps_fn=lambda: None,
+        lock_fn=lambda: None,
         sleep_fn=lambda _s: None, clock_fn=lambda: 0.0, max_wait_s=0.0)
     assert gate["quiet"] is False
+    assert driver_mod.PROCESS_TABLE_UNREADABLE in gate["reason"]
 
 
-def test_the_real_process_reader_returns_the_sentinel_row_when_ps_fails(
+def test_the_real_process_reader_returns_none_when_ps_cannot_be_read(
         monkeypatch):
-    """`_default_process_rows` is the reader the driver actually runs,
-    and this is the only test that calls it. A `ps` that cannot be run
-    at all and a `ps` that does not answer inside its timeout both come
-    back as the single sentinel row naming every busy pattern, so the
-    quiet gate wired to this reader refuses the block. Corrupt: return
-    `[]` when `ps` fails instead of the sentinel row -- a box whose
-    process table cannot be read reads quiet, every block launches
-    blind into whatever else is on the machine, and this test fails
-    four times over: both sentinel-row equalities read `[]`, and both
-    gates wired to this reader then read `quiet` True.
+    """`_default_process_rows` is the reader the driver actually runs.
+    It is `src/utils/proc_shape.py`'s reader, so the table parsing and
+    the continuation-line rejoin are tested there, and what is tested
+    here is the one thing the DRIVER owns: that a table which could not
+    be read is not turned into an idle box.
 
-    Only the driver module's own `subprocess` name is replaced, and
-    only for the length of this test (`monkeypatch` restores it): the
-    real process table is never read and no process is started.
+    Corrupt: return `[]` instead of None when the reader cannot read
+    the table -- a box whose process table cannot be listed reads
+    quiet, every block launches blind into whatever else is on the
+    machine, and this test fails on the None equality and again on the
+    gate reading `quiet` True.
+
+    Only the reader is replaced, and only for the length of this test
+    (`monkeypatch` restores it): the real process table is never read
+    and no process is started.
     """
-    real_subprocess = driver_mod.subprocess
-    sentinel_cmd = ("process table unreadable: "
-                    + " ".join(driver_mod.BUSY_PATTERNS))
-    sentinel = [(-1, sentinel_cmd)]
-
-    def patch_runner(run):
-        monkeypatch.setattr(driver_mod, "subprocess", types.SimpleNamespace(
-            run=run, SubprocessError=real_subprocess.SubprocessError))
-
     def gate_on_the_real_reader():
         return driver_mod.quiet_gate(
             loadavg_fn=lambda: (0.1, 0.1, 0.1),
             ps_fn=driver_mod._default_process_rows,
+            lock_fn=lambda: None,
             sleep_fn=lambda _s: None, clock_fn=lambda: 0.0, max_wait_s=0.0)
 
-    # 1. `ps` cannot be run at all: no such binary, or fork refused.
-    def no_ps(*_args, **_kwargs):
-        raise OSError(2, "No such file or directory: 'ps'")
-
-    patch_runner(no_ps)
-    assert driver_mod._default_process_rows() == sentinel
-    # The row is busy under the driver's own filter, not merely present.
-    assert driver_mod.busy_rows(sentinel) == [f"-1 {sentinel_cmd}"]
+    monkeypatch.setattr(driver_mod.proc_shape, "ps_rows", lambda: None)
+    assert driver_mod._default_process_rows() is None
     gate = gate_on_the_real_reader()
     assert gate["quiet"] is False
-    assert "busy process(es)" in gate["reason"]
-
-    # 2. `ps` starts but does not answer inside the timeout, which is
-    # a SubprocessError and not an OSError.
-    def hangs(*_args, **_kwargs):
-        raise real_subprocess.TimeoutExpired(cmd=["ps"], timeout=20)
-
-    patch_runner(hangs)
-    assert driver_mod._default_process_rows() == sentinel
-    assert gate_on_the_real_reader()["quiet"] is False
+    assert driver_mod.PROCESS_TABLE_UNREADABLE in gate["reason"]
 
     # The control for this test's own false-positive rate: the same
-    # reader over a `ps` that DOES answer parses the table, drops the
-    # header line, and the gate reads a quiet box quiet. Without this
-    # the two assertions above would also pass if the reader returned
-    # the sentinel row unconditionally.
-    def answers(*_args, **_kwargs):
-        return types.SimpleNamespace(
-            stdout="  101 /bin/zsh -l\n"
-                   "  102 /usr/sbin/cfprefsd\n"
-                   "  PID COMMAND\n")
-
-    patch_runner(answers)
-    assert driver_mod._default_process_rows() == [
-        (101, "/bin/zsh -l"), (102, "/usr/sbin/cfprefsd")]
+    # reader over a table that DID come back reads a quiet box quiet.
+    # Without this the assertions above would also pass if the reader
+    # returned None unconditionally.
+    quiet_table = [(101, "/bin/zsh -l"), (102, "/usr/sbin/cfprefsd")]
+    monkeypatch.setattr(driver_mod.proc_shape, "ps_rows",
+                        lambda: list(quiet_table))
+    assert driver_mod._default_process_rows() == quiet_table
     quiet = gate_on_the_real_reader()
     assert quiet["quiet"] is True and quiet["busy"] == []
 
@@ -607,6 +601,123 @@ def test_a_busy_box_refuses_the_block_and_never_the_grant(tmp_path):
                        / driver_mod.HALT_RECEIPT_NAME).read_text())
     assert halt["reason"] == "quiet_gate_refused_repeatedly"
     assert halt["blocks_launched"] == 0
+
+
+def test_busy_rows_ignores_a_shell_quoting_a_pattern():
+    """Corruption this test distinguishes: `any(p in cmd for p in
+    patterns)` restored in place of the shape test.
+
+    The 2026-09-08 record's first preflight row is a zsh whose quoted
+    `eval` names go_explore_solve, and the launch script read it and its
+    continuation lines as twelve live solvers on a box that was quiet.
+    Under the substring test both rows below are busy; under the shape
+    test only the one that is actually an interpreter running the solver
+    script is, and the count and the pid both say which.
+    """
+    rows = [(7, "/bin/zsh -c 'ps | grep go_explore_solve'"),
+            (8, ".venv/bin/python scripts/go_explore_solve.py --out x")]
+    busy = driver_mod.busy_rows(rows)
+    assert len(busy) == 1, busy
+    assert busy[0].startswith("8 ")
+    assert "go_explore_solve.py --out x" in busy[0]
+
+    # The control for this test's own false-positive rate: the shell row
+    # on its own is not busy, so the assertion above is not passing
+    # because busy_rows returns nothing at all.
+    assert driver_mod.busy_rows(rows[:1]) == []
+    assert driver_mod.busy_rows(rows, self_pid=8) == []
+
+
+def test_the_quiet_gate_refuses_a_box_held_by_another_owner_and_passes_its_own():
+    """Corruption this test distinguishes: dropping the `held.pid == me`
+    clause, so the driver refuses its own hold and never launches a
+    block at all.
+
+    A load average and a process table cannot see a registered cell that
+    holds the box and is between two solver launches. The lock can, so
+    the gate reads it; and because the driver holds the lock for its own
+    run, the gate has to tell that hold from somebody else's.
+    """
+    foreign = _a_holder(pid=999_001, owner="R7-3")
+    idle = [(103, "/bin/zsh -l")]
+
+    refused = driver_mod.quiet_gate(
+        loadavg_fn=lambda: (0.2, 0.2, 0.2), ps_fn=lambda: list(idle),
+        lock_fn=lambda: foreign, sleep_fn=lambda _s: None,
+        clock_fn=lambda: 0.0, max_wait_s=0.0)
+    assert refused["quiet"] is False
+    assert "R7-3" in refused["reason"]
+    assert "R7-3" in refused["holder"]
+
+    ours = _a_holder(pid=os.getpid(), owner="grant2_unattended_20260909")
+    passed = driver_mod.quiet_gate(
+        loadavg_fn=lambda: (0.2, 0.2, 0.2), ps_fn=lambda: list(idle),
+        lock_fn=lambda: ours, sleep_fn=lambda _s: None,
+        clock_fn=lambda: 0.0, max_wait_s=0.0)
+    assert passed["quiet"] is True and passed["holder"] is None
+
+
+def test_the_driver_takes_the_box_lock_at_start_and_refuses_when_held(
+        tmp_path):
+    """Corruption this test distinguishes: the `hold` at run start
+    removed, so the held case exits 0 and runs beside the holder.
+
+    Two runs against one lock file. The first finds it free, and the
+    lock read from inside the run names the run as its owner and
+    `forge-run` as its kind, so an operator or another script reading
+    the lock knows what has the box and until when. The second finds a
+    live child holding it and is refused before the pool is resolved.
+    Nothing here launches a block: both are dry runs.
+    """
+    lock = tmp_path / "box.lock"
+    seen = []
+
+    def factory(**kwargs):
+        driver, _sleeps = make_driver(
+            tmp_path, box_lock_path=lock,
+            lock_fn=lambda: box_lock.holder(lock),
+            out_dir=kwargs["out_dir"], max_blocks=kwargs.get("max_blocks"))
+        inner = driver.bundle_fn
+
+        def watched_bundle():
+            seen.append(box_lock.read(lock))
+            return inner()
+
+        driver.bundle_fn = watched_bundle
+        return driver
+
+    free = driver_mod.main(["--dry-run", "--out", str(tmp_path / "run")],
+                           driver_factory=factory)
+    assert free == driver_mod.EXIT_CLEAN
+    assert len(seen) == 1 and seen[0] is not None
+    assert seen[0].owner == "run" and seen[0].kind == "forge-run"
+    assert seen[0].pid == os.getpid()
+    # The release is in a finally, so the box is free the moment the run
+    # is over and the next run is not refused by the last one's lock.
+    assert box_lock.holder(lock) is None
+
+    child = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        refused = box_lock.hold(owner="R7-3", kind="registered-run",
+                                reason="registered run 7 cell 3",
+                                minutes=75, path=lock, pid=child.pid)
+        assert refused is None, box_lock.describe(refused)
+        held = driver_mod.main(["--dry-run", "--out", str(tmp_path / "run2")],
+                               driver_factory=factory)
+    finally:
+        child.kill()
+        child.wait()
+
+    assert held == driver_mod.EXIT_REFUSED
+    # The pool was never resolved and the bundle was never built, which
+    # is what "refused before anything" means here.
+    assert len(seen) == 1
+    records = sorted((tmp_path / "run2").glob("refused_*.json"))
+    assert records, sorted((tmp_path / "run2").iterdir())
+    record = json.loads(records[0].read_text())
+    assert "R7-3" in record["exit_reason"]
+    assert record["box_lock"]["held"] is False
+    assert "R7-3" in record["box_lock"]["refused_by"]
 
 
 def test_the_stop_file_ends_the_run_before_the_next_block(tmp_path):

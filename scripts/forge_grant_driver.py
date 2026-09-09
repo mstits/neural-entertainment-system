@@ -114,6 +114,8 @@ from src.forge import registry as registry_mod  # noqa: E402
 from src.forge.bundle import build_bundle  # noqa: E402
 from src.forge.ledger import VocabularyViolation, render_entry  # noqa: E402
 from src.forge.stall import campaign_verdict, load_wall_manifest  # noqa: E402
+from src.utils import box_lock  # noqa: E402
+from src.utils import proc_shape  # noqa: E402
 from src.utils.disk_floor import DISK_FLOOR_GB, disk_floor_breach  # noqa: E402
 
 # --------------------------------------------------------------------
@@ -195,21 +197,32 @@ TRACKED_LEDGERS_DIRTIED = (
 #: its own hazard benchmark; this number is the grant's.
 QUIET_LOAD_MAX = 4.0
 
-#: Command substrings that refuse a launch outright. The standing rule
+#: Process KINDS that refuse a launch outright. The standing rule
 #: (2026-09-03-RATIFICATION-DECISION.md, 2026-09-08 11:20) is that no
 #: workflow executes pytest, cargo, make or an emulator while a
 #: registered block runs. This is that rule, on the machine instead of
-#: on people. Same probe shape as
-#: ``scripts/engine_driver.py::emulator_busy``, which is not imported
-#: because importing the engine into the driver would put the engine's
-#: own scheduler one import away from a run whose whole point is that
-#: nothing else touches the box.
-BUSY_PATTERNS = ("pytest", "cargo", "go_explore_solve", "train_game")
+#: on people. The kinds are names ``src/utils/proc_shape.py`` assigns by
+#: the shape of a real launch, not substrings of a command line: the
+#: 2026-09-08 false alarm read one shell whose argument list quoted the
+#: word ``go_explore_solve`` as twelve live solvers. The engine is still
+#: not imported here, because importing it would put its own scheduler
+#: one import away from a run whose whole point is that nothing else
+#: touches the box; both now share ``proc_shape`` instead of a copy.
+BUSY_KINDS = ("suite", "build", "solver", "trainer")
+
+#: What ``busy`` reads when the process table itself cannot be listed.
+#: Unknown is busy and never free, so this refuses the block.
+PROCESS_TABLE_UNREADABLE = "process table unreadable"
 
 #: How long to wait for a busy box before refusing THE BLOCK, and how
 #: often to re-probe while waiting.
 QUIET_WAIT_MAX_S = 1800.0
 QUIET_POLL_S = 60.0
+
+#: Minutes one block may occupy the box, BLOCK_SECS rounded up to the
+#: minute. The hold this run takes is that times the blocks it may
+#: launch, so an operator reading the lock sees when the box is due back.
+BLOCK_CEILING_MINUTES = 17
 
 #: Consecutive quiet-gate refusals that halt the run. Twelve refusals
 #: at the wait above is six hours of a box that never went quiet, which
@@ -360,44 +373,36 @@ def stop_file_reason(path: Path | None) -> str | None:
     return text or "stop file present"
 
 
-def _default_process_rows() -> list[tuple[int, str]]:
-    """``[(pid, command), ...]`` from ``ps``. An unreadable process
-    table returns a single sentinel row that matches every busy pattern,
-    because unknown is treated as busy and never as free: a driver that
-    cannot see the process table must not conclude the box is idle."""
-    try:
-        out = subprocess.run(["ps", "-axo", "pid=,command="],
-                             capture_output=True, text=True, timeout=20)
-    except (subprocess.SubprocessError, OSError):
-        return [(-1, "process table unreadable: " + " ".join(BUSY_PATTERNS))]
-    rows = []
-    for line in out.stdout.splitlines():
-        pid_s, _, cmd = line.strip().partition(" ")
-        if pid_s.isdigit():
-            rows.append((int(pid_s), cmd))
-    return rows
+def _default_process_rows():
+    """``[(pid, command), ...]`` from ``ps``, or ``None`` when the
+    process table cannot be read at all. ``None`` is not an empty table
+    and the quiet gate does not treat it as one: a driver that cannot
+    see the process table must not conclude the box is idle.
+
+    The reading and the continuation-line rejoin both live in
+    ``src/utils/proc_shape.py``, which is the same reader the Forge
+    launch script and the engine now use."""
+    return proc_shape.ps_rows()
 
 
-def busy_rows(rows, *, patterns=BUSY_PATTERNS, self_pid=None,
-              self_markers=("forge_grant_driver",)) -> list[str]:
-    """Every ``"<pid> <command>"`` in ``rows`` that names one of
-    ``patterns``, excluding this process and anything whose command
-    names the driver itself.
+def busy_rows(rows, *, kinds=BUSY_KINDS, self_pid=None) -> list[str]:
+    """Every ``"<pid> <command>"`` in ``rows`` whose SHAPE is one of
+    ``kinds``, excluding this process.
 
-    The driver's own child is a ``go_explore_solve`` and would match, so
-    this is only ever called BEFORE a launch, while no child of ours is
-    up. That is also what makes it useful: the previous block's child
-    pickling its 89 MB archive on the way out still shows here, and
-    waiting for it is the point."""
-    out = []
-    for pid, cmd in rows:
-        if self_pid is not None and pid == self_pid:
-            continue
-        if any(marker in cmd for marker in self_markers):
-            continue
-        if any(p in cmd for p in patterns):
-            out.append(f"{pid} {cmd}")
-    return out
+    A shell, a grep or a pgrep whose argument list quotes one of these
+    names classifies as nothing at all, which is the whole point: the
+    old substring test read one such shell as twelve live solvers.
+
+    The driver's own row classifies as ``driver``, which is not in
+    ``BUSY_KINDS``, and the driver's own CHILD is a real solver and does
+    match, so this is only ever called BEFORE a launch, while no child
+    of ours is up. That is also what makes it useful: the previous
+    block's child pickling its 89 MB archive on the way out still shows
+    here, and waiting for it is the point."""
+    exclude = () if self_pid is None else (self_pid,)
+    return [f"{pid} {cmd}"
+            for pid, _kind, cmd in proc_shape.busy(rows, kinds=kinds,
+                                                   exclude_pids=exclude)]
 
 
 def load_snapshot(loadavg_fn=os.getloadavg) -> dict:
@@ -414,38 +419,62 @@ def load_snapshot(loadavg_fn=os.getloadavg) -> dict:
 
 
 def quiet_gate(*, loadavg_fn=os.getloadavg, ps_fn=_default_process_rows,
-               sleep_fn=time.sleep, clock_fn=time.time,
+               lock_fn=None, sleep_fn=time.sleep, clock_fn=time.time,
                max_wait_s=QUIET_WAIT_MAX_S, poll_s=QUIET_POLL_S,
-               load_max=QUIET_LOAD_MAX, self_pid=None) -> dict:
-    """Wait up to ``max_wait_s`` for a one-minute load under
-    ``load_max`` and a process table with no busy pattern in it.
+               load_max=QUIET_LOAD_MAX, kinds=BUSY_KINDS,
+               self_pid=None) -> dict:
+    """Wait up to ``max_wait_s`` for three things at once: a one-minute
+    load under ``load_max``, a process table with nothing heavy in it,
+    and a box lock that is either free or held by this very process.
 
-    Returns ``{"quiet", "reason", "waited_s", "probes", "load",
-    "busy"}``. ``quiet`` False is a refusal of THE BLOCK and not of the
-    run: the caller records it, does not spend a grant block on it, and
-    tries again. ``max_wait_s`` of 0 probes exactly once, which is what
-    ``--dry-run`` uses."""
+    The third is the one a load average cannot see. A registered cell
+    that has taken the box and is between solver launches shows an idle
+    table and a low load for a few seconds, and a block launched into
+    that window is measured beside somebody else's registered work.
+
+    Returns ``{"quiet", "reason", "waited_s", "probes", "load", "busy",
+    "holder"}``. ``quiet`` False is a refusal of THE BLOCK and not of
+    the run: the caller records it, does not spend a grant block on it,
+    and tries again. ``max_wait_s`` of 0 probes exactly once, which is
+    what ``--dry-run`` uses."""
+    lock_fn = box_lock.holder if lock_fn is None else lock_fn
+    me = os.getpid() if self_pid is None else self_pid
     t0 = clock_fn()
     probes = 0
     while True:
         probes += 1
         load = load_snapshot(loadavg_fn)
-        busy = busy_rows(ps_fn(), self_pid=self_pid)
+        rows = ps_fn()
+        if rows is None:
+            busy = [PROCESS_TABLE_UNREADABLE]
+        else:
+            busy = busy_rows(rows, kinds=kinds, self_pid=self_pid)
+        held = lock_fn()
+        # Our own hold is not somebody else holding the box.
+        if held is not None and held.pid == me:
+            held = None
         waited = round(clock_fn() - t0, 2)
-        if load["load1"] <= load_max and not busy:
+        if load["load1"] <= load_max and not busy and held is None:
             return {"quiet": True, "reason": None, "waited_s": waited,
-                    "probes": probes, "load": load, "busy": []}
+                    "probes": probes, "load": load, "busy": [],
+                    "holder": None}
         reasons = []
         if load["load1"] > load_max:
             reasons.append(f"one-minute load {load['load1']} over "
                            f"{load_max}")
-        if busy:
+        if busy == [PROCESS_TABLE_UNREADABLE]:
+            reasons.append(PROCESS_TABLE_UNREADABLE)
+        elif busy:
             reasons.append(f"{len(busy)} busy process(es): "
                            + "; ".join(busy[:4]))
+        if held is not None:
+            reasons.append(box_lock.describe(held))
         if waited >= max_wait_s:
             return {"quiet": False, "reason": "; ".join(reasons),
                     "waited_s": waited, "probes": probes, "load": load,
-                    "busy": busy}
+                    "busy": busy,
+                    "holder": None if held is None
+                    else box_lock.describe(held)}
         sleep_fn(poll_s)
 
 
@@ -845,6 +874,7 @@ class GrantDriver:
                  wall_class=WALL_CLASS, arms=None,
                  run_block_fn=None, forge_cycle_fn=None, bundle_fn=None,
                  loadavg_fn=os.getloadavg, ps_fn=_default_process_rows,
+                 lock_fn=None, box_lock_path=None,
                  sleep_fn=time.sleep, clock_fn=time.time,
                  free_gb_fn=None, timeline_factory=LoadavgTimeline,
                  out_base=None, attended_log=None, block_index=None,
@@ -863,6 +893,11 @@ class GrantDriver:
         self.bundle_fn = bundle_fn or self._default_bundle
         self.loadavg_fn = loadavg_fn
         self.ps_fn = ps_fn
+        self.box_lock_path = (Path(box_lock_path) if box_lock_path is not None
+                              else box_lock.DEFAULT_PATH)
+        self.lock_fn = (lock_fn if lock_fn is not None
+                        else (lambda: box_lock.holder(self.box_lock_path)))
+        self.run_id = self.out_dir.name
         self.sleep_fn = sleep_fn
         self.clock_fn = clock_fn
         self.free_gb_fn = free_gb_fn
@@ -899,7 +934,8 @@ class GrantDriver:
             "writes_attended_declaration": False,
             "redundancy_waiver": REDUNDANCY_WAIVER,
             "gates": {"quiet_load_max": QUIET_LOAD_MAX,
-                      "busy_patterns": list(BUSY_PATTERNS),
+                      "busy_kinds": list(BUSY_KINDS),
+                      "box_lock_path": str(self.box_lock_path),
                       "quiet_wait_max_s": QUIET_WAIT_MAX_S,
                       "void_breaker": VOID_BREAKER,
                       "breaker_backoff_s": BREAKER_BACKOFF_S,
@@ -1285,7 +1321,63 @@ class GrantDriver:
                    self.record)
         return EXIT_REFUSED
 
+    def _hold_the_box(self):
+        """Take the box lock for this run, or return the refusal.
+
+        The hold is taken BEFORE the pool is resolved and before any
+        gate, because the point is that nothing else starts while this
+        run owns the machine, and a run that resolves its pool first has
+        already spent a minute of somebody else's registered hour. The
+        dry run holds too: an operator asking whether the run would
+        start wants to be told that the box is somebody else's.
+
+        Returns None when the box is ours, otherwise the exit code of a
+        recorded refusal."""
+        blocks = (max(GRANT_BLOCKS_BY_K.values()) if self.max_blocks is None
+                  else int(self.max_blocks))
+        held = box_lock.hold(
+            owner=self.run_id, kind="forge-run",
+            reason=f"{self.grant}, {blocks} blocks on {self.wall_id}",
+            minutes=blocks * BLOCK_CEILING_MINUTES,
+            path=self.box_lock_path)
+        if held is None:
+            self.record["box_lock"] = {
+                "path": str(self.box_lock_path), "owner": self.run_id,
+                "kind": "forge-run", "held": True}
+            return None
+        self.record["box_lock"] = {
+            "path": str(self.box_lock_path), "owner": self.run_id,
+            "kind": "forge-run", "held": False,
+            "refused_by": box_lock.describe(held)}
+        return self._refused(
+            "the box is held: " + box_lock.describe(held))
+
     def run(self) -> int:
+        """Hold the box for the whole run, then launch blocks under it.
+
+        The release is in a ``finally`` so that a halt, a raised block
+        runner and a stop file all give the box back; the lock also goes
+        stale on its own the moment this process exits, so a driver
+        killed outright does not leave the box held forever."""
+        refusal = self._hold_the_box()
+        if refusal is not None:
+            return refusal
+        try:
+            return self._run_blocks()
+        finally:
+            box_lock.release(path=self.box_lock_path)
+
+    def dry_run(self) -> int:
+        """The dry run under the same hold as the real run."""
+        refusal = self._hold_the_box()
+        if refusal is not None:
+            return refusal
+        try:
+            return self._dry_run_under_the_lock()
+        finally:
+            box_lock.release(path=self.box_lock_path)
+
+    def _run_blocks(self) -> int:
         try:
             pool = self.preflight()
         except ValueError as exc:
@@ -1330,6 +1422,7 @@ class GrantDriver:
                 return self._exit_spent("ceiling reached")
 
             quiet = quiet_gate(loadavg_fn=self.loadavg_fn, ps_fn=self.ps_fn,
+                               lock_fn=self.lock_fn,
                                sleep_fn=self.sleep_fn,
                                clock_fn=self.clock_fn,
                                self_pid=os.getpid())
@@ -1463,7 +1556,7 @@ class GrantDriver:
         return self._finish("done", "block cap for this run reached",
                             EXIT_CLEAN)
 
-    def dry_run(self) -> int:
+    def _dry_run_under_the_lock(self) -> int:
         """Resolve the pool, build and freeze one proposal per arm,
         probe the gates once, write the record, and launch nothing. Not
         a rehearsal of the loop: it proves the run would start, and the
@@ -1491,7 +1584,8 @@ class GrantDriver:
             for i, f in frozen.items()}
         self.record["dry_run"] = {
             "quiet": quiet_gate(loadavg_fn=self.loadavg_fn,
-                                ps_fn=self.ps_fn, sleep_fn=self.sleep_fn,
+                                ps_fn=self.ps_fn, lock_fn=self.lock_fn,
+                                sleep_fn=self.sleep_fn,
                                 clock_fn=self.clock_fn, max_wait_s=0.0,
                                 self_pid=os.getpid()),
             "disk": disk_gate(self.repo, free_gb_fn=self.free_gb_fn),
