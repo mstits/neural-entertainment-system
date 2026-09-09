@@ -133,7 +133,11 @@ def test_near_is_expressed_in_gx_buckets(ra):
 #   holds the two files to those two differences.
 GATE_OPTED_IN = ["kirby.yaml", "metroid_roomfp.yaml", "zelda.yaml",
                  "zelda_l1_roomgraph.yaml", "zelda_l1_roomgraph_run3.yaml",
-                 "zelda_l1_roomgraph_run4.yaml", "zelda_roomfp.yaml"]
+                 "zelda_l1_roomgraph_run4.yaml",
+                 # zelda_l1_roomgraph_run7.yaml - added 2026-09-09. Run 3's profile
+                 # with the four state_sig entries deleted (registered run 7, BL-8);
+                 # room_advance is carried unchanged from run 3, so the gate is armed.
+                 "zelda_l1_roomgraph_run7.yaml", "zelda_roomfp.yaml"]
 
 
 def test_every_other_shipped_profile_stays_inert():

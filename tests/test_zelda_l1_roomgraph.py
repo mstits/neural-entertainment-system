@@ -1140,3 +1140,160 @@ def test_death_kills_is_written_on_every_progress_row_including_zero():
     assert 'line["death_kills"]' in src
     guard = src.index('getattr(self, "_death_arm", None) is not None')
     assert guard < src.index('line["death_kills"]')
+
+
+# ---------------------------------------------------------------------
+# 10. run 7, BL-8: the status-overlay cell axis DELETED
+#
+# THE CHANGE. `configs/zelda_l1_roomgraph_run7.yaml` is run 3's profile
+# with `solve.state_sig`'s four entries replaced by `[]`, so the cell
+# key's sig slot is a constant 0 and two states that differ only in the
+# meaning-free overlay hash at 0x809 are ONE cell. Nothing else moves:
+# the solver is byte-identical, `room_sig` is untouched, and `state_sig`
+# is not a `room_fp` key, so room identity's config_sha stays f2783324
+# and run 7's ordinals mean what runs 1 to 6's ordinals meant.
+#
+# The five tests below are the whole of run 7's coverage. The KEPT arm's
+# behaviour stays pinned by
+# `test_the_overlay_axis_moves_the_cell_but_never_the_room` in section 3,
+# which reads the base profile and is deliberately not touched here: run
+# 7 changes what one new file says, not what the axis does when it is
+# declared.
+# ---------------------------------------------------------------------
+
+PROFILE_RUN7 = REPO / "configs" / "zelda_l1_roomgraph_run7.yaml"
+
+#: Run 3's committed profile, sha256. Section 14 of the pre-registration
+#: registers this value and every run 7 launcher aborts on any other one,
+#: because run 3's file is both a receipt of what ran and run 7's KEPT arm.
+RUN3_SHA256 = ("abe94813efac98dc24940e864f36cc4f43e6a4f2"
+               "04cb5422c91de6aeb57828e8")
+
+#: The CONTENT digest of run 3's four-entry sig spec (`state_sig_sha`,
+#: scripts/go_explore_solve.py:345-361), read verbatim off a finished
+#: cell's own artifact: docs/receipts/zelda_l1/run6/cell1/
+#: archive.stats.json, `key_config.sig_sha`.
+RUN3_SIG_SHA = "262c5006"
+
+
+@pytest.fixture(scope="module")
+def run7_profile() -> dict:
+    return yaml.safe_load(PROFILE_RUN7.read_text())
+
+
+def test_the_run7_profile_differs_only_in_the_deleted_sig_axis(
+        run3_profile, run7_profile):
+    """Run 7's profile is run 3's profile with ONE key changed. Parsed,
+    not diffed as text, so the header and the block comment may explain
+    the deletion and nothing else may drift.
+
+    CATCHES a stray edit anywhere else in the new file - `hud`, `mask`,
+    `settle`, `min_lines`, `pan_odo`, `warp_scene_min`, `max_rooms`, the
+    `one_way_door` block, `room_advance`, either receipted coordinate -
+    because parsed equality holds only if the two documents agree on
+    every other key. CATCHES the four entries not actually being
+    deleted, and a YAML anchor that re-imports them under another name,
+    because both leave `run7_profile["solve"]["state_sig"]` non-empty.
+    CATCHES the reverse corruption too, the deletion landing in run 3's
+    file instead of run 7's: the second assertion reads the KEPT arm and
+    fails the moment it stops carrying four entries.
+    """
+    base = yaml.safe_load(yaml.safe_dump(run3_profile))
+    base["solve"]["state_sig"] = []
+    assert run7_profile == base
+    assert len(run3_profile["solve"]["state_sig"]) == 4
+
+
+def test_the_sig_axis_is_not_an_identity_knob(run3_profile, run7_profile):
+    """The registered room_fp config_sha is f2783324 and deleting the sig
+    axis must not move it: run 7's ordinals have to mean what runs 1 to
+    6's ordinals meant, or the arms and the baselines cannot be compared
+    at all. `state_sig` lives under `solve:` and is not one of the keys
+    `room_fp_config_sha` digests (scripts/go_explore_solve.py:1152-1179).
+
+    CATCHES an edit that reached a room_fp key by mistake - `mask`,
+    `settle`, `min_lines`, `pan_odo`, `warp_scene_min`, `palette_cokey`,
+    `max_rooms`, `hud` - which would move config_sha, re-intern every
+    ordinal under a new schema, and make run 7's room counts, depth and
+    F2 band silently incomparable with every earlier run's while the
+    profile still looked like a one-key diff.
+    """
+    assert GenericGame(run3_profile).room_fp_sha == "f2783324"
+    assert GenericGame(run7_profile).room_fp_sha == "f2783324"
+
+
+def test_the_run7_key_carries_no_sig_bit_and_the_room_is_unmoved(
+        run3_profile, run7_profile):
+    """The deletion, at the place it has to hold. The same two pseudo-RAM
+    vectors `test_the_overlay_axis_moves_the_cell_but_never_the_room`
+    builds: one room ordinal, one changed overlay byte. On the KEPT arm
+    that is two cells; on the DELETED arm it is one cell; on both arms it
+    is one room.
+
+    CATCHES the four entries surviving in some form parsed equality does
+    not see, because the deleted arm would still fork the cell. CATCHES a
+    `cell_fn` that does not read the profile's `state_sig` the way this
+    change assumes (scripts/go_explore_solve.py:3026-3032), because then
+    the sig slot would not be a constant 0 with an empty spec. CATCHES,
+    on the last line, any leak of the deletion into room identity: if
+    `room_id` moved with the overlay byte a rupee pickup would fire a
+    sect/psig transit and bank room progress for standing still.
+    """
+    g3, g7 = GenericGame(run3_profile), GenericGame(run7_profile)
+    base = np.zeros(0x80A, dtype=np.uint8)
+    base[ROOM_LO], base[ROOM_HI] = 3, 0
+    other = base.copy()
+    other[HUD_SIG] = 0b1011
+    assert g3.cell_fn(base) != g3.cell_fn(other)
+    assert g3.cell_fn(other)[2] == 0b1011
+    assert g7.cell_fn(base) == g7.cell_fn(other)
+    assert g7.cell_fn(other)[2] == 0
+    assert g7.room_id(base) == g7.room_id(other) == g3.room_id(base)
+
+
+def test_the_run7_key_config_reports_sig_arity_zero(run3_profile,
+                                                    run7_profile):
+    """The IN-ARTIFACT proof that the change was live in a cell.
+    `key_config_axes` builds these fields (scripts/go_explore_solve.py:
+    364-396) and the solver stamps them into `archive.stats.json`
+    (:263-294), and run 7's adjudication asserts them per cell before it
+    reports any number, so the two arms have to be separable from the
+    run's own files and not only from the argv. The kept-arm values are
+    R6-1's, verbatim from
+    docs/receipts/zelda_l1/run6/cell1/archive.stats.json.
+
+    CATCHES `key_config` failing to record the arm - `sig_arity` or
+    `sig_sha` dropped, defaulted, or read off the wrong object - which
+    would leave "the deletion was live in this cell" unprovable from the
+    artifacts and the whole factorial unauditable after the fact.
+    CATCHES two sig specs with the same bit count and different bytes
+    being called one lineage, which is what `sig_sha` exists for.
+    CATCHES a room_fp axis moved by the same edit, on the last line,
+    through the artifact's own field rather than through the adapter's.
+    """
+    from scripts.go_explore_solve import key_config_axes
+
+    args = SimpleNamespace(time_bins=False, kill_key=False,
+                           gx_bucket=16, y_band=32)
+    k3 = key_config_axes(args, GenericGame(run3_profile))
+    k7 = key_config_axes(args, GenericGame(run7_profile))
+    assert (k3["sig_arity"], k3["sig_sha"]) == (4, RUN3_SIG_SHA)
+    assert (k7["sig_arity"], k7["sig_sha"]) == (0, "")
+    assert k3["room_fp"] == k7["room_fp"] == "f2783324"
+
+
+def test_run_3s_committed_profile_is_untouched_by_run_7():
+    """Receipts are immutable. Run 3's profile is the record of what runs
+    3 and 6 ran AND it is run 7's kept arm, so this commit may not move
+    one byte of it. Section 14 registers this sha256 and every run 7
+    launcher aborts before the solver starts on any other value.
+
+    CATCHES the deletion landing in the kept arm's file instead of the
+    new one, which would leave the factorial running two identical arms
+    with nothing in the argv to show it. This is the only test here that
+    reads bytes rather than the parse, because a receipt is bytes.
+    """
+    import hashlib
+
+    digest = hashlib.sha256(PROFILE_RUN3.read_bytes()).hexdigest()
+    assert digest == RUN3_SHA256

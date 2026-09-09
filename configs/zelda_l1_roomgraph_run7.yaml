@@ -1,0 +1,257 @@
+# RUN 7 PROFILE, registered 2026-09-08.
+#
+# This file is configs/zelda_l1_roomgraph_run3.yaml with ONE key changed:
+# solve.state_sig, four entries -> []. Nothing else differs, and
+# tests/test_zelda_l1_roomgraph.py::
+# test_the_run7_profile_differs_only_in_the_deleted_sig_axis parses
+# both files and asserts exactly that, so the two cannot drift.
+#
+# It exists because a profile file is the registered surface for the
+# change and a run must not be reported as "run 3's profile minus a
+# key": the file that ran is the record. Room identity is untouched, so
+# this profile's room_fp config_sha is still f2783324 and run 7's room
+# ordinals mean what runs 1 to 6's meant. state_sig lives under solve:
+# and is not a room_fp key, so it never enters room_fp_config_sha
+# (scripts/go_explore_solve.py:1152-1185).
+#
+# What the deletion does, why it was chosen over the four other
+# candidates and what it costs are documented at the state_sig block
+# below and in section 14 of reports/macos-emulation-and-training/
+# 2026-09-03-resolve/ZELDA_L1_PREREG_2026-09-03.md (repo copy:
+# docs/receipts/zelda_l1/run7/PREREG_2026-09-08.md).
+
+name: "The Legend of Zelda L1 (room-graph exhibition)"
+# EXHIBITION TARGET, SEARCH NOT LEARNING. Nothing here may produce a
+# Learned-ledger claim (CLAIMS.md's Quarantine section); nothing here
+# trains a policy.
+#
+# reward_id: generic is not a default, it is the declaration. A profile
+# with no reward weights that inherited ZeldaReward by display name is
+# BREACH PATH 1 (docs/research/PURITY_BREACH_2026-08-26.md); on this
+# family that inheritance handed `configs/zelda_roomfp.yaml` the
+# quarantined win predicate live (one flipped byte took it from "no
+# progress" to "game won"). generic is axis-free, has no win predicate
+# and cannot witness a clear, which is exactly what this profile is.
+reward_id: generic
+
+# --------------------------------------------------------------------------
+# CELL-KEY RULING, stated where the cells are configured.
+#
+# Room identity here is FRAME-DERIVED (a masked hash of the 2 KB physical
+# nametable VRAM, a hardware surface) plus two RAM coordinates that were
+# independently re-derived on this ROM and receipted. No third class is
+# admitted, and in particular NO meaning-free hash over a RAM byte range
+# is admitted as a cell key. The ledger lines that decide it:
+#
+#   * PURITY_BREACH_2026-08-26.md, breach path 2 "Closed by": "Only
+#     solve-block coordinate bytes are excluded - those ARE the archive's
+#     cell key". Solve-block addresses are pre-probe exclusions in
+#     scripts/observatory.py, i.e. bytes the discovery instrument is not
+#     allowed to nominate. A RAM-range hash in the cell key either names
+#     its addresses in `solve:` (and blinds the instrument to all of
+#     them, breach path 2 through a further door) or names none (and
+#     blinds it to nothing while making unnamed bytes load-bearing) -
+#     the second is worse, because the contamination becomes unauditable.
+#   * configs/zelda.yaml:45-52, `rediscovery_rule`: a quarantined byte is
+#     dead "until re-derived from scratch by this project's own
+#     differential protocol on this ROM", and a byte that passes "enters
+#     a NEW ram_mapping entry with its own [VERIFIED: ...] tag". The exit
+#     condition is PER BYTE and carries a receipt. A hash has no per-byte
+#     receipt and therefore cannot carry a quarantined byte out of
+#     quarantine; hashing one in without naming it is the "never cited as
+#     the reason a byte was chosen" clause inverted.
+#
+# No ledger line permits the hash reading, so the strict reading stands.
+# --------------------------------------------------------------------------
+
+rom_path: "roms/Legend of Zelda, The (USA) (Rev A).nes"
+
+frame_skip: 4
+
+action_space:
+  # configs/zelda.yaml's measured space, unchanged. START stays out (it
+  # opens an empty-inventory menu). The four directional holds double as
+  # the room_advance transition maneuvers below.
+  - []                # no-op
+  - ["up"]
+  - ["down"]
+  - ["left"]
+  - ["right"]
+  - ["A"]             # sword
+  - ["B"]             # secondary item
+  - ["up", "A"]
+  - ["down", "A"]
+  - ["left", "A"]
+  - ["right", "A"]
+
+# The ONLY two RAM addresses this profile reads. Both are numerically
+# identical to entries in configs/zelda.yaml's quarantine block, and both
+# are admissible here for one reason and one reason only: each was
+# independently re-derived by this project's own held-direction
+# differential on this ROM, and the receipt is checked into the tree so
+# the claim is auditable rather than believed. Every other address under
+# `solve:` below is a pseudo-address >= 0x800 written by the solver
+# itself from hardware surfaces (see the block comment there).
+rediscovered_addresses:
+  - address: "0x0070"
+    role: solve.progress.lo
+    method: >-
+      Held-direction differential from roms/zelda_start.state.bin, 45 steps
+      per arm, restricted to the within-screen prefix: RIGHT 89->240, LEFT
+      78->0, flat under UP/DOWN and no-op. Rank 1 of 3.
+    receipt: docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json
+  - address: "0x0084"
+    role: solve.y
+    method: >-
+      Same run: DOWN 134->189, UP 131->85, flat under LEFT/RIGHT and no-op.
+      Rank 1 of 3 on the vertical axis.
+    receipt: docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json
+
+solve:
+  no_clear_predicate: "no witnessed clear exists for this game, so no predicate can be validated; the Level 1 clear is defined ONLY as the frame witness in the T1 pre-registration (a PNG triple at before_60 / at / after_45 with three sha256s and a checklist naming the Triforce-pickup UI feature). `solutions` in progress.jsonl stays 0 until that checklist passes; the 0 here is a compile-time constant, never a search result."
+  rom: "roms/Legend of Zelda, The (USA) (Rev A).nes"
+
+  # progress = Link's on-screen X ($0070), the WITHIN-ROOM axis only. It
+  # re-bases at every room edge, which is the room-graph signature, so
+  # room identity leads the cell key as `area` and this rides last. No
+  # `hi`: pairing X with a room ordinal would make a one-column step
+  # outrank the entire width of a room for a reason nothing measured.
+  progress: {lo: 0x0070}
+  # y = Link's on-screen Y ($0084), banded by the shipped Y_BAND.
+  y: 0x0084
+
+  # DEATH DETECTION IS DISARMED, DELIBERATELY, AND `lives` IS OMITTED.
+  # The only damage proxy this project has measured on this ROM is
+  # $0670, which is neither a pseudo-address nor one of the two receipted
+  # coordinates above, so wiring it here would put an un-re-derived byte
+  # in the cell key's death test. The two alternatives were both worse:
+  # pointing `lives` at a pseudo-RAM slot that happens to sit still
+  # fabricates a receipt for a measurement nobody made, and guessing a
+  # byte fabricates deaths. A death still classifies as a `warp` under
+  # the room-graph classifier (tests/test_rg0_roomgraph.py RG-0.2:
+  # Delta-scene +2 with the odometer flat), which adopts identity and
+  # mints NO navigable edge - so a dead lineage cannot fabricate
+  # adjacency, it can only waste budget. That cost is stated in the
+  # pre-registration as a named limitation, not hidden here.
+
+  # level_key EMPTY is a CORRECTNESS REQUIREMENT, not a default. A
+  # level_key ADVANCE is `is_clear` and a level_key CHANGE that is not an
+  # advance kills the lineage as a warp. Zelda has no measured
+  # per-room clear signal, and this profile is forbidden from inventing
+  # one (see no_clear_predicate). Empty means GenericGame.is_clear can
+  # only ever compare () > () - False for every RAM state, which
+  # tests/test_zelda_l1_roomgraph.py asserts directly.
+  level_key: []
+
+  # ---- room identity: pseudo-addresses only ------------------------
+  # 0x804/0x805 carry the settled room ordinal the solver interns from a
+  # masked blake2b of the 2 KB physical nametable VRAM (Solver._xram).
+  # 0x809 carries the status-overlay signature (see room_fp.hud below).
+  # None of these is a RAM address: they are slots past the 2 KB
+  # snapshot that this solver writes itself, from hardware surfaces.
+  area: 0x804
+  room_sig: [0x804, 0x805]
+
+  # THE STATUS-OVERLAY CELL AXIS IS DELETED HERE (run 7, BL-8). Run 3's
+  # profile keys the cell on four bits of the overlay signature at 0x809
+  # so that "picked up the key" is not confused with "walked into another
+  # room". The signature is blake2b over the whole status band and is
+  # MEANING-FREE BY CONSTRUCTION (hud_signature's docstring), so the four
+  # bits cannot tell a key from a lost heart. Measured on run 6 cell R6-1's
+  # own archive, zeroing this slot takes 28,614 distinct keys to 5,707, a
+  # 5.01x collapse; on run 5's, 27,142 to 4,575. The overlay byte is still
+  # computed and still written to 0x809 (the band is declared below);
+  # nothing reads it into the key. room_sig is untouched, so room_id(),
+  # the transit, the room graph and the door rule are byte-identical.
+  state_sig: []
+
+  # The discrete-transition gate, pointed at the room ordinal so
+  # `max_room` telemetry is the deepest ordinal reached. `buttons` is
+  # explicit because the auto-derivation only builds UP macros: a Zelda
+  # room is left across ANY of its four edges (measured, 114 crossings,
+  # docs/receipts/room_fp/zelda.md), so all four holds are transition
+  # maneuvers. steps=45 as banked for this ROM.
+  room_advance: {addr: 0x804, steps: 45, p: 0.06, near: 24,
+                 buttons: [["up"], ["down"], ["left"], ["right"]]}
+
+  room_fp:
+    # STATUS-OVERLAY BAND, measured, not assumed. Tile rows 0..7 of both
+    # nametables ([0,256) and [1024,1280)). Derivation: 281 archived
+    # overworld states from our own rollouts were grouped by a
+    # PLAY-AREA-ONLY hash (the same two bands zeroed); across the 34
+    # groups with more than one member (237 states) exactly 124 bytes
+    # differ while the play area does not, and EVERY ONE of them lies
+    # inside these two bands - 0 outside. Receipt:
+    # docs/receipts/room_fp/zelda_l1_2026-09-03.md.
+    #
+    # This supersedes configs/zelda_roomfp.yaml's single-byte
+    # `mask: [[214, 215]]`, whose own receipt records the residual it
+    # left: "a full 16-heart HUD may span neighbouring bytes (212-215)".
+    # Measured on tests/fixtures/roomgraph/zelda_l1_hud_damage_fs4.npz
+    # (270 idle frames, one room, Link taking octorok hits): 4 distinct
+    # raw hashes, 2 under the single-byte mask (byte 215 forks the room
+    # on an HP change), 1 under this band. The overlay's own signature
+    # keeps 4 - nothing is thrown away, it is moved off the room axis.
+    hud: [[0, 256], [1024, 1280]]
+    # No additional volatility mask: on this ROM the auto-volatility
+    # calibration found exactly one volatile byte (NT 214) and it is
+    # inside the band above, so `hud` subsumes it. `hud` is folded into
+    # the identity mask by room_identity_mask(), which is why this list
+    # is empty rather than repeating the band.
+    mask: []
+    # settle = ceil(56 / frame_skip) = 14 at fs4, verbatim from the
+    # measured Zelda constant: the east pan contains an 8-step stable
+    # window (pre-drawn columns scrolling over scroll-invariant VRAM);
+    # at settle 3 a hybrid half-drawn room mints
+    # (tests/test_rg0_roomgraph.py::test_settle_three_would_mint_a_hybrid_mid_pan_room).
+    settle: 14
+    min_lines: 200
+    # Classifier constants, probe-receipted 2026-08-24, game-agnostic:
+    # pan = |delta-odo| in [128, 384] on exactly one axis; warp =
+    # delta-scene >= 2 with the odometer flat on both axes.
+    pan_odo: [128, 384]
+    warp_scene_min: 2
+    palette_cokey: false
+    # 1024 ordinals. Level 1 has far fewer rooms than that; the headroom
+    # is for the approach and for the overlay-independent re-interning
+    # the split above is supposed to deliver. A cap hit is telemetry
+    # (cap_hits), never a false edge.
+    max_rooms: 1024
+    sample_every: 1
+    # ONE-WAY DOOR, DECLARED HERE AND DISABLED HERE. Runs 1 and 2 ran
+    # with no such block at all and this changes nothing about them: the
+    # parameters below are inert while `enabled: false`, and the rule is
+    # not an identity knob, so `room_fp` config_sha stays f2783324
+    # either way (tests/test_zelda_l1_roomgraph.py pins it).
+    #
+    # What it does when a run enables it
+    # (configs/zelda_l1_roomgraph_run3.yaml, registered in section 10 of
+    # the pre-registration): a settle whose destination frame prints no
+    # LEVEL label on tile row 2 AND whose HUD map panel hashes to e7f5 -
+    # the grey overworld minimap - ends that lineage at the transition
+    # and banks no cell for it. Both numbers are the run receipts' own
+    # frame test
+    # (docs/receipts/zelda_l1/run2_registered/rooms_frame_test.py.txt),
+    # re-derived from the committed entrance state in
+    # tests/fixtures/roomgraph/zelda_l1_entrance_nt_fs4.npz: LEVEL-1 and
+    # panel 5152 inside the dungeon, blank label and panel e7f5 outside.
+    #
+    # BOTH halves are required, and the death screens are why. A Zelda
+    # death inside Level 1 keeps the room's own LEVEL-1 label while the
+    # play area goes black, and the death menu carries its own panel
+    # signature 5007. A panel test alone would end lineages for dying in
+    # the target area; a label test alone would end them for standing in
+    # a cave. The conjunction fires on "outside the area" only.
+    #
+    # The room ordinal and the exit edge are UNAFFECTED - identity still
+    # adopts, the edge still commits - so the exit telemetry run 2
+    # measured (3 exit edges, 12 lineages out, 16 back in) stays
+    # comparable. What ends is the lineage, not the measurement.
+    one_way_door:
+      enabled: true
+      label_row: 2
+      label_prefix: "LEVEL"
+      panel_rows: [2, 7]
+      panel_cols: [2, 12]
+      panel_digest_bytes: 2
+      outside_panel_sigs: ["e7f5"]
