@@ -2,7 +2,7 @@
         build build-pgo build-pgo-apply selftest clean clean-rust train eval scoreboard \
         test-fast selftest-learning demo gui setup-check setup-game \
         ppu_layout_check ppu-batch-profile rust-check unsafe-inventory-check \
-        clear-lint mechanism-check purity-check probe-purity
+        clear-lint mechanism-check purity-check probe-purity box-free
 
 help:
 	@echo "NES-Evolve Makefile targets:"
@@ -99,7 +99,15 @@ launcher control-panel:
 scoreboard:
 	. .venv/bin/activate && python scripts/scoreboard.py
 
-rust-check:
+# One heavy job on this box at a time. The lock lives outside every
+# checkout (NES_BOX_LOCK, else ~/.local/state/nes/box.lock), so a suite
+# or a build started in a scratch clone sees the registered run holding
+# the live tree. Exit 3 means held; the holder line names the owner and
+# the reason. See src/utils/box_lock.py.
+box-free:
+	@.venv/bin/python src/utils/box_lock.py require-free --me make
+
+rust-check: box-free
 	cd nes_core && cargo check --lib
 
 # Mechanical gate on nes_core/SECURITY.md's per-file `unsafe` inventory:
@@ -204,16 +212,16 @@ git-safe-selftest:
 census-selftest:
 	@.venv/bin/python tests/test_worktree_census.py
 
-test: rust-check unsafe-inventory-check clear-lint purity-check mistakes-check
+test: box-free rust-check unsafe-inventory-check clear-lint purity-check mistakes-check
 	. .venv/bin/activate && pytest tests/ -q --timeout=120
 
-test-fast:
+test-fast: box-free
 	. .venv/bin/activate && pytest tests/ -q -m "not slow" --timeout=120
 
 selftest-learning:
 	. .venv/bin/activate && pytest tests/test_learning_regression.py -q -m slow --timeout=180 -s
 
-parity:
+parity: box-free
 	. .venv/bin/activate && pytest tests/parity/ -q -m parity --timeout=60
 
 # Pool/spectator/frame-anchor lib tests live behind `--features python`,
@@ -221,7 +229,7 @@ parity:
 # they are invisible to plain `cargo test --lib`. This target links with
 # dynamic_lookup and preloads the venv's libpython so they actually run.
 # Single-threaded: the spectator pacing tests assert wall-clock bands.
-pool-test:
+pool-test: box-free
 	CARGO_TARGET_DIR=/tmp/nes_pool_test_target \
 	RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup" \
 	DYLD_INSERT_LIBRARIES=$$(.venv/bin/python -c "import sysconfig;print(sysconfig.get_config_var('LIBDIR'))")/libpython3.11.dylib \
@@ -231,7 +239,7 @@ pool-test:
 # panics and timeouts, then re-probe every `ok` ROM for a frozen (static)
 # screen. See scripts/rom_library_scan.py module docstring.
 .PHONY: rom-scan rom-scan-static-selftest
-rom-scan:
+rom-scan: box-free
 	. .venv/bin/activate && python scripts/rom_library_scan.py \
 	  --roms-dir roms --out scan_results --workers 8
 
@@ -247,13 +255,13 @@ rom-scan-static-selftest:
 # claiming "default builds skip asm_cpu" is stale (it never held in this
 # repo's history) and the fidelity premise behind it is refuted by the
 # nes_core/tests/asm_vs_slow_*.rs family.
-build:
+build: box-free
 	(cd nes_core && ../.venv/bin/maturin develop --release --features "python,asm_cpu")
 
-build-pgo:
+build-pgo: box-free
 	bash scripts/pgo_build.sh full
 
-build-pgo-apply:
+build-pgo-apply: box-free
 	bash scripts/pgo_build.sh apply
 
 # Event-driven-PPU campaign (docs/proposals/ppu_event_driven_catchup.md).
@@ -267,7 +275,7 @@ ppu_layout_check:
 #   make ppu-batch-profile ROM="roms/zelda.nes" STATE="roms/zelda_start_ctrl.state.bin"
 ROM ?= roms/Super Mario Bros. (World).nes
 STATE ?=
-ppu-batch-profile:
+ppu-batch-profile: box-free
 	(cd nes_core && cargo build --release --features ppu_batch_stats --example ppu_batch_profile)
 	PROF_ROM="$(ROM)" PROF_STATE="$(STATE)" \
 	  nes_core/target/release/examples/ppu_batch_profile
