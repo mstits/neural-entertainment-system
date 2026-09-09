@@ -128,7 +128,7 @@ fn main() {
     nes.reset();
 
     println!("═══════════════════════════════════════════════════════════════════");
-    println!(" AArch64 ASM 6502 core — end-to-end integration demo");
+    println!(" AArch64 ASM 6502 core: end-to-end integration demo");
     println!("═══════════════════════════════════════════════════════════════════");
     println!();
     println!("ROM:    {}", label);

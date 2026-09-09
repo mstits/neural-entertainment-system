@@ -166,7 +166,7 @@ def _verdict(save_stats: dict, restore_stats: dict) -> str:
     if worst < 1_000:
         return "SUB-MICROSECOND (nanoseconds) — even at p99"
     if worst < 1_000_000:
-        return "MICROSECONDS — confirmed (p99 under 1 ms)"
+        return "MICROSECONDS, confirmed (p99 under 1 ms)"
     return "MILLISECONDS — the 'microsecond' claim does NOT hold"
 
 
@@ -231,7 +231,7 @@ def run(rom: str, state: str, iters: int, warmup: int,
         scale = _bench_phase(pN, scale_workers, iters, warmup)
         scale["verdict"] = _verdict(scale["save"], scale["restore"])
         result["scale"] = scale
-        print(f"  [{scale_workers}-worker pool — at scale]")
+        print(f"  [{scale_workers}-worker pool, at scale]")
         print(f"    save:    {_fmt(scale['save'])}")
         print(f"    restore: {_fmt(scale['restore'])}")
         print(f"    verdict: {scale['verdict']}")

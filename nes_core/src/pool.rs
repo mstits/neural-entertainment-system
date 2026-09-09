@@ -1,4 +1,4 @@
-//! Rust-native worker pool — drop-in replacement for Python's
+//! Rust-native worker pool, a drop-in replacement for Python's
 //! `src/emulation/parallel_pool.py` with zero IPC overhead.
 //!
 //! The Python pool uses `multiprocessing.Process` per worker, action

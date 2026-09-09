@@ -82,7 +82,7 @@ fn main() {
     };
 
     println!("═══════════════════════════════════════════════════════════════════");
-    println!(" NES core benchmark — {}", build_label);
+    println!(" NES core benchmark: {}", build_label);
     println!("═══════════════════════════════════════════════════════════════════");
     println!("ROM:                  {} (mapper {})", rom_path, mapper);
     println!("Frames rendered:      {}", frames_done);
