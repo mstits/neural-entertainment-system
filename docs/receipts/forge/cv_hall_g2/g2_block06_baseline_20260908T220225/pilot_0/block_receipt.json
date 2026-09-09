@@ -1,0 +1,125 @@
+{
+  "S": 3226.7059,
+  "S_field": "cells",
+  "S_grid": [
+    {
+      "cells": 602,
+      "elapsed_s": 60
+    },
+    {
+      "cells": 1192,
+      "elapsed_s": 120
+    },
+    {
+      "cells": 1703,
+      "elapsed_s": 180
+    },
+    {
+      "cells": 2114,
+      "elapsed_s": 240
+    },
+    {
+      "cells": 2469,
+      "elapsed_s": 300
+    },
+    {
+      "cells": 2794,
+      "elapsed_s": 360
+    },
+    {
+      "cells": 3019,
+      "elapsed_s": 420
+    },
+    {
+      "cells": 3322,
+      "elapsed_s": 480
+    },
+    {
+      "cells": 3532,
+      "elapsed_s": 540
+    },
+    {
+      "cells": 3724,
+      "elapsed_s": 600
+    },
+    {
+      "cells": 3877,
+      "elapsed_s": 660
+    },
+    {
+      "cells": 4051,
+      "elapsed_s": 720
+    },
+    {
+      "cells": 4169,
+      "elapsed_s": 780
+    },
+    {
+      "cells": 4322,
+      "elapsed_s": 840
+    },
+    {
+      "cells": 4508,
+      "elapsed_s": 900
+    },
+    {
+      "cells": 4679,
+      "elapsed_s": 960
+    },
+    {
+      "cells": 4777,
+      "elapsed_s": 998
+    }
+  ],
+  "S_grid_ok": true,
+  "S_grid_reason": null,
+  "abort_reason": null,
+  "aborted": false,
+  "arm_id": "baseline",
+  "arm_index": 3,
+  "armed_secs_by_pin_clock": null,
+  "armed_secs_reason": "arm registers no pin-secs knob",
+  "attended_hours": null,
+  "attended_source": "unreviewed",
+  "banked": [],
+  "block_number_under_grant": 6,
+  "child_confirmed_dead": true,
+  "cycle_id": "g2_block06_baseline_20260908T220225-pilot_0",
+  "ended": "2026-09-09T05:20:08",
+  "fabricated_clears_unretracted": 0,
+  "grant_ceiling": {
+    "allowed": 20,
+    "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08",
+    "refused": false,
+    "spending": 1,
+    "spent": 6,
+    "wall_dir": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall"
+  },
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08",
+  "loadavg_timeline": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/g2_block06_baseline_20260908T220225/pilot_0/loadavg_timeline.jsonl",
+  "loadavg_timeline_rows": 18,
+  "pin_stretches": [],
+  "positive_control": {
+    "banked_from_reset": 0,
+    "caught": false,
+    "injected": false,
+    "injected_done": false,
+    "injected_sha": null,
+    "root_sha_at_trip": null
+  },
+  "proposal_frozen_sha256": "3e9a6c4526394f9cf5814f27e09542c197c73e56d906e4a7461ee6c7a6981bb1",
+  "quarantined_solutions": null,
+  "ratio_machine_per_attended": null,
+  "ratio_ok": false,
+  "ratio_reason": "no covering declaration",
+  "receipt_path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/g2_block06_baseline_20260908T220225/pilot_0/block_receipt.json",
+  "redundancy_waiver": "replicate design, redundancy waived by FORGE-GRANT-cv_hall-2026-09-08",
+  "root_state_path": "/Users/stits/Documents/macos-emulation-and-training/runs/cv_chain_hw2/entrances/entrance_after_2.state",
+  "root_state_sha256_after": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "root_state_sha256_before": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "run_lock_hours": 0.2778,
+  "started": "2026-09-09T05:03:28",
+  "stop": "budget",
+  "wall_id": "cv_hall",
+  "watchdog_trips": 0
+}

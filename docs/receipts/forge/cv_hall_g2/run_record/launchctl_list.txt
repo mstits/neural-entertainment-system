@@ -1,0 +1,4 @@
+# launchctl list at launch, 2026-09-08 19:44, reduced for the receipt.
+# The listing had 537 rows naming unrelated software on this machine; they are not part of the receipt.
+# The one agent this run touches, com.stits.nes-engine, had NO row at launch: it was not loaded
+# (the launch script's bootout returned rc 3, "not loaded", and its disable returned rc 0; see launchctl_bootout.txt and launchctl_disable.txt).

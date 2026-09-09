@@ -1,0 +1,23 @@
+{
+  "entrance": {
+    "path": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/g2_block19_ortho_20260909T021451/pilot_0/sandbox/root_state.state",
+    "start_wd": [
+      3
+    ],
+    "lives": 4,
+    "hw_provenance": {
+      "hw_flags": [
+        "reset_alignment",
+        "mmio_read_timing",
+        "dmc_stall_timing",
+        "nmi_poll_timing"
+      ],
+      "frame_skip": 4,
+      "nes_core": {
+        "dist_version": "0.1.0",
+        "module": "nes_core.abi3.so",
+        "sha256_16": "83eae02ca5152764"
+      }
+    }
+  }
+}

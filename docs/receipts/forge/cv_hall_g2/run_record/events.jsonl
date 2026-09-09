@@ -1,0 +1,42 @@
+{"blocks_spent_at_start": 0, "kind": "start", "pool": {"allowed": 20, "arm_names": ["baseline", "ortho"], "k": 2, "per_arm": 10, "pool": [3, 0]}, "stop_file": "/Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3/STOP", "t": "2026-09-08T19:44:56"}
+{"arm_id": "baseline", "block_number": 0, "cycle_id": "g2_block00_baseline_20260908T194500", "kind": "block_start", "quiet": {"load1": 3.03, "load15": 4.55, "load5": 3.85, "ncpu": 16, "t": "2026-09-08T19:45:00"}, "t": "2026-09-08T19:45:00"}
+{"S": 2866.7647, "aborted": false, "arm_id": "baseline", "block_number": 0, "kind": "block_done", "t": "2026-09-08T20:02:44"}
+{"arm_id": "ortho", "block_number": 1, "cycle_id": "g2_block01_ortho_20260908T201045", "kind": "block_start", "quiet": {"load1": 3.96, "load15": 5.82, "load5": 5.01, "ncpu": 16, "t": "2026-09-08T20:10:45"}, "t": "2026-09-08T20:10:45"}
+{"S": 3337.1176, "aborted": false, "arm_id": "ortho", "block_number": 1, "kind": "block_done", "t": "2026-09-08T20:28:28"}
+{"arm_id": "baseline", "block_number": 2, "cycle_id": "g2_block02_baseline_20260908T204530", "kind": "block_start", "quiet": {"load1": 3.75, "load15": 5.65, "load5": 4.76, "ncpu": 16, "t": "2026-09-08T20:45:30"}, "t": "2026-09-08T20:45:30"}
+{"S": 3098.6471, "aborted": false, "arm_id": "baseline", "block_number": 2, "kind": "block_done", "t": "2026-09-08T21:03:14"}
+{"arm_id": "ortho", "block_number": 3, "cycle_id": "g2_block03_ortho_20260908T210414", "kind": "block_start", "quiet": {"load1": 2.52, "load15": 5.52, "load5": 4.64, "ncpu": 16, "t": "2026-09-08T21:04:14"}, "t": "2026-09-08T21:04:14"}
+{"S": 3055.3529, "aborted": false, "arm_id": "ortho", "block_number": 3, "kind": "block_done", "t": "2026-09-08T21:21:58"}
+{"arm_id": "baseline", "block_number": 4, "cycle_id": "g2_block04_baseline_20260908T212258", "kind": "block_start", "quiet": {"load1": 3.73, "load15": 5.36, "load5": 5.13, "ncpu": 16, "t": "2026-09-08T21:22:58"}, "t": "2026-09-08T21:22:58"}
+{"S": 3056.2941, "aborted": false, "arm_id": "baseline", "block_number": 4, "kind": "block_done", "t": "2026-09-08T21:40:41"}
+{"arm_id": "ortho", "block_number": 5, "cycle_id": "g2_block05_ortho_20260908T214242", "kind": "block_start", "quiet": {"load1": 2.82, "load15": 5.87, "load5": 5.49, "ncpu": 16, "t": "2026-09-08T21:42:42"}, "t": "2026-09-08T21:42:42"}
+{"S": 3311.0588, "aborted": false, "arm_id": "ortho", "block_number": 5, "kind": "block_done", "t": "2026-09-08T22:00:25"}
+{"arm_id": "baseline", "block_number": 6, "cycle_id": "g2_block06_baseline_20260908T220225", "kind": "block_start", "quiet": {"load1": 3.04, "load15": 5.6, "load5": 4.86, "ncpu": 16, "t": "2026-09-08T22:02:25"}, "t": "2026-09-08T22:02:25"}
+{"S": 3226.7059, "aborted": false, "arm_id": "baseline", "block_number": 6, "kind": "block_done", "t": "2026-09-08T22:20:08"}
+{"arm_id": "ortho", "block_number": 7, "cycle_id": "g2_block07_ortho_20260908T222209", "kind": "block_start", "quiet": {"load1": 2.57, "load15": 5.11, "load5": 4.38, "ncpu": 16, "t": "2026-09-08T22:22:08"}, "t": "2026-09-08T22:22:09"}
+{"S": 3172.3529, "aborted": false, "arm_id": "ortho", "block_number": 7, "kind": "block_done", "t": "2026-09-08T22:39:52"}
+{"arm_id": "baseline", "block_number": 8, "cycle_id": "g2_block08_baseline_20260908T224152", "kind": "block_start", "quiet": {"load1": 3.27, "load15": 5.55, "load5": 5.15, "ncpu": 16, "t": "2026-09-08T22:41:52"}, "t": "2026-09-08T22:41:52"}
+{"S": 3221.7647, "aborted": false, "arm_id": "baseline", "block_number": 8, "kind": "block_done", "t": "2026-09-08T22:59:35"}
+{"arm_id": "ortho", "block_number": 9, "cycle_id": "g2_block09_ortho_20260908T230035", "kind": "block_start", "quiet": {"load1": 3.65, "load15": 6.02, "load5": 5.79, "ncpu": 16, "t": "2026-09-08T23:00:35"}, "t": "2026-09-08T23:00:35"}
+{"S": 3118.1176, "aborted": false, "arm_id": "ortho", "block_number": 9, "kind": "block_done", "t": "2026-09-08T23:18:18"}
+{"arm_id": "baseline", "block_number": 10, "cycle_id": "g2_block10_baseline_20260908T231919", "kind": "block_start", "quiet": {"load1": 3.91, "load15": 5.67, "load5": 5.28, "ncpu": 16, "t": "2026-09-08T23:19:18"}, "t": "2026-09-08T23:19:19"}
+{"S": 3068.8824, "aborted": false, "arm_id": "baseline", "block_number": 10, "kind": "block_done", "t": "2026-09-08T23:37:02"}
+{"arm_id": "ortho", "block_number": 11, "cycle_id": "g2_block11_ortho_20260908T234002", "kind": "block_start", "quiet": {"load1": 3.98, "load15": 5.91, "load5": 5.37, "ncpu": 16, "t": "2026-09-08T23:40:02"}, "t": "2026-09-08T23:40:02"}
+{"S": 3076.9412, "aborted": false, "arm_id": "ortho", "block_number": 11, "kind": "block_done", "t": "2026-09-08T23:57:45"}
+{"arm_id": "baseline", "block_number": 12, "cycle_id": "g2_block12_baseline_20260908T235946", "kind": "block_start", "quiet": {"load1": 3.67, "load15": 5.68, "load5": 5.0, "ncpu": 16, "t": "2026-09-08T23:59:46"}, "t": "2026-09-08T23:59:46"}
+{"S": 3119.7059, "aborted": false, "arm_id": "baseline", "block_number": 12, "kind": "block_done", "t": "2026-09-09T00:17:29"}
+{"arm_id": "ortho", "block_number": 13, "cycle_id": "g2_block13_ortho_20260909T001829", "kind": "block_start", "quiet": {"load1": 2.82, "load15": 5.63, "load5": 4.73, "ncpu": 16, "t": "2026-09-09T00:18:29"}, "t": "2026-09-09T00:18:29"}
+{"S": 3102.0, "aborted": false, "arm_id": "ortho", "block_number": 13, "kind": "block_done", "t": "2026-09-09T00:36:13"}
+{"arm_id": "baseline", "block_number": 14, "cycle_id": "g2_block14_baseline_20260909T003713", "kind": "block_start", "quiet": {"load1": 2.6, "load15": 4.92, "load5": 4.3, "ncpu": 16, "t": "2026-09-09T00:37:13"}, "t": "2026-09-09T00:37:13"}
+{"S": 3089.9412, "aborted": false, "arm_id": "baseline", "block_number": 14, "kind": "block_done", "t": "2026-09-09T00:54:56"}
+{"arm_id": "ortho", "block_number": 15, "cycle_id": "g2_block15_ortho_20260909T005556", "kind": "block_start", "quiet": {"load1": 3.27, "load15": 4.77, "load5": 4.48, "ncpu": 16, "t": "2026-09-09T00:55:56"}, "t": "2026-09-09T00:55:56"}
+{"S": 3297.0588, "aborted": false, "arm_id": "ortho", "block_number": 15, "kind": "block_done", "t": "2026-09-09T01:13:39"}
+{"arm_id": "baseline", "block_number": 16, "cycle_id": "g2_block16_baseline_20260909T011640", "kind": "block_start", "quiet": {"load1": 3.55, "load15": 4.81, "load5": 4.59, "ncpu": 16, "t": "2026-09-09T01:16:40"}, "t": "2026-09-09T01:16:40"}
+{"S": 2944.7647, "aborted": false, "arm_id": "baseline", "block_number": 16, "kind": "block_done", "t": "2026-09-09T01:34:23"}
+{"arm_id": "ortho", "block_number": 17, "cycle_id": "g2_block17_ortho_20260909T013623", "kind": "block_start", "quiet": {"load1": 3.75, "load15": 5.11, "load5": 4.95, "ncpu": 16, "t": "2026-09-09T01:36:23"}, "t": "2026-09-09T01:36:23"}
+{"S": 3071.5294, "aborted": false, "arm_id": "ortho", "block_number": 17, "kind": "block_done", "t": "2026-09-09T01:54:07"}
+{"arm_id": "baseline", "block_number": 18, "cycle_id": "g2_block18_baseline_20260909T015607", "kind": "block_start", "quiet": {"load1": 2.42, "load15": 4.96, "load5": 4.35, "ncpu": 16, "t": "2026-09-09T01:56:07"}, "t": "2026-09-09T01:56:07"}
+{"S": 3028.9412, "aborted": false, "arm_id": "baseline", "block_number": 18, "kind": "block_done", "t": "2026-09-09T02:13:51"}
+{"arm_id": "ortho", "block_number": 19, "cycle_id": "g2_block19_ortho_20260909T021451", "kind": "block_start", "quiet": {"load1": 3.54, "load15": 5.73, "load5": 5.53, "ncpu": 16, "t": "2026-09-09T02:14:51"}, "t": "2026-09-09T02:14:51"}
+{"S": 3123.5882, "aborted": false, "arm_id": "ortho", "block_number": 19, "kind": "block_done", "t": "2026-09-09T02:32:34"}
+{"blocks_spent_on_disk": 20, "kind": "grant_spent", "reason": "ceiling reached", "t": "2026-09-09T02:32:34"}

@@ -1,0 +1,12 @@
+
+	disabled services = {
+		"com.apple.ManagedClientAgent.enrollagent" => disabled
+		"com.1password.1password-launcher" => enabled
+		"com.adobe.GC.Scheduler-1.0" => enabled
+		"com.adobe.CCLibrary" => enabled
+		"com.apple.FolderActionsDispatcher" => disabled
+		"ai.openclaw.gateway" => enabled
+		"com.apple.appleseed.seedusaged.postinstall" => disabled
+		"2BUA8C4S2C.com.1password.browser-helper" => enabled
+		"com.apple.ScriptMenuApp" => disabled
+	}

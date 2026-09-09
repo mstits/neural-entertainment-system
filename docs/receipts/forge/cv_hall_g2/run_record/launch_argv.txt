@@ -1,0 +1,19 @@
+/Users/stits/Documents/macos-emulation-and-training/.venv/bin/python
+/Users/stits/Documents/macos-emulation-and-training/scripts/detach.py
+--log
+/Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3/driver.log
+--cwd
+/Users/stits/Documents/macos-emulation-and-training
+--
+/usr/bin/caffeinate
+-i
+/Users/stits/Documents/macos-emulation-and-training/.venv/bin/python
+/Users/stits/Documents/macos-emulation-and-training/scripts/forge_grant_driver.py
+--grant
+CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08
+--out
+/Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3
+--stop-file
+/Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3/STOP
+--max-blocks
+20

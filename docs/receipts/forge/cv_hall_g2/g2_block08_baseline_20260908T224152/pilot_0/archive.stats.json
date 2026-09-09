@@ -1,0 +1,34 @@
+{
+  "cells": 4911,
+  "frontier": 2942,
+  "best_score": 767,
+  "records": 693206,
+  "new_cells": 4911,
+  "improvements": 11496,
+  "key_schema": {},
+  "hw_provenance": {
+    "hw_flags": [
+      "reset_alignment",
+      "mmio_read_timing",
+      "dmc_stall_timing",
+      "nmi_poll_timing"
+    ],
+    "frame_skip": 4,
+    "nes_core": {
+      "dist_version": "0.1.0",
+      "module": "nes_core.abi3.so",
+      "sha256_16": "83eae02ca5152764"
+    }
+  },
+  "key_config": {
+    "tb": 0,
+    "kk": 1,
+    "sig_arity": 1,
+    "sig_sha": "c4be8283",
+    "gx_bucket": 16,
+    "y_band": 32,
+    "cell_fn": "GenericGame",
+    "smooth": "off",
+    "room_fp": ""
+  }
+}

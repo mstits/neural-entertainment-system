@@ -1,0 +1,76 @@
+{
+    AutoInstallProductKeys =     (
+        "MSU_UPDATE_24D70_patch_15.3.1_minor"
+    );
+    AutomaticDownload = 1;
+    AutomaticallyInstallMacOSUpdates = 1;
+    ConfigDataInstall = 1;
+    CriticalUpdateInstall = 1;
+    DDMPersistedErrorKey =     {
+    };
+    DidSkipBackgroundDownloadLackingDiskSpace = 0;
+    FirstInstallTonightDateDictionary =     {
+        "MSU_UPDATE_24G90_patch_15.6.1_minor" = "2025-09-02 20:22:15 +0000";
+        "MSU_UPDATE_25A362_patch_26.0.1_minor" = "2025-09-29 22:43:59 +0000";
+        "MSU_UPDATE_25D771280a_patch_26.3.1_rsr" = "2026-03-17 19:15:36 +0000";
+        "MSU_UPDATE_25F80_patch_26.5.1_minor" = "2026-06-02 15:55:34 +0000";
+        "MSU_UPDATE_25G76_patch_26.6.1_minor" = "2026-08-06 23:57:02 +0000";
+    };
+    FirstOfferDateDictionary =     {
+        "MSU_UPDATE_24G222_patch_15.7_minor" = "2025-09-15 21:49:10 +0000";
+        "MSU_UPDATE_24G90_patch_15.6.1_minor" = "2025-09-02 16:27:02 +0000";
+        "MSU_UPDATE_25A354_patch_26.0_major" = "2025-09-15 21:49:10 +0000";
+        "MSU_UPDATE_25A362_patch_26.0.1_minor" = "2025-09-29 22:07:30 +0000";
+        "MSU_UPDATE_25B78_patch_26.1_minor" = "2025-11-04 00:11:17 +0000";
+        "MSU_UPDATE_25C56_patch_26.2_minor" = "2025-12-14 05:34:56 +0000";
+        "MSU_UPDATE_25D125_patch_26.3_minor" = "2026-02-11 19:46:37 +0000";
+        "MSU_UPDATE_25D2128_patch_26.3.1_minor" = "2026-03-04 19:31:43 +0000";
+        "MSU_UPDATE_25D771280a_full_26.3.1_rsr" = "2026-03-17 23:01:37 +0000";
+        "MSU_UPDATE_25D771280a_patch_26.3.1_rsr" = "2026-03-17 19:13:42 +0000";
+        "MSU_UPDATE_25E246_patch_26.4_minor" = "2026-03-24 22:45:37 +0000";
+        "MSU_UPDATE_25E253_patch_26.4.1_minor" = "2026-04-09 19:40:44 +0000";
+        "MSU_UPDATE_25F71_patch_26.5_minor" = "2026-05-11 17:09:56 +0000";
+        "MSU_UPDATE_25F80_patch_26.5.1_minor" = "2026-06-01 21:18:45 +0000";
+        "MSU_UPDATE_25F84_patch_26.5.2_minor" = "2026-07-02 01:01:16 +0000";
+        "MSU_UPDATE_25G72_patch_26.6_minor" = "2026-07-27 22:00:17 +0000";
+        "MSU_UPDATE_25G76_patch_26.6.1_minor" = "2026-08-06 21:59:25 +0000";
+        "MSU_UPDATE_25G83_patch_26.6.2_minor" = "2026-08-17 20:16:24 +0000";
+    };
+    InstallDateDictionary =     {
+        25C56 = "2025-12-17 18:14:49 +0000";
+        25D125 = "2026-02-13 04:44:20 +0000";
+        25D2128 = "2026-03-06 22:02:42 +0000";
+        25D771280a = "2026-03-17 22:35:52 +0000";
+        25E246 = "2026-03-25 01:00:25 +0000";
+        25E253 = "2026-04-09 19:51:02 +0000";
+        25F71 = "2026-05-12 02:33:52 +0000";
+        25F80 = "2026-06-03 14:16:24 +0000";
+        25F84 = "2026-07-02 18:49:21 +0000";
+        25G72 = "2026-07-29 16:43:06 +0000";
+        25G76 = "2026-08-07 17:09:22 +0000";
+        25G83 = "2026-08-18 00:27:28 +0000";
+    };
+    LastAttemptBuildVersion = "26.6.2 (25G83)";
+    LastAttemptSystemVersion = "26.6.2 (25G83)";
+    LastBackgroundSuccessfulDate = "2026-09-08 23:01:57 +0000";
+    LastCatalogChangeDate = "2022-09-27 07:35:43 +0000";
+    LastCollectedLoginCredentialDate = "2026-08-18 00:26:07 +0000";
+    LastFullSuccessfulDate = "2026-09-08 23:01:50 +0000";
+    LastLoginWindowHarvestDate = "2026-08-06 23:56:52 +0000";
+    LastLoginWindowHarvestMethod = ReqAuto;
+    LastRecommendedMajorOSBundleIdentifier = "";
+    LastRecommendedUpdatesAvailable = 1;
+    LastResultCode = 2;
+    LastSessionSuccessful = 1;
+    LastSuccessfulBackgroundMSUScanDate = "2026-09-08 23:01:57 +0000";
+    LastSuccessfulDate = "2026-09-08 23:01:50 +0000";
+    LastUpdatesAvailable = 1;
+    PostSuccessfulMinorUpdatePostLogOutNotification = 0;
+    PrimaryLanguages =     (
+        "en-US",
+        en
+    );
+    RecommendedUpdates =     (
+    );
+    SplatEnabled = 1;
+}

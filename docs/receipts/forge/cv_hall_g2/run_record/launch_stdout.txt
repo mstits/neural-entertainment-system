@@ -1,0 +1,4 @@
+detached pid 39673
+  log /Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3/driver.log
+  pid /Volumes/backup 2026/agent-scratch/forge-grant2-night-2026-09-08/run3/driver.log.pid
+  verify: ps -o pid,pgid,sess,command -p 39673

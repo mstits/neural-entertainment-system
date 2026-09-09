@@ -1,0 +1,32 @@
+{
+  "attended_log": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/attended.jsonl",
+  "block_index": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/blocks.jsonl",
+  "cmd": [
+    "/Users/stits/Documents/macos-emulation-and-training/.venv/bin/python",
+    "/Users/stits/Documents/macos-emulation-and-training/scripts/go_explore_solve.py",
+    "--root-state",
+    "runs/cv_chain_hw2/entrances/entrance_after_2.state",
+    "--profile",
+    "configs/castlevania.yaml",
+    "--hw-flags",
+    "reset_alignment,mmio_read_timing,dmc_stall_timing,nmi_poll_timing",
+    "--minutes",
+    "20",
+    "--workers",
+    "4",
+    "--seed",
+    "0",
+    "--out",
+    "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall/g2_block12_baseline_20260908T235946/pilot_0"
+  ],
+  "cycle_id": "g2_block12_baseline_20260908T235946-pilot_0",
+  "grant_blocks_allowed": 20,
+  "grant_blocks_in_flight": 0,
+  "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08",
+  "grant_wall_dir": "/Users/stits/Documents/macos-emulation-and-training/runs/forge/cv_hall",
+  "inject_wrongful_reset": false,
+  "max_secs": 1000.0,
+  "max_steps": 2000000,
+  "root_state_sha": "00a93d0aae5b27d2",
+  "wall_id": "cv_hall"
+}
