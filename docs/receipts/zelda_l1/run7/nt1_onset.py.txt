@@ -1,0 +1,52 @@
+"""Churn onset under the profile-only identity form that also zeroes nametable 1's
+play area, mask += [[1280, 2048]]. For each committed exit fixture: the first
+rendered frame whose masked identity differs from the settled entry identity, and
+the integrated odometer magnitude there, against the pan_odo floor of 128."""
+import sys
+sys.path.insert(0, "/Users/stits/Documents/personal_os/reports/macos-emulation-and-training/2026-09-08-run7")
+import zipfile, ast, struct, hashlib
+
+def load_npy(b):
+    assert b[:6] == b"\x93NUMPY"
+    major = b[6]
+    if major == 1:
+        hlen = struct.unpack("<H", b[8:10])[0]; off = 10
+    else:
+        hlen = struct.unpack("<I", b[8:12])[0]; off = 12
+    hdr = ast.literal_eval(b[off:off+hlen].decode("latin1"))
+    return hdr, b[off+hlen:]
+
+def npz(path):
+    out = {}
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            out[name[:-4] if name.endswith(".npy") else name] = load_npy(z.read(name))
+    return out
+
+def as_ints(hdr, data):
+    d = hdr["descr"]; shape = hdr["shape"]
+    fmt = {"<i8":"q","<i4":"i","<u1":"B","|u1":"B","<i2":"h","<u2":"H","<f8":"d","<u8":"Q"}[d]
+    n = 1
+    for s in shape: n *= s
+    return shape, list(struct.unpack("<%d%s" % (n, fmt), data[:n*struct.calcsize(fmt)]))
+
+def h(bs): return hashlib.blake2b(bs, digest_size=6).hexdigest()
+
+FIX = "/Users/stits/Documents/macos-emulation-and-training/tests/fixtures/roomgraph/"
+for nm in ("zelda_east_exit_fs4", "zelda_l1_parent_east_fs4", "zelda_l1_parent_west_fs4"):
+    z = npz(FIX + nm + ".npz")
+    nshape, nt = as_ints(*z["nt"]); _, lines = as_ints(*z["lines"]); oshape, odo = as_ints(*z["odo"])
+    N, W = nshape[0], nshape[1]
+    first = None; onset = None
+    for i in range(N):
+        if lines[i] < 200: continue
+        row = bytes(nt[i*W:(i+1)*W])
+        # committed mask zeroes [0,256) and [1024,1280); the profile-only form adds [1280,2048)
+        ident = h(bytes(256) + row[256:1024] + bytes(1024))
+        o = (odo[i*2], odo[i*2+1])
+        if first is None:
+            first = ident; o0 = o
+        elif ident != first:
+            onset = (i, o, abs(o[0] - o0[0]) + abs(o[1] - o0[1]))
+            break
+    print(f"{nm}: entry_odo={o0} first_change_frame={onset[0]} odo={onset[1]} integrated={onset[2]} floor=128 past_floor={onset[2] >= 128}")

@@ -1,0 +1,79 @@
+"""Stdlib-only: read the finished cell R6-1's traces.pkl KEYS (scratch artifact of the
+committed cell; not a receipt) and count how many distinct archive keys survive when
+(i) the sig slot is zeroed (BL-8), (ii) every room ordinal in area and psig is replaced by
+its at-rest screen point from the committed room_index.json (the identity split undone),
+(iii) both. Key layout (go_explore_solve.py:560, :5588):
+(sect, tb, kk, psig, loops, route_sig, area, hp, sig, y_band, gx)."""
+import pickle, json, sys, struct
+from collections import Counter
+
+class NumpyStub:
+    pass
+
+def _scalar(dtype, data):
+    # numpy scalar reconstruct: dtype object stub carries the descr string
+    d = getattr(dtype, "descr", "<i8")
+    if d in ("<i8", "int64"): return struct.unpack("<q", data)[0]
+    if d in ("<i4", "int32"): return struct.unpack("<i", data)[0]
+    if d in ("<u1", "|u1", "uint8"): return data[0]
+    if d in ("<u2",): return struct.unpack("<H", data)[0]
+    if d in ("<i2",): return struct.unpack("<h", data)[0]
+    if d in ("<f8",): return struct.unpack("<d", data)[0]
+    if d in ("<u8",): return struct.unpack("<Q", data)[0]
+    raise ValueError(d)
+
+class DT:
+    def __init__(self, descr, *a): self.descr = descr
+    def __setstate__(self, st): pass
+
+class U(pickle.Unpickler):
+    def find_class(self, mod, name):
+        if mod.startswith("numpy"):
+            if name == "scalar": return _scalar
+            if name == "dtype": return DT
+            if name == "_reconstruct": return lambda *a, **k: None
+            if name == "ndarray": return NumpyStub
+        return super().find_class(mod, name)
+
+p = sys.argv[1]; idxp = sys.argv[2]
+with open(p, "rb") as f:
+    traces = U(f).load()
+keys = list(traces.keys())
+print("keys:", len(keys))
+idx = json.load(open(idxp)); meta = idx.get("meta") or {}
+n = len(idx["hashes"])
+screen = {}
+for o in range(n):
+    b = (meta.get(str(o)) or {}).get("bbox")
+    screen[o] = ("pt", b[0], b[1]) if b and b[0]==b[2] and b[1]==b[3] else ("ord", o)
+def ord_of(lo, hi): return lo | (hi << 8)
+def remap_area(a):
+    o = a
+    if o == 255: return ("unknown",)
+    return screen.get(o, ("ord", o))
+def remap_psig(ps):
+    ps = tuple(ps)
+    out = []
+    if len(ps) < 2:
+        return ps
+    o = ord_of(int(ps[-2]), int(ps[-1]))   # _room_psig_off = (-2, -1, 2): the ordinal bytes are the tail
+    head = tuple(ps[:-2])
+    return head + ((("unknown",) if o == 0xFFFF else screen.get(o, ("ord", o))),)
+k0 = set(); k_sig = set(); k_scr = set(); k_both = set()
+areas = Counter(); psig_lens = Counter(); sigs = Counter()
+for k in keys:
+    k = tuple(k)
+    sect, tb, kk, psig, loops, rs, area, hp, sig, yb, gx = k
+    areas[area] += 1; psig_lens[len(psig)] += 1; sigs[sig] += 1
+    k0.add(k)
+    k_sig.add((sect, tb, kk, tuple(psig), loops, tuple(rs), area, hp, 0, yb, gx))
+    k_scr.add((sect, tb, kk, remap_psig(psig), loops, tuple(rs), remap_area(area), hp, sig, yb, gx))
+    k_both.add((sect, tb, kk, remap_psig(psig), loops, tuple(rs), remap_area(area), hp, 0, yb, gx))
+print("distinct keys              :", len(k0))
+print("sig zeroed (BL-8)          :", len(k_sig), " factor %.2fx" % (len(k0)/len(k_sig)))
+print("ordinal->screen (identity) :", len(k_scr), " factor %.2fx" % (len(k0)/len(k_scr)))
+print("both                       :", len(k_both), " factor %.2fx" % (len(k0)/len(k_both)))
+print("area histogram:", dict(sorted(areas.items())))
+print("psig length histogram:", dict(sorted(psig_lens.items())))
+print("sig values:", len(sigs))
+print("screen map:", {o: s for o, s in screen.items()})
