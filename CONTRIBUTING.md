@@ -47,6 +47,10 @@ make parity  # nes_core vs reference oracle, ~110 s — the fidelity gate
 cd nes_core && cargo test --features asm_cpu --test nestest_validation
 ```
 
+Measured once at commit `6cfbac4`, not assumed: `cargo test --all-features`
+aborts in dyld on `_PyExc_BaseException` (SIGABRT, rc=101). Transcript:
+`docs/receipts/readme_uncited_2026-09-09/cargo_all_features.raw.txt`.
+
 `make parity` is the gate that catches CPU / PPU / mapper timing
 regressions. **Don't merge anything that breaks it.**
 

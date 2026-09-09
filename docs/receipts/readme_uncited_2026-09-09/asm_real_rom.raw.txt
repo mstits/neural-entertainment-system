@@ -1,0 +1,1181 @@
+warning: unused import: `Memory`
+ --> src/nes.rs:7:21
+  |
+7 | use crate::memory::{Memory, Ram};
+  |                     ^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: type alias `DepthKey` is never used
+  --> src/depth_tracker.rs:13:10
+   |
+13 | pub type DepthKey = (u32, u32, u32);
+   |          ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: enum `GameKind` is never used
+  --> src/depth_tracker.rs:18:10
+   |
+18 | pub enum GameKind {
+   |          ^^^^^^^^
+
+warning: associated items `from_reward_id`, `read`, and `caption` are never used
+  --> src/depth_tracker.rs:34:12
+   |
+24 | impl GameKind {
+   | ------------- associated items in this implementation
+...
+34 |     pub fn from_reward_id(id: Option<&str>) -> Self {
+   |            ^^^^^^^^^^^^^^
+...
+42 |     pub fn read(&self, ram: &[u8]) -> Option<DepthKey> {
+   |            ^^^^
+...
+75 |     pub fn caption(&self, key: DepthKey) -> String {
+   |            ^^^^^^^
+
+warning: struct `DepthTracker` is never constructed
+   --> src/depth_tracker.rs:100:12
+    |
+100 | pub struct DepthTracker {
+    |            ^^^^^^^^^^^^
+
+warning: struct `Record` is never constructed
+   --> src/depth_tracker.rs:106:12
+    |
+106 | pub struct Record {
+    |            ^^^^^^
+
+warning: associated items `new`, `best`, and `observe` are never used
+   --> src/depth_tracker.rs:118:12
+    |
+114 | impl DepthTracker {
+    | ----------------- associated items in this implementation
+...
+118 |     pub fn new(depth_id: Option<&str>) -> Self {
+    |            ^^^
+...
+125 |     pub fn best(&self) -> Option<DepthKey> {
+    |            ^^^^
+...
+129 |     pub fn observe(
+    |            ^^^^^^^
+
+warning: enum `EventKind` is never used
+  --> src/narrator.rs:15:10
+   |
+15 | pub enum EventKind {
+   |          ^^^^^^^^^
+
+warning: method `as_str` is never used
+  --> src/narrator.rs:28:12
+   |
+27 | impl EventKind {
+   | -------------- method in this implementation
+28 |     pub fn as_str(&self) -> &'static str {
+   |            ^^^^^^
+
+warning: constant `SIGNAL_TO_EVENT` is never used
+  --> src/narrator.rs:45:7
+   |
+45 | const SIGNAL_TO_EVENT: &[(&str, EventKind)] = &[
+   |       ^^^^^^^^^^^^^^^
+
+warning: struct `Event` is never constructed
+  --> src/narrator.rs:67:12
+   |
+67 | pub struct Event {
+   |            ^^^^^
+
+warning: struct `Narrator` is never constructed
+  --> src/narrator.rs:75:12
+   |
+75 | pub struct Narrator {
+   |            ^^^^^^^^
+
+warning: associated items `new`, `observe`, and `emit` are never used
+   --> src/narrator.rs:89:12
+    |
+ 88 | impl Narrator {
+    | ------------- associated items in this implementation
+ 89 |     pub fn new(min_event_gap_s: f64) -> Self {
+    |            ^^^
+...
+108 |     pub fn observe(
+    |            ^^^^^^^
+...
+176 |     fn emit(
+    |        ^^^^
+
+warning: struct `RewardOutput` is never constructed
+  --> src/rewards.rs:77:12
+   |
+77 | pub struct RewardOutput {
+   |            ^^^^^^^^^^^^
+
+warning: enum `Reward` is never used
+  --> src/rewards.rs:89:10
+   |
+89 | pub enum Reward {
+   |          ^^^^^^
+
+warning: methods `kind`, `reset`, `compute`, and `episode_success` are never used
+   --> src/rewards.rs:120:12
+    |
+116 | impl Reward {
+    | ----------- methods in this implementation
+...
+120 |     pub fn kind(&self) -> &'static str {
+    |            ^^^^
+...
+142 |     pub fn reset(&mut self) {
+    |            ^^^^^
+...
+164 |     pub fn compute(&mut self, ram: &[u8], action: u8, want_breakdown: bool) -> RewardOutput {
+    |            ^^^^^^^
+...
+186 |     pub fn episode_success(&self) -> bool {
+    |            ^^^^^^^^^^^^^^^
+
+warning: struct `GenericReward` is never constructed
+   --> src/rewards.rs:233:12
+    |
+233 | pub struct GenericReward {
+    |            ^^^^^^^^^^^^^
+
+warning: associated items `new`, `reset`, `compute`, and `episode_success` are never used
+   --> src/rewards.rs:258:12
+    |
+257 | impl GenericReward {
+    | ------------------ associated items in this implementation
+258 |     pub fn new(
+    |            ^^^
+...
+284 |     pub fn reset(&mut self) {
+    |            ^^^^^
+...
+295 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+    |            ^^^^^^^
+...
+402 |     pub fn episode_success(&self) -> bool {
+    |            ^^^^^^^^^^^^^^^
+
+warning: struct `RewardAccum` is never constructed
+   --> src/rewards.rs:415:8
+    |
+415 | struct RewardAccum {
+    |        ^^^^^^^^^^^
+
+warning: associated items `new` and `add` are never used
+   --> src/rewards.rs:422:8
+    |
+421 | impl RewardAccum {
+    | ---------------- associated items in this implementation
+422 |     fn new(want_breakdown: bool) -> Self {
+    |        ^^^
+...
+430 |     fn add(&mut self, signal: &'static str, amount: f64) {
+    |        ^^^
+
+warning: struct `ZeldaReward` is never constructed
+   --> src/rewards.rs:446:12
+    |
+446 | pub struct ZeldaReward {
+    |            ^^^^^^^^^^^
+
+warning: multiple associated items are never used
+   --> src/rewards.rs:507:11
+    |
+506 | impl ZeldaReward {
+    | ---------------- associated items in this implementation
+507 |     const RAM_LINK_X: usize = 0x0070;
+    |           ^^^^^^^^^^
+508 |     const RAM_LINK_Y: usize = 0x0084;
+    |           ^^^^^^^^^^
+509 |     const RAM_MAP_X: usize = 0x00EB;
+    |           ^^^^^^^^^
+510 |     const RAM_MAP_Y: usize = 0x00EC;
+    |           ^^^^^^^^^
+511 |     const RAM_HEARTS: usize = 0x066F;
+    |           ^^^^^^^^^^
+...
+515 |     const RAM_PARTIAL_HEARTS: usize = 0x0670;
+    |           ^^^^^^^^^^^^^^^^^^
+516 |     const RAM_RUPEES: usize = 0x066D;
+    |           ^^^^^^^^^^
+517 |     const RAM_TRIFORCE: usize = 0x0671;
+    |           ^^^^^^^^^^^^
+...
+530 |     const RAM_DUNGEON_LEVEL: usize = 0x10;
+    |           ^^^^^^^^^^^^^^^^^
+...
+573 |     const RAM_GANON_DEFEATED: usize = 0x0672;
+    |           ^^^^^^^^^^^^^^^^^^
+574 |     const RAM_SONG: usize = 0x0609; // [group: zelda_win_chain]
+    |           ^^^^^^^^
+575 |     const SONG_ENDING: u8 = 0x10;
+    |           ^^^^^^^^^^^
+576 |     const SONG_GANON: u8 = 0x02;
+    |           ^^^^^^^^^^
+577 |     const RAM_KILL_COUNT: usize = 0x0627;
+    |           ^^^^^^^^^^^^^^
+578 |     const RAM_INVENTORY_START: usize = 0x0657;
+    |           ^^^^^^^^^^^^^^^^^^^
+579 |     const RAM_B_ITEM: usize = 0x0656;
+    |           ^^^^^^^^^^
+580 |     const RAM_SWORD: usize = 0x0657;
+    |           ^^^^^^^^^
+581 |     const RAM_BOMBS: usize = 0x0658;
+    |           ^^^^^^^^^
+582 |     const RAM_ARROWS: usize = 0x0659;
+    |           ^^^^^^^^^^
+583 |     const RAM_MAGIC_KEY: usize = 0x0664;
+    |           ^^^^^^^^^^^^^
+584 |     const RAM_KEYS: usize = 0x066E;
+    |           ^^^^^^^^
+585 |     const RAM_MAP_BITS: usize = 0x0668;
+    |           ^^^^^^^^^^^^
+586 |     const RAM_COMPASS_BITS: usize = 0x0667;
+    |           ^^^^^^^^^^^^^^^^
+587 |     const DIRECTIONAL_MASK: u8 = 0x80 | 0x40 | 0x20 | 0x10;
+    |           ^^^^^^^^^^^^^^^^
+...
+590 |     pub fn new(
+    |            ^^^
+...
+676 |     pub fn reset(&mut self) {
+    |            ^^^^^
+...
+705 |     fn hearts_current(byte: u8) -> u8 {
+    |        ^^^^^^^^^^^^^^
+...
+708 |     fn hearts_max(byte: u8) -> u8 {
+    |        ^^^^^^^^^^
+...
+712 |     pub fn compute(&mut self, ram: &[u8], action: u8, want_breakdown: bool) -> RewardOutput {
+    |            ^^^^^^^
+...
+976 |     pub fn episode_success(&self) -> bool {
+    |            ^^^^^^^^^^^^^^^
+
+warning: struct `MarioReward` is never constructed
+   --> src/rewards.rs:995:12
+    |
+995 | pub struct MarioReward {
+    |            ^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:1116:11
+     |
+1102 | impl MarioReward {
+     | ---------------- associated items in this implementation
+...
+1116 |     const RAM_X_PAGE: usize = 0x006D;
+     |           ^^^^^^^^^^
+1117 |     const RAM_X_LOW: usize = 0x0086;
+     |           ^^^^^^^^^
+1118 |     const RAM_LIVES: usize = 0x075A;
+     |           ^^^^^^^^^
+1119 |     const RAM_PLAYER_STATE: usize = 0x000E;
+     |           ^^^^^^^^^^^^^^^^
+1120 |     const RAM_WORLD: usize = 0x075F;
+     |           ^^^^^^^^^
+1121 |     const RAM_LEVEL: usize = 0x0760;
+     |           ^^^^^^^^^
+...
+1125 |     const RAM_DISPLAY_LEVEL: usize = 0x075C;
+     |           ^^^^^^^^^^^^^^^^^
+1126 |     const DISPLAY_LEVEL_CASTLE: u8 = 3; // x-4
+     |           ^^^^^^^^^^^^^^^^^^^^
+1127 |     const RAM_FLOAT_STATE: usize = 0x001D;
+     |           ^^^^^^^^^^^^^^^
+1128 |     const PLAYER_STATE_DYING: u8 = 0x0B;
+     |           ^^^^^^^^^^^^^^^^^^
+1129 |     const PLAYER_STATE_DEAD: u8 = 0x06;
+     |           ^^^^^^^^^^^^^^^^^
+...
+1147 |     const LEVEL_1_1: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^
+...
+1201 |     const LEVEL_2_1: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^
+...
+1221 |     const GENERIC_LADDER: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^^^^^^
+...
+1242 |     const LEVEL_1_2: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^
+...
+1268 |     const LEVEL_1_3: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^
+...
+1287 |     const LEVEL_1_4: &'static [(u32, f64)] = &[
+     |           ^^^^^^^^^
+...
+1325 |     fn checkpoints_for(world: u8, level: u8) -> &'static [(u32, f64)] {
+     |        ^^^^^^^^^^^^^^^
+...
+1357 |     pub fn new(
+     |            ^^^
+...
+1406 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+1425 |     fn read_x(ram: &[u8]) -> u32 {
+     |        ^^^^^^
+...
+1428 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+1444 |     fn level_label(world: u8, area: u8) -> String {
+     |        ^^^^^^^^^^^
+...
+1456 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+1689 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `ContraReward` is never constructed
+    --> src/rewards.rs:1708:12
+     |
+1708 | pub struct ContraReward {
+     |            ^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:1741:11
+     |
+1730 | impl ContraReward {
+     | ----------------- associated items in this implementation
+...
+1741 |     const RAM_PLAYER_X: usize = 0x0065;
+     |           ^^^^^^^^^^^^
+1742 |     const RAM_SCREEN: usize = 0x0064;
+     |           ^^^^^^^^^^
+...
+1749 |     const RAM_PLAYER_STATE: usize = 0x002C;
+     |           ^^^^^^^^^^^^^^^^
+1750 |     const RAM_LIVES: usize = 0x0032;
+     |           ^^^^^^^^^
+1751 |     const RAM_WEAPON: usize = 0x00AA;
+     |           ^^^^^^^^^^
+1752 |     const SCORE_START: usize = 0x07E2;
+     |           ^^^^^^^^^^^
+1753 |     const SCORE_END: usize = 0x07E8;
+     |           ^^^^^^^^^
+1754 |     const DEAD_STATES: [u8; 2] = [0x01, 0x02];
+     |           ^^^^^^^^^^^
+1755 |
+1756 |     pub fn new(
+     |            ^^^
+...
+1786 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+1797 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+1804 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+1878 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `MegaManReward` is never constructed
+    --> src/rewards.rs:1895:12
+     |
+1895 | pub struct MegaManReward {
+     |            ^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:1938:11
+     |
+1911 | impl MegaManReward {
+     | ------------------ associated items in this implementation
+...
+1938 |     const RAM_PLAYER_X_PAGE: usize = 0x0460;
+     |           ^^^^^^^^^^^^^^^^^
+...
+1943 |     const RAM_PLAYER_HEALTH: usize = 0x06C0;
+     |           ^^^^^^^^^^^^^^^^^
+...
+1958 |     const RAM_BOSS_HEALTH: usize = 0x06C1;
+     |           ^^^^^^^^^^^^^^^
+...
+1961 |     const RAM_LIVES: usize = 0x00A8;
+     |           ^^^^^^^^^
+1962 |     pub fn new(
+     |            ^^^
+...
+1986 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+1995 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+2053 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `CastlevaniaReward` is never constructed
+    --> src/rewards.rs:2081:12
+     |
+2081 | pub struct CastlevaniaReward {
+     |            ^^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:2123:11
+     |
+2111 | impl CastlevaniaReward {
+     | ---------------------- associated items in this implementation
+...
+2123 |     const RAM_PLAYER_HEALTH: usize = 0x0044;
+     |           ^^^^^^^^^^^^^^^^^
+...
+2130 |     const RAM_STAGE: usize = 0x0028;
+     |           ^^^^^^^^^
+2131 |     const RAM_LIVES: usize = 0x002A;
+     |           ^^^^^^^^^
+...
+2148 |     const RAM_HEARTS: usize = 0x0071;
+     |           ^^^^^^^^^^
+...
+2171 |     const RAM_BOSS_HEALTH: usize = 0x01A9;
+     |           ^^^^^^^^^^^^^^^
+2172 |     const RAM_X_SCREEN: usize = 0x003F;
+     |           ^^^^^^^^^^^^
+2173 |     const RAM_X: usize = 0x0040;
+     |           ^^^^^
+...
+2176 |     pub fn new(
+     |            ^^^
+...
+2208 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+2222 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+2342 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `MetroidReward` is never constructed
+    --> src/rewards.rs:2361:12
+     |
+2361 | pub struct MetroidReward {
+     |            ^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:2383:11
+     |
+2382 | impl MetroidReward {
+     | ------------------ associated items in this implementation
+2383 |     const RAM_HEALTH: usize = 0x0106;
+     |           ^^^^^^^^^^
+2384 |     const RAM_HEALTH_TENS: usize = 0x0107;
+     |           ^^^^^^^^^^^^^^^
+2385 |     const RAM_MISSILES: usize = 0x0109;
+     |           ^^^^^^^^^^^^
+2386 |     const RAM_ROOM: usize = 0x0050;
+     |           ^^^^^^^^
+2387 |     const RAM_AREA: usize = 0x0074;
+     |           ^^^^^^^^
+...
+2419 |     const RAM_MB_STATE: usize = 0x0098; // Mother Brain state machine
+     |           ^^^^^^^^^^^^
+2420 |     const RAM_MB_HITS: usize = 0x0099; // [group: metroid_win_chain] hit counter
+     |           ^^^^^^^^^^^
+2421 |     const RAM_ENDING_MSG: usize = 0x007A; // [group: metroid_win_chain] ending flag
+     |           ^^^^^^^^^^^^^^
+2422 |     const RAM_CREDITS: usize = 0x007B; // [group: metroid_win_chain] credits flag
+     |           ^^^^^^^^^^^
+2423 |     const MB_DEATH_HITS: u8 = 32; // [group: metroid_win_chain] the asserted kill count
+     |           ^^^^^^^^^^^^^
+...
+2426 |     pub fn new(
+     |            ^^^
+...
+2458 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+2472 |     fn filled_tanks(ram: &[u8]) -> u8 {
+     |        ^^^^^^^^^^^^
+...
+2476 |     fn health_total(ram: &[u8]) -> u32 {
+     |        ^^^^^^^^^^^^
+...
+2482 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+2571 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `TetrisReward` is never constructed
+    --> src/rewards.rs:2595:12
+     |
+2595 | pub struct TetrisReward {
+     |            ^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:2618:11
+     |
+2617 | impl TetrisReward {
+     | ----------------- associated items in this implementation
+2618 |     const RAM_SCORE: [usize; 3] = [0x0053, 0x0054, 0x0055];
+     |           ^^^^^^^^^
+2619 |     const RAM_LINES: [usize; 2] = [0x0050, 0x0051];
+     |           ^^^^^^^^^
+2620 |     const RAM_LEVEL: usize = 0x0044;
+     |           ^^^^^^^^^
+2621 |     const RAM_GAME_OVER: usize = 0x0058;
+     |           ^^^^^^^^^^^^^
+2622 |     const RAM_BOARD: usize = 0x0400;
+     |           ^^^^^^^^^
+2623 |     const BOARD_ROWS: usize = 20;
+     |           ^^^^^^^^^^
+2624 |     const BOARD_COLS: usize = 10;
+     |           ^^^^^^^^^^
+...
+2640 |     const EMPTY_CELL: u8 = 0xEF;
+     |           ^^^^^^^^^^
+...
+2643 |     pub fn new(
+     |            ^^^
+...
+2677 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+2693 |     fn read_bcd(ram: &[u8], addrs: &[usize]) -> u64 {
+     |        ^^^^^^^^
+...
+2704 |     fn board_potential(ram: &[u8]) -> (i32, i32) {
+     |        ^^^^^^^^^^^^^^^
+...
+2725 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+2800 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `BubbleBobbleReward` is never constructed
+    --> src/rewards.rs:2810:12
+     |
+2810 | pub struct BubbleBobbleReward {
+     |            ^^^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:2833:11
+     |
+2832 | impl BubbleBobbleReward {
+     | ----------------------- associated items in this implementation
+2833 |     const RAM_ROUND: usize = 0x0401;
+     |           ^^^^^^^^^
+2834 |     const RAM_LIVES: usize = 0x002E;
+     |           ^^^^^^^^^
+...
+2837 |     pub fn new(
+     |            ^^^
+...
+2870 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+2890 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+2899 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+2965 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `PunchOutReward` is never constructed
+    --> src/rewards.rs:2996:12
+     |
+2996 | pub struct PunchOutReward {
+     |            ^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:3020:11
+     |
+3019 | impl PunchOutReward {
+     | ------------------- associated items in this implementation
+3020 |     const RAM_OPP_HP: usize = 0x0398; // opponent current health (0..0x60); mirror $0399
+     |           ^^^^^^^^^^
+3021 |     const RAM_MAC_HP: usize = 0x0392; // Little Mac current health (0..0x60); mirror $0391
+     |           ^^^^^^^^^^
+3022 |     const RAM_OPP_DOWN: usize = 0x03D1; // opponent knocked-down flag (0 up / !=0 down)
+     |           ^^^^^^^^^^^^
+3023 |     const RAM_MAC_DOWN: usize = 0x03D0; // Little Mac knocked-down flag
+     |           ^^^^^^^^^^^^
+3024 |     const RAM_STARS: usize = 0x0342; // banked star punches
+     |           ^^^^^^^^^
+...
+3055 |     const RAM_MATCH_ID: usize = 0x0001;
+     |           ^^^^^^^^^^^^
+...
+3066 |     const RAM_LOSSES: usize = 0x000A;
+     |           ^^^^^^^^^^
+...
+3076 |     const RAM_OPP_ID: usize = 0x0002;
+     |           ^^^^^^^^^^
+...
+3079 |     pub fn new(
+     |            ^^^
+...
+3111 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+3124 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+3206 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `KungFuReward` is never constructed
+    --> src/rewards.rs:3242:12
+     |
+3242 | pub struct KungFuReward {
+     |            ^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:3299:11
+     |
+3288 | impl KungFuReward {
+     | ----------------- associated items in this implementation
+...
+3299 |     const RAM_FLOOR: usize = 0x0058;
+     |           ^^^^^^^^^
+3300 |     const RAM_LIVES: usize = 0x005C;    // remaining lives (boots at 3)
+     |           ^^^^^^^^^
+3301 |     const RAM_HEALTH: usize = 0x04A6;   // player energy bar; drains + damage; underflows 0->255 at death
+     |           ^^^^^^^^^^
+3302 |     const RAM_BOSS_HP: usize = 0x04A5;  // cross-sourced boss/enemy energy (opt-in shaping only)
+     |           ^^^^^^^^^^^
+3303 |     const RAM_PX_HI: usize = 0x0081;    // player world-X high byte
+     |           ^^^^^^^^^
+3304 |     const RAM_PX_LO: usize = 0x0090;    // player world-X low byte
+     |           ^^^^^^^^^
+...
+3308 |     const RAM_SCORE: [usize; 5] = [0x0531, 0x0532, 0x0533, 0x0534, 0x0535];
+     |           ^^^^^^^^^
+...
+3312 |     const HEALTH_DROP_CAP: u8 = 64;
+     |           ^^^^^^^^^^^^^^^
+...
+3315 |     pub fn new(
+     |            ^^^
+...
+3354 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+3368 |     fn world_x(ram: &[u8]) -> u32 {
+     |        ^^^^^^^
+...
+3377 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+3386 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+3494 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `GradiusReward` is never constructed
+    --> src/rewards.rs:3536:12
+     |
+3536 | pub struct GradiusReward {
+     |            ^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:3558:11
+     |
+3557 | impl GradiusReward {
+     | ------------------ associated items in this implementation
+3558 |     const RAM_LIVES: usize = 0x0020;
+     |           ^^^^^^^^^
+3559 |     const RAM_STATUS: usize = 0x0100;
+     |           ^^^^^^^^^^
+...
+3577 |     const RAM_SPEED: usize = 0x0040;
+     |           ^^^^^^^^^
+3578 |     const RAM_MISSILE: usize = 0x0041;
+     |           ^^^^^^^^^^^
+3579 |     const RAM_SEL: usize = 0x0042;
+     |           ^^^^^^^
+3580 |     const RAM_WEAPON: usize = 0x0044;
+     |           ^^^^^^^^^^
+3581 |     const RAM_OPTIONS: usize = 0x0045;
+     |           ^^^^^^^^^^^
+3582 |     const RAM_SHIELD: usize = 0x0046; // [group: gradius_capsule_block]
+     |           ^^^^^^^^^^
+3583 |     /// $0100 == this value means the Vic Viper is dead/exploding.
+3584 |     const DEAD_STATUS: u8 = 0x02;
+     |           ^^^^^^^^^^^
+...
+3587 |     pub fn new(
+     |            ^^^
+...
+3616 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+3630 |     fn power_level(ram: &[u8]) -> i32 {
+     |        ^^^^^^^^^^^
+...
+3638 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+3715 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `ExcitebikeReward` is never constructed
+    --> src/rewards.rs:3732:12
+     |
+3732 | pub struct ExcitebikeReward {
+     |            ^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:3756:11
+     |
+3751 | impl ExcitebikeReward {
+     | --------------------- associated items in this implementation
+...
+3756 |     const RAM_SECTION: usize = 0x03A4;
+     |           ^^^^^^^^^^^
+...
+3761 |     const RAM_SECTION_DIST: usize = 0x00ED;
+     |           ^^^^^^^^^^^^^^^^
+3762 |     /// Bike speed 0..48 (A tops at 47, turbo B at 48). VERIFIED-LIVE.
+3763 |     const RAM_SPEED: usize = 0x00F3;
+     |           ^^^^^^^^^
+...
+3769 |     const RAM_TEMP: usize = 0x03B6;
+     |           ^^^^^^^^
+...
+3774 |     const RAM_BIKE_STATUS: usize = 0x00F2;
+     |           ^^^^^^^^^^^^^^^
+...
+3778 |     const FINAL_SECTION: u8 = 3;
+     |           ^^^^^^^^^^^^^
+3779 |     /// Temperature at which the engine overheats and stalls. VERIFIED-LIVE.
+3780 |     const OVERHEAT_THRESHOLD: u8 = 32;
+     |           ^^^^^^^^^^^^^^^^^^
+3781 |     /// Bike-status value for a crash/tumble. VERIFIED-LIVE.
+3782 |     const CRASH_STATUS: u8 = 2;
+     |           ^^^^^^^^^^^^
+3783 |     /// Top speed, for normalizing the speed shaping term. VERIFIED-LIVE.
+3784 |     const MAX_SPEED: f64 = 48.0;
+     |           ^^^^^^^^^
+...
+3787 |     pub fn new(
+     |            ^^^
+...
+3814 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+3824 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+3894 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `GhostsReward` is never constructed
+    --> src/rewards.rs:3909:12
+     |
+3909 | pub struct GhostsReward {
+     |            ^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:3942:11
+     |
+3936 | impl GhostsReward {
+     | ----------------- associated items in this implementation
+...
+3942 |     const RAM_LIVES: usize = 0x0715;
+     |           ^^^^^^^^^
+...
+3948 |     const RAM_MODE: usize = 0x0028;
+     |           ^^^^^^^^
+...
+3953 |     const RAM_ARMOR: usize = 0x0585;
+     |           ^^^^^^^^^
+...
+3960 |     const RAM_SCROLL_LO: usize = 0x005D;
+     |           ^^^^^^^^^^^^^
+3961 |     const RAM_SCROLL_HI: usize = 0x005E;
+     |           ^^^^^^^^^^^^^
+3962 |     /// $0028 value that means "active gameplay".
+3963 |     const MODE_PLAY: u8 = 0x08;
+     |           ^^^^^^^^^
+...
+3967 |     const MAX_STAGE_JUMP: u8 = 2;
+     |           ^^^^^^^^^^^^^^
+...
+3970 |     pub fn new(
+     |            ^^^
+...
+4011 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+4027 |     fn world_x(ram: &[u8]) -> i32 {
+     |        ^^^^^^^
+...
+4032 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+4142 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `DuckTalesReward` is never constructed
+    --> src/rewards.rs:4162:12
+     |
+4162 | pub struct DuckTalesReward {
+     |            ^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:4204:11
+     |
+4201 | impl DuckTalesReward {
+     | -------------------- associated items in this implementation
+...
+4204 |     const RAM_X: usize = 0x0008;
+     |           ^^^^^
+...
+4207 |     const RAM_HP: usize = 0x00DD;
+     |           ^^^^^^
+...
+4210 |     const RAM_LEVEL: usize = 0x00F6;
+     |           ^^^^^^^^^
+...
+4213 |     const RAM_MONEY: usize = 0x0324;
+     |           ^^^^^^^^^
+4214 |     const MONEY_LEN: usize = 7;
+     |           ^^^^^^^^^
+4215 |     // Reject screen-wrap / level-transition jumps in the X progress term.
+4216 |     const MAX_FORWARD_DX: i32 = 32;
+     |           ^^^^^^^^^^^^^^
+...
+4231 |     const TREASURE_CAP: u64 = 50_000;
+     |           ^^^^^^^^^^^^
+...
+4234 |     pub fn new(
+     |            ^^^
+...
+4265 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+4279 |     fn read_money(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+4288 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+4363 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `KidIcarusReward` is never constructed
+    --> src/rewards.rs:4378:12
+     |
+4378 | pub struct KidIcarusReward {
+     |            ^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:4414:11
+     |
+4409 | impl KidIcarusReward {
+     | -------------------- associated items in this implementation
+...
+4414 |     const RAM_HEALTH: usize = 0x00A6;
+     |           ^^^^^^^^^^
+...
+4418 |     const RAM_SCORE: [usize; 3] = [0x0131, 0x0132, 0x0133];
+     |           ^^^^^^^^^
+...
+4444 |     const RAM_STAGE: usize = 0x0130;
+     |           ^^^^^^^^^
+...
+4459 |     const RAM_BOSS: usize = 0x006B;
+     |           ^^^^^^^^
+...
+4462 |     pub fn new(
+     |            ^^^
+...
+4498 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+4512 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+4520 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+4613 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: struct `DoubleDragonReward` is never constructed
+    --> src/rewards.rs:4692:12
+     |
+4692 | pub struct DoubleDragonReward {
+     |            ^^^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> src/rewards.rs:4735:11
+     |
+4734 | impl DoubleDragonReward {
+     | ----------------------- associated items in this implementation
+4735 |     const RAM_HEALTH: usize = 0x03B4; // player life bar, 0..64 (VERIFIED-LIVE + GameHacking addr 948)
+     |           ^^^^^^^^^^
+4736 |     const RAM_LIVES: usize = 0x0043; // lives; 2 start, counts down, 0->255 = game over
+     |           ^^^^^^^^^
+4737 |     const RAM_PLAYER_X: usize = 0x005A; // player screen-x, 72 start (mirror $037E)
+     |           ^^^^^^^^^^^^
+4738 |     const RAM_HEART_PROGRESS: usize = 0x0042; // rises per enemy defeated
+     |           ^^^^^^^^^^^^^^^^^^
+4739 |     const RAM_HEARTS: usize = 0x0040; // heart count (move unlock)
+     |           ^^^^^^^^^^
+4740 |     const RAM_SCORE: [usize; 3] = [0x0044, 0x0045, 0x0046]; // little-endian score
+     |           ^^^^^^^^^
+4741 |     const RAM_SCROLL_COARSE: usize = 0x03B2; // coarse world-scroll / screen column
+     |           ^^^^^^^^^^^^^^^^^
+4742 |     const GAME_OVER_MIN: u8 = 200; // lives wraps to 255 on the death at 0 life
+     |           ^^^^^^^^^^^^^
+4743 |     const SECTION_RESET_DX: i32 = 48; // x drop this big = section reload / respawn
+     |           ^^^^^^^^^^^^^^^^
+...
+4746 |     pub fn new(
+     |            ^^^
+...
+4783 |     pub fn reset(&mut self) {
+     |            ^^^^^
+...
+4799 |     fn read_score(ram: &[u8]) -> u64 {
+     |        ^^^^^^^^^^
+...
+4805 |     pub fn compute(&mut self, ram: &[u8], _action: u8, want_breakdown: bool) -> RewardOutput {
+     |            ^^^^^^^
+...
+4934 |     pub fn episode_success(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: function `w` is never used
+    --> src/rewards.rs:4946:4
+     |
+4946 | fn w(weights: &HashMap<String, f64>, key: &str, default: f64) -> f64 {
+     |    ^
+
+warning: constant `REWARD_IDS` is never used
+    --> src/rewards.rs:4957:11
+     |
+4957 | pub const REWARD_IDS: &[&str] = &[
+     |           ^^^^^^^^^^
+
+warning: enum `WinWitness` is never used
+    --> src/rewards.rs:4980:10
+     |
+4980 | pub enum WinWitness {
+     |          ^^^^^^^^^^
+
+warning: struct `WinWitnessRow` is never constructed
+    --> src/rewards.rs:4997:12
+     |
+4997 | pub struct WinWitnessRow {
+     |            ^^^^^^^^^^^^^
+
+warning: constant `WIN_WITNESS_LEDGER` is never used
+    --> src/rewards.rs:5032:11
+     |
+5032 | pub const WIN_WITNESS_LEDGER: &[WinWitnessRow] = &[
+     |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `win_witness` is never used
+    --> src/rewards.rs:5216:8
+     |
+5216 | pub fn win_witness(reward_id: &str) -> Option<&'static WinWitnessRow> {
+     |        ^^^^^^^^^^^
+
+warning: function `normalise_reward_id` is never used
+    --> src/rewards.rs:5224:8
+     |
+5224 | pub fn normalise_reward_id(id: &str) -> String {
+     |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_reward` is never used
+    --> src/rewards.rs:5247:8
+     |
+5247 | pub fn build_reward(reward_id: &str, weights: &HashMap<String, f64>) -> Option<Reward> {
+     |        ^^^^^^^^^^^^
+
+warning: constant `RAM_X_PAGE` is never used
+  --> src/smb_tile_extract.rs:30:7
+   |
+30 | const RAM_X_PAGE: usize = 0x006D;
+   |       ^^^^^^^^^^
+
+warning: constant `RAM_X_LOW` is never used
+  --> src/smb_tile_extract.rs:31:7
+   |
+31 | const RAM_X_LOW: usize = 0x0086;
+   |       ^^^^^^^^^
+
+warning: constant `RAM_Y` is never used
+  --> src/smb_tile_extract.rs:32:7
+   |
+32 | const RAM_Y: usize = 0x00CE;
+   |       ^^^^^
+
+warning: constant `RAM_VEL_X` is never used
+  --> src/smb_tile_extract.rs:33:7
+   |
+33 | const RAM_VEL_X: usize = 0x0057;
+   |       ^^^^^^^^^
+
+warning: constant `RAM_VEL_Y` is never used
+  --> src/smb_tile_extract.rs:34:7
+   |
+34 | const RAM_VEL_Y: usize = 0x009F;
+   |       ^^^^^^^^^
+
+warning: constant `RAM_ON_GROUND` is never used
+  --> src/smb_tile_extract.rs:35:7
+   |
+35 | const RAM_ON_GROUND: usize = 0x001D;
+   |       ^^^^^^^^^^^^^
+
+warning: constant `RAM_POWERUP_STATE` is never used
+  --> src/smb_tile_extract.rs:36:7
+   |
+36 | const RAM_POWERUP_STATE: usize = 0x0756;
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: constant `RAM_LIVES` is never used
+  --> src/smb_tile_extract.rs:37:7
+   |
+37 | const RAM_LIVES: usize = 0x075A;
+   |       ^^^^^^^^^
+
+warning: constant `RAM_TILE_BASE` is never used
+  --> src/smb_tile_extract.rs:38:7
+   |
+38 | const RAM_TILE_BASE: usize = 0x0500;
+   |       ^^^^^^^^^^^^^
+
+warning: constant `NUM_ENEMY_SLOTS` is never used
+  --> src/smb_tile_extract.rs:40:7
+   |
+40 | const NUM_ENEMY_SLOTS: usize = 5;
+   |       ^^^^^^^^^^^^^^^
+
+warning: constant `RAM_ENEMY_FLAG` is never used
+  --> src/smb_tile_extract.rs:41:7
+   |
+41 | const RAM_ENEMY_FLAG: usize = 0x000F;
+   |       ^^^^^^^^^^^^^^
+
+warning: constant `RAM_ENEMY_X_PAGE` is never used
+  --> src/smb_tile_extract.rs:42:7
+   |
+42 | const RAM_ENEMY_X_PAGE: usize = 0x006E;
+   |       ^^^^^^^^^^^^^^^^
+
+warning: constant `RAM_ENEMY_X_LOW` is never used
+  --> src/smb_tile_extract.rs:43:7
+   |
+43 | const RAM_ENEMY_X_LOW: usize = 0x0087;
+   |       ^^^^^^^^^^^^^^^
+
+warning: constant `RAM_ENEMY_Y` is never used
+  --> src/smb_tile_extract.rs:44:7
+   |
+44 | const RAM_ENEMY_Y: usize = 0x00CF;
+   |       ^^^^^^^^^^^
+
+warning: constant `GRID_W` is never used
+  --> src/smb_tile_extract.rs:46:7
+   |
+46 | const GRID_W: usize = 13;
+   |       ^^^^^^
+
+warning: constant `GRID_H` is never used
+  --> src/smb_tile_extract.rs:47:7
+   |
+47 | const GRID_H: usize = 13;
+   |       ^^^^^^
+
+warning: constant `MARIO_GX` is never used
+  --> src/smb_tile_extract.rs:48:7
+   |
+48 | const MARIO_GX: i32 = 6;
+   |       ^^^^^^^^
+
+warning: constant `MARIO_GY` is never used
+  --> src/smb_tile_extract.rs:49:7
+   |
+49 | const MARIO_GY: i32 = 6;
+   |       ^^^^^^^^
+
+warning: constant `TILE_SIZE` is never used
+  --> src/smb_tile_extract.rs:50:7
+   |
+50 | const TILE_SIZE: i32 = 16;
+   |       ^^^^^^^^^
+
+warning: constant `NUM_SCALARS` is never used
+  --> src/smb_tile_extract.rs:52:7
+   |
+52 | const NUM_SCALARS: usize = 6;
+   |       ^^^^^^^^^^^
+
+warning: constant `FEATURE_DIM` is never used
+  --> src/smb_tile_extract.rs:53:11
+   |
+53 | pub const FEATURE_DIM: usize = GRID_W * GRID_H + NUM_SCALARS;
+   |           ^^^^^^^^^^^
+
+warning: constant `TILE_SOLID` is never used
+  --> src/smb_tile_extract.rs:57:7
+   |
+57 | const TILE_SOLID: i8 = 1;
+   |       ^^^^^^^^^^
+
+warning: constant `TILE_ENEMY` is never used
+  --> src/smb_tile_extract.rs:58:7
+   |
+58 | const TILE_ENEMY: i8 = -1;
+   |       ^^^^^^^^^^
+
+warning: function `extract` is never used
+  --> src/smb_tile_extract.rs:74:8
+   |
+74 | pub fn extract(ram: &[u8]) -> [i8; FEATURE_DIM] {
+   |        ^^^^^^^
+
+warning: constant `FEATURE_DIM_V2` is never used
+   --> src/smb_tile_extract.rs:213:11
+    |
+213 | pub const FEATURE_DIM_V2: usize = FEATURE_DIM + 3;
+    |           ^^^^^^^^^^^^^^
+
+warning: function `extract_v2` is never used
+   --> src/smb_tile_extract.rs:227:8
+    |
+227 | pub fn extract_v2(ram: &[u8]) -> [i8; FEATURE_DIM_V2] {
+    |        ^^^^^^^^^^
+
+warning: `nes_core` (lib) generated 86 warnings
+   Compiling nes_core v0.1.0 (/Users/stits/Documents/macos-emulation-and-training/nes_core)
+    Finished `release` profile [optimized] target(s) in 2.82s
+     Running `target/release/examples/asm_vs_rust_bench`
+═══════════════════════════════════════════════════════════════════
+ NES core benchmark — ASM (AArch64 + asm_cpu)
+═══════════════════════════════════════════════════════════════════
+ROM:                  ../roms/Mario Bros.nes (mapper 0)
+Frames rendered:      600
+Wall time:            0.314 s
+FPS:                  1913.2
+Real-time multiplier: 31.89× (vs 60 Hz)
+CPU cycles:           17868423
+Audio samples:        435815 (peak 0.252)
+Nonzero pixels (last frame): 61440 / 61440
+Final frame FNV-1a:   7ede1f364b1e2325
+ASM instructions executed: 270527
+═══════════════════════════════════════════════════════════════════
+exit=0

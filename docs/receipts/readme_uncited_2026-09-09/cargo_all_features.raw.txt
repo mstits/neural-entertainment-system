@@ -1,0 +1,146 @@
+   Compiling pyo3-build-config v0.22.6
+   Compiling pyo3-ffi v0.22.6
+   Compiling pyo3-macros-backend v0.22.6
+   Compiling pyo3 v0.22.6
+   Compiling pyo3-macros v0.22.6
+   Compiling numpy v0.22.1
+   Compiling nes_core v0.1.0 (/Users/stits/Documents/macos-emulation-and-training/nes_core)
+warning: unused import: `super::*`
+    --> src/cpu.rs:3054:9
+     |
+3054 |     use super::*;
+     |         ^^^^^^^^
+     |
+     = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Memory`
+ --> src/nes.rs:7:21
+  |
+7 | use crate::memory::{Memory, Ram};
+  |                     ^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> src/pool.rs:2219:21
+     |
+2219 |                 let mut work = || {
+     |                     ----^^^^
+     |                     |
+     |                     help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `prg_window_ok` is never read
+  --> src/mapper/mapper1.rs:61:5
+   |
+ 6 | pub struct Mapper1 {
+   |            ------- field in this struct
+...
+61 |     prg_window_ok: bool,
+   |     ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `win_witness` is never used
+    --> src/rewards.rs:5216:8
+     |
+5216 | pub fn win_witness(reward_id: &str) -> Option<&'static WinWitnessRow> {
+     |        ^^^^^^^^^^^
+
+warning: `nes_core` (lib) generated 4 warnings (run `cargo fix --lib -p nes_core` to apply 1 suggestion)
+warning: constant `BTN_START` is never used
+  --> examples/scripted_input_bench.rs:10:7
+   |
+10 | const BTN_START: u8 = 0x10;
+   |       ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `nes_core` (example "scripted_input_bench") generated 1 warning
+warning: constant `RAM_SIZE` is never used
+  --> examples/bench_pool_internals.rs:17:7
+   |
+17 | const RAM_SIZE: usize = 2048;
+   |       ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> examples/mario_bros_render.rs:14:9
+   |
+14 |     let mut nes = Nes::new(cart);
+   |         ----^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> examples/mario_bros_render.rs:15:9
+   |
+15 |     let mut buf = vec![0u32; FRAME_PIXELS];
+   |         ----^^^
+   |         |
+   |         help: remove this `mut`
+
+warning: unused variable: `nes`
+  --> examples/mario_bros_render.rs:14:9
+   |
+14 |     let mut nes = Nes::new(cart);
+   |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_nes`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `buf`
+  --> examples/mario_bros_render.rs:15:9
+   |
+15 |     let mut buf = vec![0u32; FRAME_PIXELS];
+   |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_buf`
+
+warning: `nes_core` (example "mario_bros_render") generated 4 warnings (run `cargo fix --example "mario_bros_render" -p nes_core` to apply 4 suggestions)
+warning: variable does not need to be mutable
+  --> examples/debug_python_path.rs:33:9
+   |
+33 |     let mut video_buf = vec![0u32; FRAME_PIXELS];
+   |         ----^^^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable `audio` is assigned to, but never used
+  --> examples/debug_python_path.rs:34:9
+   |
+34 |     let mut audio = CapAudio { n: 0 };
+   |         ^^^^^^^^^
+   |
+   = note: consider using `_audio` instead
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `frame_skip`
+  --> examples/debug_python_path.rs:36:9
+   |
+36 |     let frame_skip = 4;
+   |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_frame_skip`
+
+warning: value assigned to `audio` is never read
+  --> examples/debug_python_path.rs:38:5
+   |
+38 |     audio.n = 0;
+   |     ^^^^^^^^^^^
+   |
+   = help: maybe it is overwritten before being read?
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `nes_core` (example "bench_pool_internals") generated 1 warning
+warning: `nes_core` (example "debug_python_path") generated 4 warnings (run `cargo fix --example "debug_python_path" -p nes_core` to apply 2 suggestions)
+warning: `nes_core` (lib test) generated 2 warnings (1 duplicate) (run `cargo fix --lib -p nes_core --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.19s
+     Running unittests src/lib.rs (target/debug/deps/nes_core-42bc540bce1c139d)
+dyld[37250]: symbol not found in flat namespace '_PyExc_BaseException'
+error: test failed, to rerun pass `--lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/stits/Documents/macos-emulation-and-training/nes_core/target/debug/deps/nes_core-42bc540bce1c139d` (signal: 6, SIGABRT: process abort signal)
+exit=101

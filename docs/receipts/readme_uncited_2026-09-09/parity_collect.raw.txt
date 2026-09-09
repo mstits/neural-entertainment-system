@@ -1,0 +1,152 @@
+tests/parity/test_author.py::test_parse_script_handles_mixed_forms
+tests/parity/test_author.py::test_parse_script_rejects_bad_mask
+tests/parity/test_author.py::test_parse_script_rejects_bad_count
+tests/parity/test_author.py::test_ranges_to_tape_inputs_are_contiguous
+tests/parity/test_author.py::test_authored_cross_emulator_tape_passes_run_py
+tests/parity/test_author.py::test_authored_golden_hash_tape_passes_run_py
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Bad Street Brawler (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Bionic Commando (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[BreakThru (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Castlequest (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Clash at Demonhead (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Dr. Mario (Japan, USA) (Rev A).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Final Fantasy (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Godzilla 2 - War of the Monsters (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Golf Grand Slam (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Kid Kool and the Quest for the Seven Wonder Herbs (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Lee Trevino's Fighting Golf (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Magmax (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Mega Man (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Princess Tomato in Salad Kingdom (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Rally Bike (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Super Cars (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Terra Cresta (USA).nes]
+tests/parity/test_byte_exact_fleet.py::test_rom_is_byte_exact_with_nespy_at_120_idle[Tetris (USA).nes]
+tests/parity/test_contra_idle_gameplay.py::test_contra_gameplay_state_matches_nespy_after_360f_idle
+tests/parity/test_diff.py::test_scanline_divergence_zero_when_identical
+tests/parity/test_diff.py::test_scanline_divergence_counts_per_row
+tests/parity/test_diff.py::test_scanline_divergence_any_channel_counts
+tests/parity/test_diff.py::test_frame_hash_deterministic
+tests/parity/test_diff.py::test_frame_hash_changes_on_one_byte
+tests/parity/test_diff.py::test_dump_failure_cross_writes_three_pngs
+tests/parity/test_diff.py::test_dump_failure_cross_diff_png_paints_red_on_divergence
+tests/parity/test_diff.py::test_dump_failure_golden_writes_png_and_hash_file
+tests/parity/test_drivers.py::test_drivers_produce_rgb_frames
+tests/parity/test_drivers.py::test_no_input_baseline_is_byte_exact_at_30_frames
+tests/parity/test_drivers.py::test_each_driver_is_deterministic_run_to_run
+tests/parity/test_library_buckets.py::test_parity_sweep_baseline_present
+tests/parity/test_library_buckets.py::test_rom_stays_within_bucket_ceiling[NOTSET]
+tests/parity/test_lockstep_baseline.py::test_lockstep_ram_divergence_within_ceiling[Super Mario Bros. (World).nes]
+tests/parity/test_lockstep_baseline.py::test_lockstep_ram_divergence_within_ceiling[Legend of Zelda, The (USA) (Rev A).nes]
+tests/parity/test_lockstep_baseline.py::test_lockstep_ram_divergence_within_ceiling[Contra (USA).nes]
+tests/parity/test_lockstep_baseline.py::test_lockstep_ram_divergence_within_ceiling[Mega Man (USA).nes]
+tests/parity/test_lockstep_baseline.py::test_lockstep_ram_divergence_within_ceiling[Metroid (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Bad Street Brawler (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[BreakThru (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Final Fantasy (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Godzilla 2 - War of the Monsters (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Kid Kool and the Quest for the Seven Wonder Herbs (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Lee Trevino's Fighting Golf (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Mega Man (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Rally Bike (USA).nes]
+tests/parity/test_long_soak_byte_exact.py::test_rom_byte_exact_through_long_soak[Terra Cresta (USA).nes]
+tests/parity/test_megaman_gameplay.py::test_megaman_idle_byte_exact_at_every_sample
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Super Mario Bros. (World).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Contra (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Legend of Zelda, The (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Mega Man (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Metroid (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[California Games (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Adventures of Tom Sawyer (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Barbie (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Flight of the Intruder (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Sqoon (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Super Mario Bros. 2 (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Super Mario Bros. 3 (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Castlevania (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Castlevania II - Simon's Quest (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Castlevania III - Dracula's Curse (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Mega Man 2 (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Mega Man 3 (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Battletoads (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Ninja Gaiden (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Punch-Out!! (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[DuckTales (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Final Fantasy (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Dragon Warrior III (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Dragon Warrior IV (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Tetris (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Excitebike (Japan, USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Ice Climber.nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Donkey Kong.nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Gradius (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Kirby's Adventure (USA) (Rev A).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Crystalis (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Rygar (USA).nes]
+tests/parity/test_mesen_lockstep.py::test_mesen_ram_divergence_within_ceiling[Ghosts'n Goblins (USA).nes]
+tests/parity/test_metroid_input_replay.py::test_metroid_samus_state_tracks_nespy_after_360f_idle
+tests/parity/test_palette_parity.py::test_laines_palette_matches_between_emulators
+tests/parity/test_ppu_open_bus_warmup.py::test_ppustatus_returns_open_bus_during_warmup
+tests/parity/test_run.py::test_run_cross_emulator_passes_on_idle_baseline
+tests/parity/test_run.py::test_run_cross_emulator_fails_when_tolerance_exceeded
+tests/parity/test_run.py::test_run_golden_hash_passes_when_hashes_match
+tests/parity/test_run.py::test_run_golden_hash_fails_on_hash_drift
+tests/parity/test_skip_render_correctness.py::test_frame_skip_4_matches_frame_skip_1_on_smb_gameplay
+tests/parity/test_skip_render_correctness.py::test_frame_skip_4_matches_frame_skip_1_on_smb_title_idle
+tests/parity/test_skip_render_correctness.py::test_skip_render_byte_exact_across_frame_skip_values[2]
+tests/parity/test_skip_render_correctness.py::test_skip_render_byte_exact_across_frame_skip_values[3]
+tests/parity/test_skip_render_correctness.py::test_skip_render_byte_exact_across_frame_skip_values[4]
+tests/parity/test_skip_render_correctness.py::test_skip_render_byte_exact_across_frame_skip_values[8]
+tests/parity/test_skip_render_correctness.py::test_skip_render_byte_exact_across_frame_skip_values[16]
+tests/parity/test_smb_input_replay.py::test_smb_player_position_tracks_nespy_after_360f_idle
+tests/parity/test_tape.py::test_loads_valid_cross_emulator_tape
+tests/parity/test_tape.py::test_button_sequence_resolves_ranges
+tests/parity/test_tape.py::test_overlapping_ranges_last_write_wins
+tests/parity/test_tape.py::test_md5_mismatch_raises_with_both_hashes
+tests/parity/test_tape.py::test_missing_field_raises_named_error
+tests/parity/test_tape.py::test_malformed_json_raises
+tests/parity/test_tape.py::test_invalid_mode_raises
+tests/parity/test_tape.py::test_golden_hash_mode_requires_blob
+tests/parity/test_tape.py::test_golden_hash_mode_loads_blob
+tests/parity/test_tape.py::test_golden_blob_length_mismatch_raises
+tests/parity/test_tape.py::test_cross_emulator_ignores_golden_hashes_field
+tests/parity/test_tape.py::test_out_of_bounds_input_range_raises
+tests/parity/test_tapes.py::test_tape_passes[balloon_idle]
+tests/parity/test_tapes.py::test_tape_passes[castlevania_idle]
+tests/parity/test_tapes.py::test_tape_passes[contra_title]
+tests/parity/test_tapes.py::test_tape_passes[dragonwarrior_idle]
+tests/parity/test_tapes.py::test_tape_passes[ducktales_idle]
+tests/parity/test_tapes.py::test_tape_passes[excitebike_idle]
+tests/parity/test_tapes.py::test_tape_passes[kirby_idle]
+tests/parity/test_tapes.py::test_tape_passes[mario_walk_right]
+tests/parity/test_tapes.py::test_tape_passes[megaman_idle]
+tests/parity/test_tapes.py::test_tape_passes[metroid_idle]
+tests/parity/test_tapes.py::test_tape_passes[mtpunchout_idle]
+tests/parity/test_tapes.py::test_tape_passes[ninjagaiden_idle]
+tests/parity/test_tapes.py::test_tape_passes[punchout_idle]
+tests/parity/test_tapes.py::test_tape_passes[smb_idle]
+tests/parity/test_tapes.py::test_tape_passes[tecmobowl_idle]
+tests/parity/test_tapes.py::test_tape_passes[tetris_idle]
+tests/parity/test_tapes.py::test_tape_passes[zelda_title_sprites]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[balloon_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[castlevania_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[contra_title]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[dragonwarrior_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[ducktales_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[excitebike_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[kirby_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[mario_walk_right]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[megaman_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[metroid_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[mtpunchout_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[ninjagaiden_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[punchout_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[smb_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[tecmobowl_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[tetris_idle]
+tests/parity/test_tapes.py::test_nes_core_is_deterministic_across_runs[zelda_title_sprites]
+tests/parity/test_zelda_idle_gameplay.py::test_zelda_gameplay_state_matches_nespy_after_360f_idle
+tests/parity/test_zelda_input_replay.py::test_zelda_critical_ram_tracks_nespy_through_replay
+
+149/150 tests collected (1 deselected) in 0.16s
+exit=0

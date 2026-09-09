@@ -1,0 +1,70 @@
+{
+  "machine": {
+    "cpu_count": 16,
+    "platform": "darwin"
+  },
+  "git_commit": "6cfbac4",
+  "save_restore": {
+    "rom": "/Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World).nes",
+    "start_state": "/Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World)_start.state.bin",
+    "frame_skip": 4,
+    "iters_per_op": 20000,
+    "warmup": 500,
+    "correctness_gate": {
+      "blob_bytes": 21164,
+      "ram_round_trips_exactly": true,
+      "state_actually_diverged_before_restore": true,
+      "passed": true
+    },
+    "single_worker": {
+      "workers": 1,
+      "iters": 20000,
+      "blob_bytes": 21164,
+      "save": {
+        "mean_ns": 2063.7859,
+        "p50_ns": 1791.0,
+        "p99_ns": 4166.0,
+        "min_ns": 1541.0,
+        "max_ns": 210708.0,
+        "n": 20000
+      },
+      "restore": {
+        "mean_ns": 1397.76665,
+        "p50_ns": 1125.0,
+        "p99_ns": 3000.0,
+        "min_ns": 791.0,
+        "max_ns": 56625.0,
+        "n": 20000
+      },
+      "verdict": "MICROSECONDS \u2014 confirmed (p99 under 1 ms)"
+    },
+    "scale": {
+      "workers": 16,
+      "iters": 20000,
+      "blob_bytes": 21164,
+      "save": {
+        "mean_ns": 1502.0844,
+        "p50_ns": 1500.0,
+        "p99_ns": 1667.0,
+        "min_ns": 1208.0,
+        "max_ns": 7792.0,
+        "n": 20000
+      },
+      "restore": {
+        "mean_ns": 1171.9484,
+        "p50_ns": 1208.0,
+        "p99_ns": 1333.0,
+        "min_ns": 958.0,
+        "max_ns": 9958.0,
+        "n": 20000
+      },
+      "verdict": "MICROSECONDS \u2014 confirmed (p99 under 1 ms)"
+    },
+    "loadavg_1_5_15": [
+      1.345703125,
+      1.99462890625,
+      2.49853515625
+    ],
+    "contended": false
+  }
+}

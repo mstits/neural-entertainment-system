@@ -1,0 +1,25 @@
+$ .venv/bin/python scripts/bench_save_restore.py --out docs/receipts/readme_uncited_2026-09-09/bench_save_restore_2026-09-09.json
+[nes_core::Pool] start state /Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World)_start.state.bin: NCST binary format (21159 body bytes, 1 prefix strips)
+[nes_core::Pool] start state /Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World)_start.state.bin: NCST binary format (21159 body bytes, 1 prefix strips)
+[nes_core::Pool] start state /Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World)_start.state.bin: NCST binary format (21159 body bytes, 1 prefix strips)
+== save/restore microbenchmark ==
+  rom:        /Users/stits/Documents/macos-emulation-and-training/roms/Super Mario Bros. (World).nes
+  iters/op:   20000
+  frame_skip: 4
+  loadavg:    1.3 2.0 2.5
+
+  correctness gate: passed=True (round-trips=True, diverged-before-restore=True, blob=21164 bytes)
+
+  [single-worker pool]
+    blob:    21164 bytes
+    save:    mean    2.064 us   p50    1.791 us   p99    4.166 us   (min 1.541 / max 210.708 us, n=20000)
+    restore: mean    1.398 us   p50    1.125 us   p99    3.000 us   (min 0.791 / max 56.625 us, n=20000)
+    verdict: MICROSECONDS — confirmed (p99 under 1 ms)
+
+  [16-worker pool — at scale]
+    save:    mean    1.502 us   p50    1.500 us   p99    1.667 us   (min 1.208 / max 7.792 us, n=20000)
+    restore: mean    1.172 us   p50    1.208 us   p99    1.333 us   (min 0.958 / max 9.958 us, n=20000)
+    verdict: MICROSECONDS — confirmed (p99 under 1 ms)
+
+  wrote save_restore -> docs/receipts/readme_uncited_2026-09-09/bench_save_restore_2026-09-09.json
+exit=0

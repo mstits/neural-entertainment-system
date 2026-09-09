@@ -21,9 +21,11 @@ above do not. "Microsecond save-states" was benched into
 `runs/emulator_bench_2026-07-20.json`, and 0.65 is read from
 `checkpoints/mario_1_1_tile_gate_v2_consolidate/eval.jsonl`; `runs/` and
 `checkpoints/` are gitignored, so neither file has ever been committed and
-neither ships here. `scripts/bench_save_restore.py` re-benches the first, but
-its percentiles move with machine load, so a re-run confirms the microsecond
-range rather than the figures quoted under *Performance*. The checkpoint
+neither ships here. The first now has a committed re-run:
+`docs/receipts/readme_uncited_2026-09-09/bench_save_restore_2026-09-09.json`,
+taken at `6cfbac4`, medians 1.791 us save and 1.125 us restore, which confirms
+the microsecond range. Its percentiles move with machine load, so it confirms
+the range rather than the figures quoted under *Performance*. The checkpoint
 behind 0.65 is not published at all, and retraining does not reliably land on
 a given clear rate, as the B4 rows under *Where it stands today* show. Both
 numbers are stated on the record below, not on a receipt you can re-run.
@@ -207,7 +209,7 @@ the prereg says in advance what failing looks like.
 Neither ledger means anything on an emulator that drifts. The core is gated by
 **nestest byte-exact** (8,991 instructions, registers *and* cycle count,
 against the Nintendulator golden trace), a **33-ROM Mesen-oracle lockstep**,
-**148 differential parity tests** (`make parity`; see the count caveat under
+**149 differential parity tests** (`make parity`; see the count receipt under
 *What actually works today*), and a differential fuzz of
 the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B instructions
 with zero divergence. 790 of 796 library ROMs boot into a live screen
@@ -665,7 +667,7 @@ one citation are.
   interpreter is the correctness reference** and what gates fidelity:
   **nestest** validates 8,991 CPU instructions byte-for-byte, registers *and*
   cycle count (CYC), against the Nintendulator golden trace, and a **33-ROM
-  Mesen-oracle lockstep** plus the rest of the **148-test parity gate**
+  Mesen-oracle lockstep** plus the rest of the **149-test parity gate**
   (`make parity`, which collects every `parity`-marked test in
   `tests/parity/`) diff `nes_core` against Mesen / nes-py frame-by-frame,
   including 17 recorded tapes checked for both golden-diff and determinism.
@@ -1038,7 +1040,7 @@ above).
   not a shipping result.
 
 The emulator itself is the mature layer: byte-exact CPU (nestest, registers +
-CYC), the **148-test parity gate** green (`make parity`; see the count caveat
+CYC), the **149-test parity gate** green (`make parity`; see the count receipt
 below), a 33-ROM
 Mesen-oracle lockstep, 790 of
 796 library ROMs (99.2%) booting into a live screen, and a differential fuzz of
@@ -1051,24 +1053,36 @@ regression review.
 
 **Accuracy status (the honest gap).** What *passes today*: nestest byte-exact
 including cycle count (CYC), the 33-ROM Mesen-oracle lockstep
-(`tests/parity/test_mesen_lockstep.py`), and the 148-test parity gate (`make
+(`tests/parity/test_mesen_lockstep.py`), and the 149-test parity gate (`make
 parity`). What is **not** yet done: the full public **blargg CPU/PPU/APU
 test-ROM gauntlet** has not been run end-to-end as a gate. Individual blargg
 ROMs have been read during fidelity work, but "passes the blargg suite" is not
 a claim this project has earned suite-wide; running that gauntlet is open work,
 not a shipped result.
 
-**The parity count is machine-dependent, and it is the one figure in this
-section with no committed receipt.** 148 is what a fresh clone collects, and
-it is the number this README now states everywhere. It is countable from the
-test sources: 17 recorded tapes × 2 checks (golden diff + determinism), the
-33-ROM Mesen-oracle lockstep, an 18-case byte-exact ROM fleet, and the
-harness's own units. A machine that has run `scripts/parity_sweep.py` collects
-149, because the bucket-ceiling case in
-`tests/parity/test_library_buckets.py` is parametrized over
-`parity_sweep.json`, which is gitignored (`.gitignore:82`), has never been
-committed, and is regenerated per machine. Earlier revisions of this file said
-149 throughout; read that as the local count, not one a clone can re-derive.
+**Forward correction, 2026-09-09: the parity count now has a committed
+receipt, and it is 149.** `make parity` (`Makefile:225`) collects **149 tests,
+1 deselected**, at commit `6cfbac4`:
+
+    $ .venv/bin/python -m pytest tests/parity/ -q -m parity --collect-only
+    149/150 tests collected (1 deselected) in 0.16s
+
+Full transcript and per-file breakdown:
+`docs/receipts/readme_uncited_2026-09-09/parity_collect.raw.txt` and section 1 of
+`docs/receipts/readme_uncited_2026-09-09/README.md`. The 149 decompose exactly:
+34 in `test_tapes.py` (17 recorded tapes × 2 checks, golden diff and
+determinism), 33 in `test_mesen_lockstep.py`, 18 in `test_byte_exact_fleet.py`,
+2 in `test_library_buckets.py`, and 62 across the other 16 harness and
+input-replay files.
+
+This paragraph used to say 148 was the clone number, and that 149 only appeared
+on a machine that had run `scripts/parity_sweep.py`. That mechanism was wrong.
+`parity_sweep.json` is gitignored (`.gitignore:82`) and was absent from the tree
+that produced the receipt above, and the count was 149 regardless: with the
+sweep file missing, the bucket-ceiling case in
+`tests/parity/test_library_buckets.py` still collects, as one placeholder id
+`[NOTSET]`. The sweep file changes which ids appear, not whether that case is
+counted. Every `148` in earlier revisions of this file was one short.
 
 ### Game readiness
 
@@ -1179,6 +1193,13 @@ line 138 withdrew a different figure read off this same file for this same
 reason on 2026-09-03. The medians may well be right; until the receipt is
 committed under a tracked path, or the measurement is repeated on a commit
 in `main`'s ancestry and that run is cited, the diagram does not state them.
+
+**Follow-up, 2026-09-09: the measurement was repeated and the run is cited.** A
+single-run receipt now sits under
+`docs/receipts/readme_uncited_2026-09-09/`, taken at `6cfbac4`, and it puts
+the medians at 1.791 us save and 1.125 us restore. The diagram still does not
+carry them: a median that moves with machine load is not diagram material, and
+the paragraph under *Performance* is where the numbers and their spread belong.
 
 **Trainer modes.** `vanilla_ppo` is the default and the recommended recipe: one
 shared policy, N parallel envs as rollout collectors, batched GAE, K-epoch PPO.
@@ -1349,11 +1370,33 @@ one worker, and it holds at 16-worker scale (**p99 save ~4.7 µs, restore
 asserted. Honest caveat: that run was under a concurrent ~11-core training load,
 and the *mean* is inflated by rare OS-preemption outliers (a few multi-ms tail
 events), so the median/p99 above, not the mean, describe the common case.
-Receipt caveat: `runs/emulator_bench_2026-07-20.json` is a local run artifact,
-matched by the `runs/` ignore rule and never committed on any branch, so a clean
-checkout cannot recheck these six latency numbers. Re-running
-`scripts/bench_save_restore.py` and banking its output under `docs/receipts/`,
-the way the nes-py bench reps are banked, is what closes that.
+**Forward correction, 2026-09-09: the bench was re-run and banked, and the
+medians hold while the p99s do not.** `runs/emulator_bench_2026-07-20.json` is a
+local run artifact, matched by the `runs/` ignore rule and never committed on any
+branch, so a clean checkout could not recheck the six numbers above. One run of
+`scripts/bench_save_restore.py` at commit `6cfbac4`, output committed at
+`docs/receipts/readme_uncited_2026-09-09/bench_save_restore_2026-09-09.json`
+(transcript `.../bench_save_restore.out.txt`), now stands beside them:
+
+| Figure above | Re-run, 2026-09-09 |
+|---|---|
+| median save ~1.8 us | 1.791 us |
+| median restore ~1.0 us | 1.125 us |
+| p99 save ~4.7 us, 1 worker | 4.166 us |
+| p99 restore ~1.3 us, 1 worker | 3.000 us |
+| p99 save ~4.7 us, 16 workers | 1.667 us |
+| p99 restore ~2.1 us, 16 workers | 1.333 us |
+
+n=20000 per op per phase, blob 21,164 bytes, correctness gate passed (save,
+step, restore, RAM matches the pre-mutation baseline), load average 1.3 at start
+against the ~11-core load the 2026-07-20 run carried. The medians reproduce. Of
+the four p99s, one lands close (save at one worker, 4.166 against ~4.7) and three
+do not: restore at one worker is 2.3x the figure above, save at 16 workers is
+0.35x it, restore at 16 workers 0.63x. Read the six figures above as one loaded
+run's numbers and the committed
+receipt as the range: **microsecond save and restore, single-worker and at
+16-worker scale, is measured.** The individual decimals above are not
+reproducible and are kept only as the record of that run.
 
 ## Compatibility
 
@@ -1388,8 +1431,21 @@ The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
   historical, not a current measurement: the ASM dispatch path changed in
   `77edddb` (2026-07-06), `a11d8cb` (2026-07-11) and `e9f3164` (2026-08-14,
   DMC DMA stall accounting), and nothing has re-measured it since. The hit
-  counter is off in a default build; re-derive with `cargo run --release
-  --features asm_cpu,asm_hit_counter --example asm_cpu_demo`.
+  counter is off in a default build. **Forward correction, 2026-09-09: that
+  re-derive command was run, and it cannot re-derive this figure.** `cargo run
+  --release --features asm_cpu,asm_hit_counter --example asm_cpu_demo` at commit
+  `6cfbac4` reports `ASM fast-path hits: 1000000 (100.00%)`, `Rust fallback
+  hits: 0 (0.00%)` over 1,000,000 `Nes::step` calls, because the ROM it builds
+  is a synthetic NROM arith-loop written entirely from ported opcodes
+  (`nes_core/examples/asm_cpu_demo.rs`). It measures that the dispatch path is
+  live, not what a real ROM's fallback rate is. The one example that does take a
+  real ROM, `asm_vs_rust_bench`, defaults to the same Mario Bros. ROM and prints
+  `ASM instructions executed: 270527` over 600 frames with no fallback count and
+  no instruction denominator, so no committed command yields a rate. Receipts:
+  `docs/receipts/readme_uncited_2026-09-09/asm_hit_rate.raw.txt` and
+  `docs/receipts/readme_uncited_2026-09-09/asm_real_rom.raw.txt`. Closing
+  99.97% needs a counter that reports hits and fallbacks together on a real ROM,
+  which is a code change, not a run.
 - Batched PPU via NEON SIMD with mid-scanline fallback for state changes the
   batched path cannot capture.
 - Rayon-based in-process worker pool. No IPC, no shared memory, no pickling.
@@ -1444,10 +1500,10 @@ Correctness here is a gate, not a vibe. Everything runs locally; nothing
 depends on a hosted runner.
 
 ```bash
-make test        # ~6,410 pytest tests (tests/, 120s timeout) — no ROM needed
-make test-fast   # the same minus 43 slow-marked tests — the inner loop
+make test        # 6,785 pytest tests (tests/, 120s timeout), no ROM needed
+make test-fast   # 6,742: the same minus 43 slow-marked tests, the inner loop
 make selftest    # GUI widget construction, headless (offscreen Qt)
-make parity      # 148 nes_core-vs-nes-py/Mesen differential tests (< 2 min)
+make parity      # 149 nes_core-vs-nes-py/Mesen differential tests (< 2 min)
 make pool-test   # Rust pool/spectator tests behind --features python
 
 # Rust CPU gate: nestest, 8,991 instructions byte-exact. Not
@@ -1462,12 +1518,27 @@ python scripts/playability_sweep.py    # boots but doesn't progress
 python scripts/parity_sweep.py         # RAM divergence vs nes-py
 ```
 
+**Forward correction, 2026-09-09: the `--all-features` failure is measured now,
+not asserted.** Running it once at commit `6cfbac4` reproduces the abort exactly:
+
+    $ cd nes_core && cargo test --all-features
+         Running unittests src/lib.rs (target/debug/deps/nes_core-42bc540bce1c139d)
+    dyld[37250]: symbol not found in flat namespace '_PyExc_BaseException'
+    error: test failed, to rerun pass `--lib`
+    ... (signal: 6, SIGABRT: process abort signal)
+    exit=101
+
+Full transcript: `docs/receipts/readme_uncited_2026-09-09/cargo_all_features.raw.txt`.
+The lib test binary builds and then dies in dyld on the first unresolved
+libpython symbol, at rc=101, which is why the note above says this is not the
+CPU gate. `CONTRIBUTING.md` carries the same note and the same citation.
+
 What the numbers are, as of this writing:
 
 | Gate | Size | What it catches |
 |---|---|---|
-| `make test` | 6,412 pytest tests, 6,369 in the fast lane (`pytest --collect-only`, 2026-09-03) | Trainer, solver, eval-harness, reward, GUI-adjacent logic |
-| `make parity` | 148 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **33-ROM Mesen-oracle lockstep**, an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
+| `make test` | 6,785 pytest tests, 6,742 in the fast lane (`pytest --collect-only`, 2026-09-09, receipt `docs/receipts/readme_uncited_2026-09-09/full_collect.raw.txt` and `.../fast_collect.raw.txt`) | Trainer, solver, eval-harness, reward, GUI-adjacent logic |
+| `make parity` | 149 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **33-ROM Mesen-oracle lockstep**, an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
 | nestest | **8,991 instructions byte-exact**: PC, opcode, A/X/Y/P/SP **and CYC** vs the Nintendulator golden trace | The CPU spec itself; every official and undocumented opcode |
 | Rust crate | 778 in-crate `#[test]` functions (`--features asm_cpu`; 670 with default features) + 82 integration tests | Mappers, PPU/APU state machines, save-state round-trips, pool behavior |
 | ASM differential fuzz | 2.8B randomized instructions (`nes_core/SECURITY.md`), **0 divergences** in A/X/Y/SP/P/PC or the 2 KB RAM FNV-1a hash | The AArch64 performance path drifting from the pure-Rust reference |
@@ -1502,7 +1573,7 @@ What this release **does** ship:
   exploration, a DreamerV3 scaffold, and Core ML export.
 - The generic Go-Explore solver, its wall-class arms, the state-ladder minting
   pipeline, and the live show + control panel.
-- Validation gated by `make parity` (148 tests) and the nestest CPU harness;
+- Validation gated by `make parity` (149 tests) and the nestest CPU harness;
   claims gated by `make provenance-check` and the honest-eval harness.
 
 What this release **does not** ship:
@@ -1535,7 +1606,7 @@ What this release **does not** ship:
   Mario Bros, mapper 0; Death Race, mapper 11) load but freeze on a static
   screen and are open emulator issues.
 - **A completed public accuracy gauntlet.** nestest (registers + CYC), the
-  33-ROM Mesen-oracle lockstep, and the 148-test parity gate pass; the full
+  33-ROM Mesen-oracle lockstep, and the 149-test parity gate pass; the full
   public **blargg CPU/PPU/APU test-ROM suite** has not yet been run end-to-end
   as a gate (see *Accuracy status*).
 - **A second game beaten.** SMB is the one completed game. Bubble Bobble is
