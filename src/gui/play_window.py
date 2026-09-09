@@ -15,6 +15,15 @@ distinct save targets:
 Both write `.state.bin` files; the trainer dispatches by which flag
 points at them.
 
+With `frame_skip` above 1 (scripts/record_demo.py --frame-skip N) the
+emulator holds each keypress for N frames, and Save BC Tape writes two
+more files beside the BC tape: a one-byte-per-action tape in the Level 1
+door root's form and a sidecar JSON that names the root state, the ROM,
+the frame skip, the action count, the player, any marked frames, and the
+tape's standing as declared knowledge. See src/gui/tape_recording.py.
+At frame_skip 1, the default, only the BC tape is written and this
+window behaves exactly as it did before the flag existed.
+
 Keyboard mapping:
     Arrow keys   -> D-pad
     Z            -> A
@@ -23,6 +32,7 @@ Keyboard mapping:
     Right Shift  -> Select
     P            -> pause / resume
     S            -> Save State (same as the button)
+    M            -> mark this frame in the sidecar (frame_skip > 1 only)
 """
 
 from __future__ import annotations
@@ -44,6 +54,12 @@ from PyQt6.QtWidgets import (
 )
 
 import nes_core as _nes_core
+
+from src.gui.tape_recording import (
+    TapeRecorder,
+    tick_interval_ms,
+    write_side_tapes,
+)
 
 from src.emulation.frame_utils import (
     BUTTON_A,
@@ -92,6 +108,10 @@ _KEYMAP_HELP = (
     "P = pause      S = save state      close the window to discard"
 )
 
+# Only shown, and the key only bound, when frame_skip > 1: at frame_skip
+# 1 no sidecar is written, so a mark would have nowhere to land.
+_KEYMAP_HELP_MARK = "\nM = mark this frame in the action tape's sidecar"
+
 # NES native is 256×240. Default 3× display scale (768×720 logical) so
 # the play window is comfortably usable on Retina displays without the
 # user having to resize after every launch. 2× was a tiny postage stamp
@@ -102,22 +122,30 @@ _DISPLAY_SCALE = 3
 class PlayWindow(QMainWindow):
     """Single emulator instance, keyboard-driven, records action sequence."""
 
-    def __init__(self, rom_path: str, parent=None, start_state_path: str | None = None) -> None:
+    def __init__(self, rom_path: str, parent=None, start_state_path: str | None = None,
+                 frame_skip: int = 1, player: str | None = None) -> None:
         super().__init__(parent)
         title = f"NES — Play: {Path(rom_path).name}"
         if start_state_path:
             title += f"  [warm-start: {Path(start_state_path).name}]"
         self.setWindowTitle(title)
 
-        # frame_skip=1 so one user keypress per frame. With a
+        # frame_skip=1, the default, is one user keypress per frame: the
+        # behaviour this window has always had. Above 1 the emulator
+        # holds each keypress for frame_skip frames, because
+        # NESEnvironment.step applies the button mask once and then
+        # advances frame_skip frames with it held
+        # (nes_core/src/python.rs:393-397). That is the door root's
+        # convention: one action byte, N emulator frames. With a
         # start_state_path the env boots at that save-state (e.g. drop
         # straight into 1-4 to record a focused demo of just that level);
         # reset() restores to it rather than cold-booting (verified).
+        self._recorder = TapeRecorder(frame_skip=frame_skip, player=player)
         if start_state_path:
-            self.env = _NESEnvironment(rom_path=rom_path, frame_skip=1,
+            self.env = _NESEnvironment(rom_path=rom_path, frame_skip=frame_skip,
                                        start_state_path=start_state_path)
         else:
-            self.env = _NESEnvironment(rom_path=rom_path, frame_skip=1)
+            self.env = _NESEnvironment(rom_path=rom_path, frame_skip=frame_skip)
         self.env.reset()
         self._start_state_path = start_state_path
         # nes_core.NESEnvironment is a PyO3 pyclass and does NOT accept
@@ -127,7 +155,10 @@ class PlayWindow(QMainWindow):
         # the save dialog reads `self._rom_path`, not `self.env.rom_path`.
         self._rom_path = rom_path
         self._current_mask: int = 0
-        self._recorded: list[int] = []
+        # The same list object the recorder appends to, so every existing
+        # reader of _recorded (the status line, the trace, the save
+        # dialogs, closeEvent) keeps counting emulator frames.
+        self._recorded: list[int] = self._recorder.frames
         # How many frames were committed by the most recent save. Used
         # by closeEvent to decide whether to prompt about unsaved data.
         self._saved_at_len: int = 0
@@ -135,10 +166,12 @@ class PlayWindow(QMainWindow):
 
         self._build_ui()
 
-        # ~60 fps tick
+        # ~60 emulator frames a second at any frame skip: one tick is
+        # one action, and an action is frame_skip frames. 16 ms at
+        # frame_skip 1 (unchanged), 66 ms at frame_skip 4.
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(1000 // 60)
+        self._timer.start(tick_interval_ms(frame_skip))
 
         # Scale up the first blank frame so the window sizes correctly
         self._paint(self.env.get_frame())
@@ -148,7 +181,10 @@ class PlayWindow(QMainWindow):
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
 
-        help_label = QLabel(_KEYMAP_HELP)
+        help_text = _KEYMAP_HELP
+        if self._recorder.frame_skip > 1:
+            help_text += _KEYMAP_HELP_MARK
+        help_label = QLabel(help_text)
         help_label.setStyleSheet(
             "color: #ccc; background: #222; padding: 6px; font-family: Menlo"
         )
@@ -198,8 +234,12 @@ class PlayWindow(QMainWindow):
         # Contain emulator-step failures: this runs from a QTimer slot, and
         # an uncaught exception here aborts the whole app on PyQt6. Stop the
         # loop and surface the error instead of crashing the Play window.
+        # Captured before the advance so the trace line below still
+        # carries the index of the frame this tick is about to write,
+        # which is what it carried when the append happened afterwards.
+        frame_index = len(self._recorded)
         try:
-            frame, done = self.env.step(self._current_mask)
+            frame, done = self._recorder.advance(self.env, self._current_mask)
         except Exception as exc:
             self._timer.stop()
             self._paused = True
@@ -242,12 +282,12 @@ class PlayWindow(QMainWindow):
             try:
                 r = self.env.get_ram_range(0, 0x800)
                 self._trace_fh.write(
-                    f"{len(self._recorded):>6d} {self._current_mask:02X} "
+                    f"{frame_index:>6d} {self._current_mask:02X} "
                     f"{r[0x10]:02X} {r[0x11]:02X} {r[0x84]:02X} {r[0x70]:02X} "
                     f"{r[0x86]:02X} {r[0xCE]:02X} {r[0x1D]:02X} {r[0x657]:02X} "
                     f"{r[0x770]:02X} {r[0x772]:02X}\n"
                 )
-                if len(self._recorded) % 60 == 0:
+                if frame_index % 60 == 0:
                     self._trace_fh.flush()
             except Exception:
                 pass
@@ -264,7 +304,6 @@ class PlayWindow(QMainWindow):
             except Exception:
                 pass
         self._dbg_last_mask = self._current_mask
-        self._recorded.append(self._current_mask)
         self._paint(frame)
         self.status_label.setText(
             f"recording: {len(self._recorded)} frames "
@@ -296,6 +335,12 @@ class PlayWindow(QMainWindow):
         if key == Qt.Key.Key_S:
             self._save_state()
             return
+        # Bound only above frame_skip 1, so at the default the key falls
+        # through to _KEYMAP, finds nothing, and does nothing: exactly
+        # what M did before.
+        if key == Qt.Key.Key_M and self._recorder.frame_skip > 1:
+            self._mark()
+            return
         bit = _KEYMAP.get(key)
         if bit is not None:
             self._current_mask |= bit
@@ -316,6 +361,24 @@ class PlayWindow(QMainWindow):
         # both the live emulator and the saved start state are honest.
         self._current_mask = 0
         super().focusOutEvent(event)
+
+    def _mark(self) -> None:
+        """Note where the recording is, for the sidecar's `marks` list.
+
+        The player presses M at the moment worth pointing at (the frame
+        the Triforce fragment reads as held, say). The status line is
+        overwritten by the next tick, so the mark also goes to stderr,
+        where the terminal keeps it.
+        """
+        m = self._recorder.mark()
+        self.status_label.setText(
+            f"marked frame {m['frame_index']} (action {m['action_index']})"
+        )
+        print(
+            f"[playwindow] mark: frame={m['frame_index']} "
+            f"action={m['action_index']}",
+            file=__import__("sys").stderr, flush=True,
+        )
 
     def _toggle_pause(self) -> None:
         self._paused = not self._paused
@@ -432,6 +495,30 @@ class PlayWindow(QMainWindow):
         self.status_label.setText(
             f"saved BC tape: {Path(path).name} ({len(data)} frames)"
         )
+
+        # At frame_skip 1 the action tape would be the BC tape byte for
+        # byte, so nothing extra is written and the default behaviour
+        # stands. Above 1 the two differ, and the action tape is the one
+        # the frame witness's --tape mode replays.
+        if self._recorder.writes_action_tape:
+            try:
+                tape_path, sidecar_path, _side = write_side_tapes(
+                    self._recorder,
+                    path,
+                    rom_path=self._rom_path,
+                    root_state_path=self._start_state_path,
+                )
+            except OSError as exc:
+                # Leave _saved_at_len alone: the recording is not fully
+                # saved, so closeEvent must still prompt.
+                self.status_label.setText(f"action tape save failed: {exc!s}")
+                return
+            self.status_label.setText(
+                f"saved BC tape: {Path(path).name} ({len(data)} frames); "
+                f"action tape: {tape_path.name} "
+                f"({len(self._recorder.actions)} actions); "
+                f"sidecar: {sidecar_path.name}"
+            )
         self._saved_at_len = len(self._recorded)
 
     def closeEvent(self, event) -> None:
