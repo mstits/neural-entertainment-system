@@ -1,0 +1,6 @@
+NO-GO at BOTH registered rungs. Campaign STOPPED per sec9 stopping rule.
+  rung 1  tau=0.10  -> NO-GO on M2 (VOID-OVERDOSE, in-run ceiling raised at iter 29)
+  rung 2  tau=0.075 -> NO-GO on M5 (lesion: 2 distinct fc2 indices, top index 56.4%)
+sec9: "If Phase M fails M5 (fixed index set) -> STOP; a lesion is not a dose
+problem and no rung fixes it." Exactly one rung was taken (de-escalation,
+per M2 failure). No treatment seed was ever launched. No Theta issued.

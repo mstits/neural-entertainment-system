@@ -1,0 +1,24 @@
+{
+  "campaign": "v31 ReDo surgical dose",
+  "outcome": "STOPPED at Phase M — no treatment seed ever launched",
+  "verdict": "VOID",
+  "armed_seeds": 0,
+  "theta": null,
+  "phase_g": {"tau": 0.25, "verdict": "GO", "ceiling_raised_at_iter": 9},
+  "rungs": [
+    {"rung": 1, "tau": 0.10, "verdict": "NO-GO", "failed": ["M2"],
+     "first_fire_iter": 16, "trajectory_units": [1,1,1,1,5,6,6,6,8,11,12,12,12,12],
+     "ceiling_tripped_iter": 29, "equilibrium_units_of_32": 12,
+     "note": "VOID-OVERDOSE; 37.5% of trunk == v30's measured tau=0.15 equilibrium"},
+    {"rung": 2, "tau": 0.075, "verdict": "NO-GO", "failed": ["M5"],
+     "first_fire_iter": 29, "firing_iters": 31, "cum_recycled": 55,
+     "max_dose_units_of_32": 2, "distinct_fc2_indices": 2,
+     "index_sets": {"[16]": 7, "[5,16]": 24}, "max_index_share": 0.5636,
+     "note": "surgical and sustained but a permanent 2-unit lesion, not a recycle"}
+  ],
+  "registered_law_frac_eq_2.5_tau": "REFUTED — predicted 7.6-8.0/32 at tau=0.10, measured 12/32",
+  "v5_agreement_vacuity": "CORROBORATED LIVE — median agree 0.97 at tau=0.10 while 37.5% of trunk reset",
+  "stopping_rule": "sec9: M5 failure -> STOP; second Phase M NO-GO -> STOP. Both met.",
+  "plasticity_hypothesis": "REMAINS UNTESTED",
+  "licenses_exactly_one_successor": "rank-based bottom-k dose (v30 sec10.1), NEW registration required"
+}

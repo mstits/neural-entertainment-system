@@ -1,0 +1,145 @@
+22:24:03 [INFO] train_game: [launcher] profile=pilot_G_tau025.yaml game=V31 Phase G ceiling anti-vacuity T25 num_envs=60 iters=12 resume=False
+22:24:03 [INFO] src.training.trainer: [trainer] macOS malloc_zone_pressure_relief bound (all zones)
+22:24:03 [INFO] src.training.trainer: Deterministic seed set: 0
+22:24:03 [INFO] src.training.trainer: ROM roms/Super Mario Bros. (World).nes loaded: md5=8e3630186e35d477231bf8fd50e54cdd mapper=0 nes2.0=False. Add 'expected_md5: 8e3630186e35d477231bf8fd50e54cdd' to the profile to lock.
+22:24:03 [INFO] src.training.trainer: Tile mode active: encoder=smb_tiles_pos, base_feature_dim=178, frame_stack=4, total_feature_dim=712
+22:24:03 [INFO] src.training.trainer: Using device: cpu
+22:24:03 [INFO] src.training.trainer: CPU device: capped torch intra-op threads to 1 (default 12) — small-tensor thread sync costs more than the math
+22:24:03 [WARNING] src.training.trainer: ROM/profile mismatch: profile='v31 phase g ceiling anti-vacuity t25' rom='super mario bros. (world)'. The reward function reads game-specific RAM addresses; a mismatch silently produces nonsense rewards (immediate 'death' on step 1, identical fitness across the population). Double-check the profile selection.
+22:24:03 [INFO] train_game: [launcher] checkpoint_dir = checkpoints/v31_phase_g_ceiling_anti_vacuity_t25
+22:24:03 [INFO] train_game: [launcher] wrote run manifest: checkpoints/v31_phase_g_ceiling_anti_vacuity_t25/run_manifest.json
+22:24:03 [INFO] src.training.trainer: [startup] metrics log reset + previous run archived: 0.00s
+22:24:03 [INFO] src.training.trainer: [startup] audio mixer built: 0.00s
+22:24:03 [INFO] src.training.trainer: [startup] pre-GA: 0.00s
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.trainer: [startup] GA init / resume: 0.07s
+[nes_core::Pool] start state runs/live_show/smb_4_4_micro/entrance_start.state: NCST binary format (21159 body bytes, 1 prefix strips)
+22:24:03 [INFO] src.training.trainer: Pool headless=ON (no frame sink) — skipping RGB frame render; policy obs (RAM / preprocessed) unaffected.
+22:24:03 [INFO] src.training.trainer: Pool skip_preprocess=ON (tile mode) — skipping the 84x84 gray+resize kernel; policy reads RAM (ram_snapshot).
+22:24:03 [INFO] src.training.trainer: Pool panic_isolation=OFF — production fast path. Worker panics may abort the process.
+22:24:03 [INFO] src.training.trainer: [startup] pool.start (workers spawned): 0.00s
+22:24:03 [INFO] src.training.trainer: [startup] reset_all (first frames published): 0.01s
+22:24:03 [INFO] src.training.trainer: [startup] ready — beginning training
+22:24:03 [INFO] src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+22:24:03 [INFO] src.training.exploration_controller: [vanilla_ppo] RND enabled (tile_mlp): predictor=116544 params, intrinsic_coef=0.100, loss_coef=1.000
+22:24:03 [INFO] src.training.trainer: [redo] ENABLED tau=0.25 every_iters=1 scope=fc1,fc2 sample=4096 reset_moments=true
+22:24:03 [INFO] src.training.checkpoint_manager: [vanilla_ppo] wrote run manifest: checkpoints/v31_phase_g_ceiling_anti_vacuity_t25/run_manifest.json
+22:24:03 [INFO] src.training.trainer: [vanilla_ppo] curriculum starting fresh at stage 0 (all envs train 1-1; advance when rolling-mean clear fraction over 5 iters >= 50%)
+22:24:03 [INFO] src.training.trainer: [backward] ENABLED: 785 states (15 MB) from checkpoints/backward_states/1-1-v27 | tau0=784 window=160 frames (40 entries) advance=+40 entries at >=0.20 over 30 attempts | entrance_weight=1.00
+22:24:03 [INFO] src.training.trainer: [vanilla_ppo] STICKY TRAINING on: p=0.25 (executed-action log-probs; eval protocol parity) boundary_reset=True
+22:24:23 [INFO] src.training.trainer: [redo] iter 0: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3095/0.4783/0.5163 fc2 0.2848/0.3080/0.3224
+22:24:23 [INFO] src.training.trainer: [vanilla_ppo] iter 0: completed_eps=140  mean_return=676.5  mean_len=324.1  in_progress=60  ip_return=490.6  ip_len=267.7  clears=123  loss=4.4059  policy=0.0937  value=17.2669  entropy=1.7808
+22:24:23 [INFO] src.training.trainer: [vanilla_ppo] iter 0 throughput: 3070 env-steps/s | 12279 NES-fps | 205x realtime | 20.01 s/iter
+22:24:23 [INFO] src.training.trainer: [backward] iter 0: tau=744/784 (step 717 frame 2868 gx 2928) trailing 2/2=1.00 (advance at >=0.20 over 30) advances=1 | entrance 0/4=0.000 | truncated 0
+22:24:44 [INFO] src.training.trainer: [redo] iter 1: dormant fc1 0/64 fc2 5/32 recycled 5 cum 5 agree 0.8142 max_dlogit 0.288576 tail fc1 0.4107/0.5271/0.5547 fc2 0.2248/0.2385/0.2468
+22:24:44 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[4, 9, 16, 21, 27]
+22:24:44 [INFO] src.training.trainer: [vanilla_ppo] iter 1: completed_eps=149  mean_return=660.3  mean_len=299.6  in_progress=60  ip_return=715.1  ip_len=280.0  clears=121  loss=4.5652  policy=-0.0676  value=18.5525  entropy=1.7513
+22:24:44 [INFO] src.training.trainer: [vanilla_ppo] iter 1 throughput: 3023 env-steps/s | 12092 NES-fps | 202x realtime | 20.32 s/iter
+22:24:44 [INFO] src.training.trainer: [backward] iter 1: tau=664/784 (step 637 frame 2548 gx 2602) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=3 | entrance 0/7=0.000 | truncated 13
+22:25:04 [INFO] src.training.trainer: [redo] iter 2: dormant fc1 0/64 fc2 14/32 recycled 14 cum 19 agree 0.7666 max_dlogit 0.396012 tail fc1 0.4929/0.5683/0.6071 fc2 0.1795/0.1878/0.1927
+22:25:04 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 4, 5, 9, 10, 13, 16, 21, 22, 24, 26, 27, 31]
+22:25:04 [INFO] src.training.trainer: [vanilla_ppo] iter 2: completed_eps=245  mean_return=523.6  mean_len=197.1  in_progress=60  ip_return=675.7  ip_len=219.2  clears=76  loss=4.2297  policy=0.0907  value=16.5783  entropy=1.7315
+22:25:04 [INFO] src.training.trainer: [vanilla_ppo] iter 2 throughput: 3022 env-steps/s | 12087 NES-fps | 201x realtime | 20.33 s/iter
+22:25:04 [INFO] src.training.trainer: [backward] iter 2: tau=584/784 (step 559 frame 2236 gx 2357) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=5 | entrance 0/11=0.000 | truncated 31
+22:25:25 [INFO] src.training.trainer: [redo] iter 3: dormant fc1 0/64 fc2 16/32 recycled 16 cum 35 agree 0.8767 max_dlogit 0.248999 tail fc1 0.5100/0.5642/0.6086 fc2 0.1566/0.1609/0.1643
+22:25:25 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 4, 5, 9, 10, 13, 15, 16, 18, 21, 22, 24, 26, 27, 31]
+22:25:25 [INFO] src.training.trainer: [vanilla_ppo] iter 3: completed_eps=164  mean_return=709.8  mean_len=285.9  in_progress=60  ip_return=610.8  ip_len=242.4  clears=57  loss=3.9330  policy=0.0183  value=15.6819  entropy=1.6861
+22:25:25 [INFO] src.training.trainer: [vanilla_ppo] iter 3 throughput: 2977 env-steps/s | 11910 NES-fps | 198x realtime | 20.63 s/iter
+22:25:25 [INFO] src.training.trainer: [backward] iter 3: tau=504/784 (step 479 frame 1916 gx 2177) trailing 0/28=0.00 (advance at >=0.20 over 30) advances=7 | entrance 0/18=0.000 | truncated 65
+22:25:47 [INFO] src.training.trainer: [redo] iter 4: dormant fc1 0/64 fc2 19/32 recycled 19 cum 54 agree 0.7021 max_dlogit 0.390897 tail fc1 0.4786/0.5741/0.6093 fc2 0.1245/0.1302/0.1315
+22:25:47 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:25:47 [INFO] src.training.trainer: [vanilla_ppo] iter 4: completed_eps=268  mean_return=559.9  mean_len=179.0  in_progress=60  ip_return=760.0  ip_len=224.4  clears=50  loss=4.9743  policy=-0.0224  value=20.0055  entropy=1.6628
+22:25:47 [INFO] src.training.trainer: [vanilla_ppo] iter 4 throughput: 2807 env-steps/s | 11229 NES-fps | 187x realtime | 21.89 s/iter
+22:25:47 [INFO] src.training.trainer: [backward] iter 4: tau=424/784 (step 404 frame 1616 gx 1894) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=9 | entrance 0/24=0.000 | truncated 105
+22:26:10 [INFO] src.training.trainer: [redo] iter 5: dormant fc1 0/64 fc2 20/32 recycled 20 cum 74 agree 0.8606 max_dlogit 0.483025 tail fc1 0.5008/0.6279/0.6720 fc2 0.1088/0.1144/0.1192
+22:26:10 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:26:10 [INFO] src.training.trainer: [vanilla_ppo] iter 5: completed_eps=475  mean_return=417.4  mean_len=100.0  in_progress=60  ip_return=894.6  ip_len=232.0  clears=40  loss=7.6594  policy=-0.0144  value=30.7061  entropy=1.6698
+22:26:10 [INFO] src.training.trainer: [vanilla_ppo] iter 5 throughput: 2650 env-steps/s | 10600 NES-fps | 177x realtime | 23.18 s/iter
+22:26:10 [INFO] src.training.trainer: [backward] iter 5: tau=384/784 (step 368 frame 1472 gx 1664) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=10 | entrance 0/33=0.000 | truncated 145
+22:26:34 [INFO] src.training.trainer: [redo] iter 6: dormant fc1 0/64 fc2 20/32 recycled 20 cum 94 agree 0.8564 max_dlogit 0.484156 tail fc1 0.4911/0.5886/0.6745 fc2 0.0843/0.0975/0.1005
+22:26:34 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:26:34 [INFO] src.training.trainer: [vanilla_ppo] iter 6: completed_eps=699  mean_return=364.9  mean_len=70.9  in_progress=60  ip_return=798.7  ip_len=198.0  clears=27  loss=9.9287  policy=-0.0236  value=39.8183  entropy=1.6647
+22:26:34 [INFO] src.training.trainer: [vanilla_ppo] iter 6 throughput: 2523 env-steps/s | 10093 NES-fps | 168x realtime | 24.35 s/iter
+22:26:34 [INFO] src.training.trainer: [backward] iter 6: tau=384/784 (step 368 frame 1472 gx 1664) trailing 4/30=0.13 (advance at >=0.20 over 30) advances=10 | entrance 0/48=0.000 | truncated 188
+22:26:59 [INFO] src.training.trainer: [redo] iter 7: dormant fc1 0/64 fc2 20/32 recycled 20 cum 114 agree 0.7512 max_dlogit 0.559926 tail fc1 0.4443/0.5394/0.6509 fc2 0.0882/0.0922/0.0964
+22:26:59 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:26:59 [INFO] src.training.trainer: [vanilla_ppo] iter 7: completed_eps=604  mean_return=394.0  mean_len=90.3  in_progress=60  ip_return=547.3  ip_len=114.8  clears=10  loss=6.2296  policy=0.0903  value=24.5694  entropy=1.6844
+22:26:59 [INFO] src.training.trainer: [vanilla_ppo] iter 7 throughput: 2482 env-steps/s | 9928 NES-fps | 165x realtime | 24.75 s/iter
+22:26:59 [INFO] src.training.trainer: [backward] iter 7: tau=344/784 (step 332 frame 1328 gx 1338) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=11 | entrance 0/64=0.000 | truncated 234
+22:27:24 [INFO] src.training.trainer: [redo] iter 8: dormant fc1 0/64 fc2 20/32 recycled 20 cum 134 agree 0.8936 max_dlogit 0.522526 tail fc1 0.4880/0.5699/0.6499 fc2 0.0857/0.0882/0.1020
+22:27:24 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:27:24 [INFO] src.training.trainer: [vanilla_ppo] iter 8: completed_eps=635  mean_return=389.9  mean_len=88.5  in_progress=60  ip_return=470.6  ip_len=87.1  clears=7  loss=4.5655  policy=0.0081  value=18.2460  entropy=1.6917
+22:27:24 [INFO] src.training.trainer: [vanilla_ppo] iter 8 throughput: 2445 env-steps/s | 9782 NES-fps | 163x realtime | 25.12 s/iter
+22:27:24 [INFO] src.training.trainer: [backward] iter 8: tau=344/784 (step 332 frame 1328 gx 1338) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=11 | entrance 0/76=0.000 | truncated 289
+22:27:49 [INFO] src.training.trainer: [redo] iter 9: dormant fc1 0/64 fc2 20/32 recycled 20 cum 154 agree 0.9009 max_dlogit 0.469448 tail fc1 0.4998/0.6040/0.6561 fc2 0.0988/0.1076/0.1112
+22:27:49 [INFO] src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 15, 16, 18, 21, 22, 24, 26, 27, 30, 31]
+22:27:49 [ERROR] train_game: [supervisor] trainer crashed (attempt 1/0):
+Traceback (most recent call last):
+  File "/Users/stits/Documents/macos-emulation-and-training/scripts/train_game.py", line 854, in main
+    trainer.run(
+  File "/Users/stits/Documents/macos-emulation-and-training/src/training/trainer.py", line 2096, in run
+    self._run_vanilla_ppo(
+  File "/Users/stits/Documents/macos-emulation-and-training/src/training/trainer.py", line 7941, in _run_vanilla_ppo
+    raise RuntimeError(
+RuntimeError: [redo] VOID-OVERDOSE: trailing-10-check median dose of the worst-hit layer exceeded 0.25 at iter 9 (tau=0.25). This is NOT a FAIL: it is a positive mechanism finding — a fixed dormancy threshold that was surgical early became a partial network reset by this iteration. Receipts: docs/proposals/V31_REDO_SURGICAL_2026-08-27.md §3.2. This run is VOID-OVERDOSE; the whole seed sequence aborts. Do not issue a verdict.
+
+22:27:49 [ERROR] train_game: [supervisor] restart budget exhausted — aborting

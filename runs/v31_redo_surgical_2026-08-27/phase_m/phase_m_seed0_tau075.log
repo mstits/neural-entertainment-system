@@ -1,0 +1,356 @@
+2026-08-28 00:13:34,398 INFO src.training.trainer: [startup] metrics log reset + previous run archived: 0.00s
+2026-08-28 00:13:34,398 INFO src.training.trainer: [startup] audio mixer built: 0.00s
+2026-08-28 00:13:34,398 INFO src.training.trainer: [startup] pre-GA: 0.00s
+2026-08-28 00:13:34,400 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,401 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,402 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,404 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,405 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,406 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,407 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,408 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,409 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,410 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,411 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,412 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,413 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,415 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,416 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,417 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,418 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,419 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,420 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,421 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,422 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,424 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,425 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,426 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,427 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,428 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,430 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,431 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,432 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,433 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,434 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,435 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,436 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,437 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,438 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,440 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,441 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,442 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,443 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,444 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,446 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,447 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,448 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,449 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,450 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,451 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,453 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,454 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,455 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,456 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,457 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,458 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,459 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,460 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,462 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,463 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,464 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,465 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,466 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,467 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,467 INFO src.training.trainer: [startup] GA init / resume: 0.07s
+2026-08-28 00:13:34,471 INFO src.training.trainer: Pool headless=ON (no frame sink) — skipping RGB frame render; policy obs (RAM / preprocessed) unaffected.
+2026-08-28 00:13:34,471 INFO src.training.trainer: Pool skip_preprocess=ON (tile mode) — skipping the 84x84 gray+resize kernel; policy reads RAM (ram_snapshot).
+2026-08-28 00:13:34,471 INFO src.training.trainer: Pool panic_isolation=OFF — production fast path. Worker panics may abort the process.
+2026-08-28 00:13:34,471 INFO src.training.trainer: [startup] pool.start (workers spawned): 0.00s
+2026-08-28 00:13:34,478 INFO src.training.trainer: [startup] reset_all (first frames published): 0.01s
+2026-08-28 00:13:34,478 INFO src.training.trainer: [startup] ready — beginning training
+2026-08-28 00:13:34,479 INFO src.training.trainer: [policy] class=TilePolicyNetwork params=48135 (hidden=64, trunk/gru=32, features=712, actions=6)
+2026-08-28 00:13:34,480 INFO src.training.exploration_controller: [vanilla_ppo] RND enabled (tile_mlp): predictor=116544 params, intrinsic_coef=0.100, loss_coef=1.000
+2026-08-28 00:13:34,768 INFO src.training.trainer: [redo] ENABLED tau=0.075 every_iters=1 scope=fc1,fc2 sample=4096 reset_moments=true
+2026-08-28 00:13:34,782 INFO src.training.checkpoint_manager: [vanilla_ppo] wrote run manifest: checkpoints/mario_1_1_v31_redo_t075_seed0/run_manifest.json
+2026-08-28 00:13:34,783 INFO src.training.trainer: [vanilla_ppo] curriculum starting fresh at stage 0 (all envs train 1-1; advance when rolling-mean clear fraction over 5 iters >= 50%)
+2026-08-28 00:13:34,801 INFO src.training.trainer: [backward] ENABLED: 785 states (15 MB) from checkpoints/backward_states/1-1-v27 | tau0=784 window=160 frames (40 entries) advance=+40 entries at >=0.20 over 30 attempts | entrance_weight=1.00
+2026-08-28 00:13:34,809 INFO src.training.trainer: [vanilla_ppo] STICKY TRAINING on: p=0.25 (executed-action log-probs; eval protocol parity) boundary_reset=True
+2026-08-28 00:13:54,204 INFO src.training.trainer: [redo] iter 0: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3095/0.4783/0.5163 fc2 0.2848/0.3080/0.3224
+2026-08-28 00:13:54,204 INFO src.training.trainer: [vanilla_ppo] iter 0: completed_eps=140  mean_return=676.5  mean_len=324.1  in_progress=60  ip_return=490.6  ip_len=267.7  clears=123  loss=4.4059  policy=0.0937  value=17.2669  entropy=1.7808
+2026-08-28 00:13:54,204 INFO src.training.trainer: [vanilla_ppo] iter 0 throughput: 3168 env-steps/s | 12672 NES-fps | 211x realtime | 19.39 s/iter
+2026-08-28 00:13:54,204 INFO src.training.trainer: [backward] iter 0: tau=744/784 (step 717 frame 2868 gx 2928) trailing 2/2=1.00 (advance at >=0.20 over 30) advances=1 | entrance 0/4=0.000 | truncated 0
+2026-08-28 00:14:13,734 INFO src.training.trainer: [redo] iter 1: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4107/0.5271/0.5547 fc2 0.2248/0.2385/0.2468
+2026-08-28 00:14:13,735 INFO src.training.trainer: [vanilla_ppo] iter 1: completed_eps=149  mean_return=660.3  mean_len=299.6  in_progress=60  ip_return=715.1  ip_len=280.0  clears=121  loss=4.5652  policy=-0.0676  value=18.5525  entropy=1.7513
+2026-08-28 00:14:13,735 INFO src.training.trainer: [vanilla_ppo] iter 1 throughput: 3158 env-steps/s | 12632 NES-fps | 211x realtime | 19.46 s/iter
+2026-08-28 00:14:13,735 INFO src.training.trainer: [backward] iter 1: tau=664/784 (step 637 frame 2548 gx 2602) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=3 | entrance 0/7=0.000 | truncated 13
+2026-08-28 00:14:32,989 INFO src.training.trainer: [redo] iter 2: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4603/0.5337/0.5558 fc2 0.1773/0.1946/0.2003
+2026-08-28 00:14:32,990 INFO src.training.trainer: [vanilla_ppo] iter 2: completed_eps=236  mean_return=508.9  mean_len=191.8  in_progress=60  ip_return=798.9  ip_len=269.6  clears=81  loss=4.4084  policy=-0.0282  value=17.7656  entropy=1.7194
+2026-08-28 00:14:32,990 INFO src.training.trainer: [vanilla_ppo] iter 2 throughput: 3195 env-steps/s | 12779 NES-fps | 213x realtime | 19.23 s/iter
+2026-08-28 00:14:32,990 INFO src.training.trainer: [backward] iter 2: tau=584/784 (step 559 frame 2236 gx 2357) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=5 | entrance 0/10=0.000 | truncated 31
+2026-08-28 00:14:52,413 INFO src.training.trainer: [redo] iter 3: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4824/0.5509/0.5627 fc2 0.1572/0.1603/0.1696
+2026-08-28 00:14:52,413 INFO src.training.trainer: [vanilla_ppo] iter 3: completed_eps=189  mean_return=665.7  mean_len=257.9  in_progress=60  ip_return=577.2  ip_len=211.5  clears=52  loss=4.3886  policy=0.0202  value=17.4945  entropy=1.6905
+2026-08-28 00:14:52,413 INFO src.training.trainer: [vanilla_ppo] iter 3 throughput: 3167 env-steps/s | 12668 NES-fps | 211x realtime | 19.40 s/iter
+2026-08-28 00:14:52,413 INFO src.training.trainer: [backward] iter 3: tau=504/784 (step 479 frame 1916 gx 2177) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=7 | entrance 0/17=0.000 | truncated 55
+2026-08-28 00:15:11,708 INFO src.training.trainer: [redo] iter 4: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4175/0.5344/0.5553 fc2 0.1448/0.1486/0.1545
+2026-08-28 00:15:11,708 INFO src.training.trainer: [vanilla_ppo] iter 4: completed_eps=265  mean_return=582.4  mean_len=185.1  in_progress=60  ip_return=687.4  ip_len=206.6  clears=43  loss=5.4336  policy=0.0195  value=21.6743  entropy=1.6580
+2026-08-28 00:15:11,708 INFO src.training.trainer: [vanilla_ppo] iter 4 throughput: 3188 env-steps/s | 12754 NES-fps | 213x realtime | 19.27 s/iter
+2026-08-28 00:15:11,708 INFO src.training.trainer: [backward] iter 4: tau=424/784 (step 404 frame 1616 gx 1894) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=9 | entrance 0/24=0.000 | truncated 99
+2026-08-28 00:15:31,210 INFO src.training.trainer: [redo] iter 5: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4112/0.5130/0.5927 fc2 0.1272/0.1325/0.1347
+2026-08-28 00:15:31,210 INFO src.training.trainer: [vanilla_ppo] iter 5: completed_eps=502  mean_return=424.2  mean_len=97.9  in_progress=60  ip_return=791.5  ip_len=204.8  clears=35  loss=8.3728  policy=-0.1137  value=33.9571  entropy=1.5954
+2026-08-28 00:15:31,210 INFO src.training.trainer: [vanilla_ppo] iter 5 throughput: 3154 env-steps/s | 12617 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:15:31,210 INFO src.training.trainer: [backward] iter 5: tau=424/784 (step 404 frame 1616 gx 1894) trailing 3/30=0.10 (advance at >=0.20 over 30) advances=9 | entrance 0/43=0.000 | truncated 147
+2026-08-28 00:15:50,627 INFO src.training.trainer: [redo] iter 6: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4422/0.5767/0.6118 fc2 0.1200/0.1240/0.1287
+2026-08-28 00:15:50,627 INFO src.training.trainer: [vanilla_ppo] iter 6: completed_eps=806  mean_return=357.8  mean_len=67.6  in_progress=60  ip_return=547.0  ip_len=115.9  clears=21  loss=9.5692  policy=0.0895  value=37.9274  entropy=1.5755
+2026-08-28 00:15:50,627 INFO src.training.trainer: [vanilla_ppo] iter 6 throughput: 3168 env-steps/s | 12672 NES-fps | 211x realtime | 19.39 s/iter
+2026-08-28 00:15:50,627 INFO src.training.trainer: [backward] iter 6: tau=384/784 (step 368 frame 1472 gx 1664) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=10 | entrance 0/67=0.000 | truncated 189
+2026-08-28 00:16:10,152 INFO src.training.trainer: [redo] iter 7: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4597/0.5761/0.6001 fc2 0.1104/0.1203/0.1256
+2026-08-28 00:16:10,153 INFO src.training.trainer: [vanilla_ppo] iter 7: completed_eps=731  mean_return=359.9  mean_len=69.2  in_progress=60  ip_return=812.4  ip_len=181.2  clears=25  loss=12.2468  policy=0.0762  value=48.6894  entropy=1.5568
+2026-08-28 00:16:10,153 INFO src.training.trainer: [vanilla_ppo] iter 7 throughput: 3150 env-steps/s | 12602 NES-fps | 210x realtime | 19.50 s/iter
+2026-08-28 00:16:10,153 INFO src.training.trainer: [backward] iter 7: tau=384/784 (step 368 frame 1472 gx 1664) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=10 | entrance 0/91=0.000 | truncated 244
+2026-08-28 00:16:29,628 INFO src.training.trainer: [redo] iter 8: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4305/0.6557/0.6698 fc2 0.1066/0.1250/0.1341
+2026-08-28 00:16:29,628 INFO src.training.trainer: [vanilla_ppo] iter 8: completed_eps=612  mean_return=420.8  mean_len=88.7  in_progress=60  ip_return=623.0  ip_len=119.1  clears=11  loss=8.6219  policy=-0.0525  value=34.7075  entropy=1.5832
+2026-08-28 00:16:29,629 INFO src.training.trainer: [vanilla_ppo] iter 8 throughput: 3159 env-steps/s | 12634 NES-fps | 211x realtime | 19.45 s/iter
+2026-08-28 00:16:29,629 INFO src.training.trainer: [backward] iter 8: tau=344/784 (step 332 frame 1328 gx 1338) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=11 | entrance 1/102=0.010 | truncated 293
+2026-08-28 00:16:48,877 INFO src.training.trainer: [redo] iter 9: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5130/0.5705/0.6476 fc2 0.1267/0.1452/0.1504
+2026-08-28 00:16:48,877 INFO src.training.trainer: [vanilla_ppo] iter 9: completed_eps=626  mean_return=345.4  mean_len=90.5  in_progress=60  ip_return=431.4  ip_len=80.1  clears=4  loss=6.7665  policy=-0.0621  value=27.3260  entropy=1.5919
+2026-08-28 00:16:48,877 INFO src.training.trainer: [vanilla_ppo] iter 9 throughput: 3196 env-steps/s | 12783 NES-fps | 213x realtime | 19.23 s/iter
+2026-08-28 00:16:48,877 INFO src.training.trainer: [backward] iter 9: tau=304/784 (step 295 frame 1180 gx 1101) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=12 | entrance 1/114=0.009 | truncated 347
+2026-08-28 00:17:08,658 INFO src.training.trainer: [redo] iter 10: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5343/0.6189/0.6327 fc2 0.1215/0.1397/0.1507
+2026-08-28 00:17:08,659 INFO src.training.trainer: [vanilla_ppo] iter 10: completed_eps=618  mean_return=371.8  mean_len=90.8  in_progress=60  ip_return=422.1  ip_len=88.7  clears=6  loss=7.4618  policy=0.0725  value=29.5704  entropy=1.5908
+2026-08-28 00:17:08,659 INFO src.training.trainer: [vanilla_ppo] iter 10 throughput: 3109 env-steps/s | 12438 NES-fps | 207x realtime | 19.76 s/iter
+2026-08-28 00:17:08,659 INFO src.training.trainer: [backward] iter 10: tau=304/784 (step 295 frame 1180 gx 1101) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=12 | entrance 1/130=0.008 | truncated 405
+2026-08-28 00:17:08,686 INFO src.training.checkpoint_manager: [vanilla_ppo] saved checkpoint: checkpoints/mario_1_1_v31_redo_t075_seed0/vanilla_ppo_iter_00010.pt
+2026-08-28 00:17:28,016 INFO src.training.trainer: [redo] iter 11: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4904/0.5919/0.6295 fc2 0.1170/0.1353/0.1445
+2026-08-28 00:17:28,016 INFO src.training.trainer: [vanilla_ppo] iter 11: completed_eps=627  mean_return=376.1  mean_len=89.9  in_progress=60  ip_return=481.2  ip_len=84.8  clears=3  loss=10.0786  policy=-0.0629  value=40.5770  entropy=1.5460
+2026-08-28 00:17:28,016 INFO src.training.trainer: [vanilla_ppo] iter 11 throughput: 3179 env-steps/s | 12714 NES-fps | 212x realtime | 19.33 s/iter
+2026-08-28 00:17:28,016 INFO src.training.trainer: [backward] iter 11: tau=304/784 (step 295 frame 1180 gx 1101) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=12 | entrance 1/142=0.007 | truncated 462
+2026-08-28 00:17:47,411 INFO src.training.trainer: [redo] iter 12: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5323/0.5672/0.6208 fc2 0.1168/0.1316/0.1382
+2026-08-28 00:17:47,411 INFO src.training.trainer: [vanilla_ppo] iter 12: completed_eps=608  mean_return=416.9  mean_len=94.0  in_progress=60  ip_return=415.1  ip_len=71.2  clears=6  loss=6.8555  policy=-0.0414  value=27.6000  entropy=1.5551
+2026-08-28 00:17:47,412 INFO src.training.trainer: [vanilla_ppo] iter 12 throughput: 3173 env-steps/s | 12694 NES-fps | 212x realtime | 19.36 s/iter
+2026-08-28 00:17:47,412 INFO src.training.trainer: [backward] iter 12: tau=304/784 (step 295 frame 1180 gx 1101) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=12 | entrance 1/159=0.006 | truncated 520
+2026-08-28 00:18:06,880 INFO src.training.trainer: [redo] iter 13: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5251/0.6300/0.6851 fc2 0.1222/0.1302/0.1452
+2026-08-28 00:18:06,881 INFO src.training.trainer: [vanilla_ppo] iter 13: completed_eps=583  mean_return=445.9  mean_len=98.6  in_progress=60  ip_return=373.0  ip_len=66.1  clears=6  loss=10.2182  policy=0.0687  value=40.6075  entropy=1.5103
+2026-08-28 00:18:06,881 INFO src.training.trainer: [vanilla_ppo] iter 13 throughput: 3159 env-steps/s | 12638 NES-fps | 211x realtime | 19.45 s/iter
+2026-08-28 00:18:06,881 INFO src.training.trainer: [backward] iter 13: tau=304/784 (step 295 frame 1180 gx 1101) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=12 | entrance 1/173=0.006 | truncated 579
+2026-08-28 00:18:26,550 INFO src.training.trainer: [redo] iter 14: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5506/0.6210/0.6434 fc2 0.1159/0.1255/0.1317
+2026-08-28 00:18:26,551 INFO src.training.trainer: [vanilla_ppo] iter 14: completed_eps=552  mean_return=466.0  mean_len=98.7  in_progress=60  ip_return=654.4  ip_len=116.2  clears=7  loss=8.3160  policy=-0.0324  value=33.4052  entropy=1.5381
+2026-08-28 00:18:26,551 INFO src.training.trainer: [vanilla_ppo] iter 14 throughput: 3127 env-steps/s | 12509 NES-fps | 208x realtime | 19.65 s/iter
+2026-08-28 00:18:26,551 INFO src.training.trainer: [backward] iter 14: tau=304/784 (step 295 frame 1180 gx 1101) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=12 | entrance 1/184=0.005 | truncated 638
+2026-08-28 00:18:46,019 INFO src.training.trainer: [redo] iter 15: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5288/0.5713/0.6117 fc2 0.1014/0.1174/0.1252
+2026-08-28 00:18:46,020 INFO src.training.trainer: [vanilla_ppo] iter 15: completed_eps=444  mean_return=624.0  mean_len=123.6  in_progress=60  ip_return=651.2  ip_len=109.4  clears=7  loss=9.5727  policy=0.0378  value=38.1481  entropy=1.4922
+2026-08-28 00:18:46,020 INFO src.training.trainer: [vanilla_ppo] iter 15 throughput: 3160 env-steps/s | 12638 NES-fps | 211x realtime | 19.45 s/iter
+2026-08-28 00:18:46,020 INFO src.training.trainer: [backward] iter 15: tau=264/784 (step 255 frame 1020 gx 1055) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=13 | entrance 1/194=0.005 | truncated 692
+2026-08-28 00:19:05,706 INFO src.training.trainer: [redo] iter 16: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4645/0.5946/0.6387 fc2 0.0967/0.1136/0.1181
+2026-08-28 00:19:05,706 INFO src.training.trainer: [vanilla_ppo] iter 16: completed_eps=459  mean_return=602.3  mean_len=113.6  in_progress=60  ip_return=837.5  ip_len=155.1  clears=9  loss=11.0584  policy=0.0248  value=44.1453  entropy=1.4622
+2026-08-28 00:19:05,706 INFO src.training.trainer: [vanilla_ppo] iter 16 throughput: 3125 env-steps/s | 12498 NES-fps | 208x realtime | 19.66 s/iter
+2026-08-28 00:19:05,706 INFO src.training.trainer: [backward] iter 16: tau=264/784 (step 255 frame 1020 gx 1055) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=13 | entrance 1/200=0.005 | truncated 749
+2026-08-28 00:19:25,324 INFO src.training.trainer: [redo] iter 17: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5195/0.5996/0.6426 fc2 0.0979/0.1116/0.1137
+2026-08-28 00:19:25,324 INFO src.training.trainer: [vanilla_ppo] iter 17: completed_eps=467  mean_return=592.9  mean_len=114.1  in_progress=60  ip_return=705.2  ip_len=135.8  clears=7  loss=10.4566  policy=-0.1369  value=42.3814  entropy=1.3893
+2026-08-28 00:19:25,324 INFO src.training.trainer: [vanilla_ppo] iter 17 throughput: 3136 env-steps/s | 12542 NES-fps | 209x realtime | 19.59 s/iter
+2026-08-28 00:19:25,324 INFO src.training.trainer: [backward] iter 17: tau=224/784 (step 216 frame 864 gx 898) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=14 | entrance 1/215=0.005 | truncated 801
+2026-08-28 00:19:44,895 INFO src.training.trainer: [redo] iter 18: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5165/0.6013/0.6508 fc2 0.0944/0.1037/0.1043
+2026-08-28 00:19:44,896 INFO src.training.trainer: [vanilla_ppo] iter 18: completed_eps=474  mean_return=628.0  mean_len=113.8  in_progress=60  ip_return=747.2  ip_len=124.7  clears=7  loss=12.5517  policy=0.0704  value=49.9340  entropy=1.3682
+2026-08-28 00:19:44,896 INFO src.training.trainer: [vanilla_ppo] iter 18 throughput: 3143 env-steps/s | 12572 NES-fps | 210x realtime | 19.55 s/iter
+2026-08-28 00:19:44,896 INFO src.training.trainer: [backward] iter 18: tau=224/784 (step 216 frame 864 gx 898) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=14 | entrance 1/232=0.004 | truncated 856
+2026-08-28 00:20:04,424 INFO src.training.trainer: [redo] iter 19: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5689/0.6401/0.6671 fc2 0.0965/0.1031/0.1050
+2026-08-28 00:20:04,424 INFO src.training.trainer: [vanilla_ppo] iter 19: completed_eps=430  mean_return=692.2  mean_len=125.9  in_progress=60  ip_return=675.3  ip_len=121.6  clears=10  loss=9.1784  policy=-0.0203  value=36.8038  entropy=1.3463
+2026-08-28 00:20:04,424 INFO src.training.trainer: [vanilla_ppo] iter 19 throughput: 3150 env-steps/s | 12600 NES-fps | 210x realtime | 19.51 s/iter
+2026-08-28 00:20:04,424 INFO src.training.trainer: [backward] iter 19: tau=224/784 (step 216 frame 864 gx 898) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=14 | entrance 1/244=0.004 | truncated 913
+2026-08-28 00:20:23,886 INFO src.training.trainer: [redo] iter 20: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4797/0.6214/0.6466 fc2 0.0999/0.1035/0.1070
+2026-08-28 00:20:23,886 INFO src.training.trainer: [vanilla_ppo] iter 20: completed_eps=375  mean_return=747.2  mean_len=134.3  in_progress=60  ip_return=962.7  ip_len=184.6  clears=14  loss=10.4715  policy=-0.0610  value=42.1387  entropy=1.3266
+2026-08-28 00:20:23,886 INFO src.training.trainer: [vanilla_ppo] iter 20 throughput: 3161 env-steps/s | 12643 NES-fps | 211x realtime | 19.44 s/iter
+2026-08-28 00:20:23,886 INFO src.training.trainer: [backward] iter 20: tau=224/784 (step 216 frame 864 gx 898) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=14 | entrance 1/248=0.004 | truncated 969
+2026-08-28 00:20:23,915 INFO src.training.checkpoint_manager: [vanilla_ppo] saved checkpoint: checkpoints/mario_1_1_v31_redo_t075_seed0/vanilla_ppo_iter_00020.pt
+2026-08-28 00:20:43,383 INFO src.training.trainer: [redo] iter 21: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.5611/0.5959/0.6457 fc2 0.0961/0.0972/0.1043
+2026-08-28 00:20:43,384 INFO src.training.trainer: [vanilla_ppo] iter 21: completed_eps=374  mean_return=737.3  mean_len=135.9  in_progress=60  ip_return=919.5  ip_len=177.1  clears=14  loss=12.4074  policy=-0.1390  value=50.1938  entropy=1.3004
+2026-08-28 00:20:43,384 INFO src.training.trainer: [vanilla_ppo] iter 21 throughput: 3156 env-steps/s | 12624 NES-fps | 210x realtime | 19.47 s/iter
+2026-08-28 00:20:43,384 INFO src.training.trainer: [backward] iter 21: tau=184/784 (step 181 frame 724 gx 747) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=15 | entrance 1/257=0.004 | truncated 1021
+2026-08-28 00:21:02,937 INFO src.training.trainer: [redo] iter 22: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.4053/0.6095/0.6408 fc2 0.0932/0.0937/0.0956
+2026-08-28 00:21:02,937 INFO src.training.trainer: [vanilla_ppo] iter 22: completed_eps=322  mean_return=850.0  mean_len=165.3  in_progress=60  ip_return=762.2  ip_len=136.7  clears=11  loss=11.1753  policy=-0.0398  value=44.8657  entropy=1.2503
+2026-08-28 00:21:02,937 INFO src.training.trainer: [vanilla_ppo] iter 22 throughput: 3146 env-steps/s | 12584 NES-fps | 210x realtime | 19.53 s/iter
+2026-08-28 00:21:02,937 INFO src.training.trainer: [backward] iter 22: tau=104/784 (step 101 frame 404 gx 649) trailing 0/4=0.00 (advance at >=0.20 over 30) advances=17 | entrance 1/267=0.004 | truncated 1073
+2026-08-28 00:21:22,383 INFO src.training.trainer: [redo] iter 23: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3537/0.5363/0.6822 fc2 0.0852/0.0903/0.0938
+2026-08-28 00:21:22,384 INFO src.training.trainer: [vanilla_ppo] iter 23: completed_eps=331  mean_return=853.9  mean_len=151.3  in_progress=60  ip_return=1026.3  ip_len=189.1  clears=14  loss=12.0216  policy=0.0202  value=48.0113  entropy=1.2443
+2026-08-28 00:21:22,384 INFO src.training.trainer: [vanilla_ppo] iter 23 throughput: 3163 env-steps/s | 12653 NES-fps | 211x realtime | 19.42 s/iter
+2026-08-28 00:21:22,384 INFO src.training.trainer: [backward] iter 23: tau=104/784 (step 101 frame 404 gx 649) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=17 | entrance 1/273=0.004 | truncated 1131
+2026-08-28 00:21:41,943 INFO src.training.trainer: [redo] iter 24: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3766/0.6026/0.6554 fc2 0.0794/0.0822/0.0845
+2026-08-28 00:21:41,943 INFO src.training.trainer: [vanilla_ppo] iter 24: completed_eps=359  mean_return=868.5  mean_len=141.9  in_progress=60  ip_return=1073.4  ip_len=174.8  clears=5  loss=12.2454  policy=-0.0155  value=49.0507  entropy=1.2497
+2026-08-28 00:21:41,943 INFO src.training.trainer: [vanilla_ppo] iter 24 throughput: 3145 env-steps/s | 12580 NES-fps | 210x realtime | 19.54 s/iter
+2026-08-28 00:21:41,943 INFO src.training.trainer: [backward] iter 24: tau=64/784 (step 63 frame 252 gx 433) trailing 0/30=0.00 (advance at >=0.20 over 30) advances=18 | entrance 1/282=0.004 | truncated 1183
+2026-08-28 00:22:01,346 INFO src.training.trainer: [redo] iter 25: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3086/0.5832/0.6549 fc2 0.0811/0.0874/0.0898
+2026-08-28 00:22:01,346 INFO src.training.trainer: [vanilla_ppo] iter 25: completed_eps=363  mean_return=828.8  mean_len=139.8  in_progress=60  ip_return=1022.9  ip_len=178.0  clears=8  loss=13.5769  policy=0.0785  value=54.0016  entropy=1.2234
+2026-08-28 00:22:01,346 INFO src.training.trainer: [vanilla_ppo] iter 25 throughput: 3170 env-steps/s | 12681 NES-fps | 211x realtime | 19.38 s/iter
+2026-08-28 00:22:01,346 INFO src.training.trainer: [backward] iter 25: tau=64/784 (step 63 frame 252 gx 433) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=18 | entrance 1/288=0.003 | truncated 1240
+2026-08-28 00:22:20,764 INFO src.training.trainer: [redo] iter 26: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3121/0.6062/0.6663 fc2 0.0809/0.0824/0.0848
+2026-08-28 00:22:20,764 INFO src.training.trainer: [vanilla_ppo] iter 26: completed_eps=351  mean_return=913.2  mean_len=146.5  in_progress=60  ip_return=1041.1  ip_len=166.9  clears=8  loss=12.5288  policy=-0.0518  value=50.3309  entropy=1.2549
+2026-08-28 00:22:20,764 INFO src.training.trainer: [vanilla_ppo] iter 26 throughput: 3168 env-steps/s | 12671 NES-fps | 211x realtime | 19.40 s/iter
+2026-08-28 00:22:20,764 INFO src.training.trainer: [backward] iter 26: tau=24/784 (step 24 frame 96 gx 158) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=19 | entrance 1/300=0.003 | truncated 1295
+2026-08-28 00:22:40,460 INFO src.training.trainer: [redo] iter 27: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3710/0.5920/0.6476 fc2 0.0795/0.0844/0.0848
+2026-08-28 00:22:40,460 INFO src.training.trainer: [vanilla_ppo] iter 27: completed_eps=326  mean_return=1017.4  mean_len=157.2  in_progress=60  ip_return=1033.5  ip_len=169.8  clears=5  loss=12.5843  policy=-0.0571  value=50.5753  entropy=1.2513
+2026-08-28 00:22:40,460 INFO src.training.trainer: [vanilla_ppo] iter 27 throughput: 3123 env-steps/s | 12493 NES-fps | 208x realtime | 19.67 s/iter
+2026-08-28 00:22:40,460 INFO src.training.trainer: [backward] iter 27: tau=24/784 (step 24 frame 96 gx 158) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=19 | entrance 1/309=0.003 | truncated 1351
+2026-08-28 00:22:59,963 INFO src.training.trainer: [redo] iter 28: dormant fc1 0/64 fc2 0/32 recycled 0 cum 0 agree 1.0000 max_dlogit 0.000000 tail fc1 0.3495/0.6215/0.6532 fc2 0.0753/0.0784/0.0803
+2026-08-28 00:22:59,963 INFO src.training.trainer: [vanilla_ppo] iter 28: completed_eps=312  mean_return=1017.2  mean_len=155.5  in_progress=60  ip_return=1370.9  ip_len=215.6  clears=6  loss=14.3069  policy=0.0660  value=56.9743  entropy=1.2473
+2026-08-28 00:22:59,963 INFO src.training.trainer: [vanilla_ppo] iter 28 throughput: 3154 env-steps/s | 12616 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:22:59,963 INFO src.training.trainer: [backward] iter 28: tau=24/784 (step 24 frame 96 gx 158) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=19 | entrance 1/325=0.003 | truncated 1408
+2026-08-28 00:23:19,522 INFO src.training.trainer: [redo] iter 29: dormant fc1 0/64 fc2 1/32 recycled 1 cum 1 agree 0.9485 max_dlogit 1.332861 tail fc1 0.3131/0.6518/0.7129 fc2 0.0744/0.0806/0.0822
+2026-08-28 00:23:19,522 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:23:19,522 INFO src.training.trainer: [vanilla_ppo] iter 29: completed_eps=257  mean_return=1083.3  mean_len=172.3  in_progress=60  ip_return=1590.0  ip_len=286.0  clears=13  loss=8.7943  policy=-0.1085  value=35.6221  entropy=1.2225
+2026-08-28 00:23:19,522 INFO src.training.trainer: [vanilla_ppo] iter 29 throughput: 3145 env-steps/s | 12580 NES-fps | 210x realtime | 19.54 s/iter
+2026-08-28 00:23:19,522 INFO src.training.trainer: [backward] iter 29: tau=0/784 (step 0 frame 0 gx 40) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 3/447=0.007 | truncated 1463
+2026-08-28 00:23:39,130 INFO src.training.trainer: [redo] iter 30: dormant fc1 0/64 fc2 1/32 recycled 1 cum 2 agree 0.9907 max_dlogit 0.296376 tail fc1 0.3574/0.5918/0.6810 fc2 0.0442/0.0759/0.0800
+2026-08-28 00:23:39,130 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:23:39,130 INFO src.training.trainer: [vanilla_ppo] iter 30: completed_eps=283  mean_return=1128.9  mean_len=175.2  in_progress=60  ip_return=1176.0  ip_len=197.5  clears=6  loss=11.9557  policy=-0.0268  value=47.9414  entropy=1.2023
+2026-08-28 00:23:39,130 INFO src.training.trainer: [vanilla_ppo] iter 30 throughput: 3137 env-steps/s | 12548 NES-fps | 209x realtime | 19.58 s/iter
+2026-08-28 00:23:39,130 INFO src.training.trainer: [backward] iter 30: tau=0/784 (step 0 frame 0 gx 40) trailing 1/30=0.03 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 10/589=0.017 | truncated 1513
+2026-08-28 00:23:39,158 INFO src.training.checkpoint_manager: [vanilla_ppo] saved checkpoint: checkpoints/mario_1_1_v31_redo_t075_seed0/vanilla_ppo_iter_00030.pt
+2026-08-28 00:23:39,172 INFO src.training.checkpointing: [winner] Mario 1-1 v31 redo t075 seed0 new best entrance_trailing_rate=0.0333 (iter 30) -> checkpoints/mario_1_1_v31_redo_t075_seed0/winners/best.pt
+2026-08-28 00:23:58,760 INFO src.training.trainer: [redo] iter 31: dormant fc1 0/64 fc2 1/32 recycled 1 cum 3 agree 0.9961 max_dlogit 0.323019 tail fc1 0.3695/0.6196/0.6878 fc2 0.0277/0.0782/0.0793
+2026-08-28 00:23:58,760 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:23:58,761 INFO src.training.trainer: [vanilla_ppo] iter 31: completed_eps=274  mean_return=1141.0  mean_len=180.0  in_progress=60  ip_return=1210.1  ip_len=201.9  clears=8  loss=12.8128  policy=0.0523  value=51.0527  entropy=1.1641
+2026-08-28 00:23:58,761 INFO src.training.trainer: [vanilla_ppo] iter 31 throughput: 3137 env-steps/s | 12546 NES-fps | 209x realtime | 19.59 s/iter
+2026-08-28 00:23:58,761 INFO src.training.trainer: [backward] iter 31: tau=0/784 (step 0 frame 0 gx 40) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 14/727=0.019 | truncated 1569
+2026-08-28 00:24:18,272 INFO src.training.trainer: [redo] iter 32: dormant fc1 0/64 fc2 1/32 recycled 1 cum 4 agree 0.9961 max_dlogit 0.604969 tail fc1 0.3377/0.6590/0.7059 fc2 0.0536/0.0778/0.0790
+2026-08-28 00:24:18,273 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:24:18,273 INFO src.training.trainer: [vanilla_ppo] iter 32: completed_eps=262  mean_return=1194.1  mean_len=184.0  in_progress=60  ip_return=1350.9  ip_len=220.4  clears=12  loss=11.1748  policy=0.0493  value=44.5132  entropy=1.1152
+2026-08-28 00:24:18,273 INFO src.training.trainer: [vanilla_ppo] iter 32 throughput: 3153 env-steps/s | 12610 NES-fps | 210x realtime | 19.49 s/iter
+2026-08-28 00:24:18,273 INFO src.training.trainer: [backward] iter 32: tau=0/784 (step 0 frame 0 gx 40) trailing 3/30=0.10 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 18/869=0.021 | truncated 1623
+2026-08-28 00:24:37,789 INFO src.training.trainer: [redo] iter 33: dormant fc1 0/64 fc2 1/32 recycled 1 cum 5 agree 0.9905 max_dlogit 0.247510 tail fc1 0.3777/0.6208/0.7537 fc2 0.0532/0.0784/0.0807
+2026-08-28 00:24:37,790 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:24:37,790 INFO src.training.trainer: [vanilla_ppo] iter 33: completed_eps=211  mean_return=1357.6  mean_len=216.4  in_progress=60  ip_return=1427.5  ip_len=262.9  clears=17  loss=10.9618  policy=0.0462  value=43.6749  entropy=1.1083
+2026-08-28 00:24:37,790 INFO src.training.trainer: [vanilla_ppo] iter 33 throughput: 3152 env-steps/s | 12607 NES-fps | 210x realtime | 19.49 s/iter
+2026-08-28 00:24:37,790 INFO src.training.trainer: [backward] iter 33: tau=0/784 (step 0 frame 0 gx 40) trailing 5/30=0.17 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 24/971=0.025 | truncated 1675
+2026-08-28 00:24:57,262 INFO src.training.trainer: [redo] iter 34: dormant fc1 0/64 fc2 1/32 recycled 1 cum 6 agree 0.9973 max_dlogit 0.237434 tail fc1 0.3030/0.6412/0.7108 fc2 0.0310/0.0771/0.0777
+2026-08-28 00:24:57,262 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:24:57,262 INFO src.training.trainer: [vanilla_ppo] iter 34: completed_eps=231  mean_return=1259.0  mean_len=196.4  in_progress=60  ip_return=1567.6  ip_len=268.0  clears=12  loss=10.1189  policy=-0.0125  value=40.5390  entropy=1.1369
+2026-08-28 00:24:57,262 INFO src.training.trainer: [vanilla_ppo] iter 34 throughput: 3159 env-steps/s | 12636 NES-fps | 211x realtime | 19.45 s/iter
+2026-08-28 00:24:57,262 INFO src.training.trainer: [backward] iter 34: tau=0/784 (step 0 frame 0 gx 40) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 29/1083=0.027 | truncated 1726
+2026-08-28 00:25:16,794 INFO src.training.trainer: [redo] iter 35: dormant fc1 0/64 fc2 1/32 recycled 1 cum 7 agree 0.9915 max_dlogit 1.041020 tail fc1 0.2788/0.6687/0.7158 fc2 0.0374/0.0785/0.0811
+2026-08-28 00:25:16,794 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[16]
+2026-08-28 00:25:16,794 INFO src.training.trainer: [vanilla_ppo] iter 35: completed_eps=206  mean_return=1341.9  mean_len=209.5  in_progress=60  ip_return=1609.5  ip_len=304.9  clears=19  loss=9.5824  policy=-0.0921  value=38.7118  entropy=1.0972
+2026-08-28 00:25:16,795 INFO src.training.trainer: [vanilla_ppo] iter 35 throughput: 3149 env-steps/s | 12597 NES-fps | 210x realtime | 19.51 s/iter
+2026-08-28 00:25:16,795 INFO src.training.trainer: [backward] iter 35: tau=0/784 (step 0 frame 0 gx 40) trailing 3/30=0.10 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 34/1192=0.029 | truncated 1777
+2026-08-28 00:25:36,330 INFO src.training.trainer: [redo] iter 36: dormant fc1 0/64 fc2 2/32 recycled 2 cum 9 agree 0.9829 max_dlogit 0.881835 tail fc1 0.3482/0.6421/0.7405 fc2 0.0351/0.0769/0.0811
+2026-08-28 00:25:36,330 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:25:36,331 INFO src.training.trainer: [vanilla_ppo] iter 36: completed_eps=189  mean_return=1465.2  mean_len=229.6  in_progress=60  ip_return=1762.7  ip_len=300.7  clears=18  loss=9.6357  policy=-0.0149  value=38.6163  entropy=1.0798
+2026-08-28 00:25:36,331 INFO src.training.trainer: [vanilla_ppo] iter 36 throughput: 3149 env-steps/s | 12595 NES-fps | 210x realtime | 19.51 s/iter
+2026-08-28 00:25:36,331 INFO src.training.trainer: [backward] iter 36: tau=0/784 (step 0 frame 0 gx 40) trailing 4/30=0.13 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 44/1306=0.034 | truncated 1823
+2026-08-28 00:25:55,911 INFO src.training.trainer: [redo] iter 37: dormant fc1 0/64 fc2 2/32 recycled 2 cum 11 agree 0.9946 max_dlogit 1.719785 tail fc1 0.3953/0.6789/0.7083 fc2 0.0274/0.0601/0.0773
+2026-08-28 00:25:55,911 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:25:55,911 INFO src.training.trainer: [vanilla_ppo] iter 37: completed_eps=203  mean_return=1469.0  mean_len=223.5  in_progress=60  ip_return=1593.7  ip_len=267.8  clears=16  loss=10.1187  policy=0.0080  value=40.4577  entropy=1.0413
+2026-08-28 00:25:55,911 INFO src.training.trainer: [vanilla_ppo] iter 37 throughput: 3141 env-steps/s | 12566 NES-fps | 209x realtime | 19.56 s/iter
+2026-08-28 00:25:55,911 INFO src.training.trainer: [backward] iter 37: tau=0/784 (step 0 frame 0 gx 40) trailing 5/30=0.17 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 51/1399=0.036 | truncated 1871
+2026-08-28 00:26:15,479 INFO src.training.trainer: [redo] iter 38: dormant fc1 0/64 fc2 2/32 recycled 2 cum 13 agree 0.9949 max_dlogit 0.847067 tail fc1 0.2724/0.6512/0.7238 fc2 0.0337/0.0607/0.0789
+2026-08-28 00:26:15,480 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:26:15,480 INFO src.training.trainer: [vanilla_ppo] iter 38: completed_eps=196  mean_return=1567.9  mean_len=239.0  in_progress=60  ip_return=1483.8  ip_len=243.2  clears=18  loss=10.0670  policy=0.1083  value=39.8501  entropy=0.9845
+2026-08-28 00:26:15,480 INFO src.training.trainer: [vanilla_ppo] iter 38 throughput: 3143 env-steps/s | 12573 NES-fps | 210x realtime | 19.55 s/iter
+2026-08-28 00:26:15,480 INFO src.training.trainer: [backward] iter 38: tau=0/784 (step 0 frame 0 gx 40) trailing 3/30=0.10 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 64/1504=0.043 | truncated 1921
+2026-08-28 00:26:35,022 INFO src.training.trainer: [redo] iter 39: dormant fc1 0/64 fc2 2/32 recycled 2 cum 15 agree 0.9917 max_dlogit 0.789528 tail fc1 0.3040/0.6326/0.7555 fc2 0.0337/0.0642/0.0801
+2026-08-28 00:26:35,023 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:26:35,023 INFO src.training.trainer: [vanilla_ppo] iter 39: completed_eps=190  mean_return=1491.3  mean_len=227.1  in_progress=60  ip_return=1732.1  ip_len=304.9  clears=22  loss=8.7199  policy=-0.0062  value=34.9212  entropy=1.0025
+2026-08-28 00:26:35,023 INFO src.training.trainer: [vanilla_ppo] iter 39 throughput: 3148 env-steps/s | 12590 NES-fps | 210x realtime | 19.52 s/iter
+2026-08-28 00:26:35,023 INFO src.training.trainer: [backward] iter 39: tau=0/784 (step 0 frame 0 gx 40) trailing 3/30=0.10 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 74/1604=0.046 | truncated 1971
+2026-08-28 00:26:54,575 INFO src.training.trainer: [redo] iter 40: dormant fc1 0/64 fc2 2/32 recycled 2 cum 17 agree 0.9968 max_dlogit 1.091334 tail fc1 0.2924/0.6535/0.7218 fc2 0.0394/0.0607/0.0776
+2026-08-28 00:26:54,575 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:26:54,575 INFO src.training.trainer: [vanilla_ppo] iter 40: completed_eps=186  mean_return=1544.3  mean_len=233.0  in_progress=60  ip_return=1681.3  ip_len=301.6  clears=21  loss=8.9593  policy=0.0401  value=35.6936  entropy=0.9691
+2026-08-28 00:26:54,575 INFO src.training.trainer: [vanilla_ppo] iter 40 throughput: 3145 env-steps/s | 12580 NES-fps | 210x realtime | 19.54 s/iter
+2026-08-28 00:26:54,575 INFO src.training.trainer: [backward] iter 40: tau=0/784 (step 0 frame 0 gx 40) trailing 7/30=0.23 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 83/1708=0.049 | truncated 2017
+2026-08-28 00:26:54,603 INFO src.training.checkpoint_manager: [vanilla_ppo] saved checkpoint: checkpoints/mario_1_1_v31_redo_t075_seed0/vanilla_ppo_iter_00040.pt
+2026-08-28 00:26:54,618 INFO src.training.checkpointing: [winner] Mario 1-1 v31 redo t075 seed0 new best entrance_trailing_rate=0.4667 (iter 40) -> checkpoints/mario_1_1_v31_redo_t075_seed0/winners/best.pt
+2026-08-28 00:27:14,230 INFO src.training.trainer: [redo] iter 41: dormant fc1 0/64 fc2 2/32 recycled 2 cum 19 agree 0.9929 max_dlogit 3.044905 tail fc1 0.3029/0.6489/0.7482 fc2 0.0356/0.0642/0.0805
+2026-08-28 00:27:14,230 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:27:14,231 INFO src.training.trainer: [vanilla_ppo] iter 41: completed_eps=181  mean_return=1550.9  mean_len=244.9  in_progress=60  ip_return=1672.9  ip_len=285.1  clears=23  loss=7.9852  policy=0.0191  value=31.8836  entropy=1.0396
+2026-08-28 00:27:14,231 INFO src.training.trainer: [vanilla_ppo] iter 41 throughput: 3132 env-steps/s | 12529 NES-fps | 209x realtime | 19.62 s/iter
+2026-08-28 00:27:14,231 INFO src.training.trainer: [backward] iter 41: tau=0/784 (step 0 frame 0 gx 40) trailing 5/30=0.17 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 94/1802=0.052 | truncated 2063
+2026-08-28 00:27:33,782 INFO src.training.trainer: [redo] iter 42: dormant fc1 0/64 fc2 2/32 recycled 2 cum 21 agree 0.9958 max_dlogit 0.531646 tail fc1 0.3352/0.6146/0.7424 fc2 0.0425/0.0687/0.0808
+2026-08-28 00:27:33,783 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:27:33,783 INFO src.training.trainer: [vanilla_ppo] iter 42: completed_eps=165  mean_return=1623.9  mean_len=250.4  in_progress=60  ip_return=1856.6  ip_len=335.5  clears=29  loss=7.8185  policy=0.0904  value=30.9308  entropy=0.9713
+2026-08-28 00:27:33,783 INFO src.training.trainer: [vanilla_ppo] iter 42 throughput: 3146 env-steps/s | 12583 NES-fps | 210x realtime | 19.53 s/iter
+2026-08-28 00:27:33,783 INFO src.training.trainer: [backward] iter 42: tau=0/784 (step 0 frame 0 gx 40) trailing 7/30=0.23 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 103/1893=0.054 | truncated 2110
+2026-08-28 00:27:53,288 INFO src.training.trainer: [redo] iter 43: dormant fc1 0/64 fc2 2/32 recycled 2 cum 23 agree 0.9885 max_dlogit 0.633500 tail fc1 0.3391/0.7182/0.7459 fc2 0.0409/0.0647/0.0830
+2026-08-28 00:27:53,288 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:27:53,288 INFO src.training.trainer: [vanilla_ppo] iter 43: completed_eps=142  mean_return=1824.7  mean_len=301.8  in_progress=60  ip_return=1761.2  ip_len=309.8  clears=33  loss=6.8109  policy=-0.0084  value=27.2959  entropy=0.9740
+2026-08-28 00:27:53,288 INFO src.training.trainer: [vanilla_ppo] iter 43 throughput: 3153 env-steps/s | 12614 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:27:53,288 INFO src.training.trainer: [backward] iter 43: tau=0/784 (step 0 frame 0 gx 40) trailing 9/30=0.30 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 123/1970=0.062 | truncated 2151
+2026-08-28 00:28:12,752 INFO src.training.trainer: [redo] iter 44: dormant fc1 0/64 fc2 2/32 recycled 2 cum 25 agree 0.9968 max_dlogit 1.418244 tail fc1 0.3625/0.6896/0.7401 fc2 0.0322/0.0588/0.0789
+2026-08-28 00:28:12,752 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:28:12,752 INFO src.training.trainer: [vanilla_ppo] iter 44: completed_eps=160  mean_return=1641.9  mean_len=247.8  in_progress=60  ip_return=2018.7  ip_len=363.2  clears=29  loss=7.6049  policy=0.0348  value=30.2989  entropy=0.9463
+2026-08-28 00:28:12,752 INFO src.training.trainer: [vanilla_ppo] iter 44 throughput: 3160 env-steps/s | 12641 NES-fps | 211x realtime | 19.44 s/iter
+2026-08-28 00:28:12,752 INFO src.training.trainer: [backward] iter 44: tau=0/784 (step 0 frame 0 gx 40) trailing 2/30=0.07 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 134/2057=0.065 | truncated 2196
+2026-08-28 00:28:32,259 INFO src.training.trainer: [redo] iter 45: dormant fc1 0/64 fc2 2/32 recycled 2 cum 27 agree 0.9956 max_dlogit 1.225784 tail fc1 0.2745/0.6542/0.7290 fc2 0.0378/0.0595/0.0791
+2026-08-28 00:28:32,259 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:28:32,259 INFO src.training.trainer: [vanilla_ppo] iter 45: completed_eps=145  mean_return=1696.7  mean_len=269.2  in_progress=60  ip_return=2077.2  ip_len=373.5  clears=36  loss=9.2869  policy=0.0606  value=36.9235  entropy=0.9430
+2026-08-28 00:28:32,260 INFO src.training.trainer: [vanilla_ppo] iter 45 throughput: 3153 env-steps/s | 12613 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:28:32,260 INFO src.training.trainer: [backward] iter 45: tau=0/784 (step 0 frame 0 gx 40) trailing 6/30=0.20 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 153/2147=0.071 | truncated 2235
+2026-08-28 00:28:51,845 INFO src.training.trainer: [redo] iter 46: dormant fc1 0/64 fc2 2/32 recycled 2 cum 29 agree 0.9951 max_dlogit 0.601260 tail fc1 0.3572/0.6403/0.7521 fc2 0.0377/0.0656/0.0837
+2026-08-28 00:28:51,845 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:28:51,845 INFO src.training.trainer: [vanilla_ppo] iter 46: completed_eps=130  mean_return=1892.9  mean_len=319.5  in_progress=60  ip_return=1793.9  ip_len=331.7  clears=40  loss=6.2671  policy=-0.1158  value=25.5497  entropy=0.9155
+2026-08-28 00:28:51,845 INFO src.training.trainer: [vanilla_ppo] iter 46 throughput: 3141 env-steps/s | 12562 NES-fps | 209x realtime | 19.56 s/iter
+2026-08-28 00:28:51,845 INFO src.training.trainer: [backward] iter 46: tau=0/784 (step 0 frame 0 gx 40) trailing 12/30=0.40 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 176/2223=0.079 | truncated 2273
+2026-08-28 00:29:11,405 INFO src.training.trainer: [redo] iter 47: dormant fc1 0/64 fc2 2/32 recycled 2 cum 31 agree 0.9978 max_dlogit 1.072734 tail fc1 0.3128/0.6710/0.7182 fc2 0.0317/0.0633/0.0844
+2026-08-28 00:29:11,405 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:29:11,405 INFO src.training.trainer: [vanilla_ppo] iter 47: completed_eps=118  mean_return=1933.6  mean_len=313.5  in_progress=60  ip_return=2150.5  ip_len=407.5  clears=38  loss=7.6648  policy=0.0623  value=30.4282  entropy=0.9152
+2026-08-28 00:29:11,406 INFO src.training.trainer: [vanilla_ppo] iter 47 throughput: 3145 env-steps/s | 12579 NES-fps | 210x realtime | 19.54 s/iter
+2026-08-28 00:29:11,406 INFO src.training.trainer: [backward] iter 47: tau=0/784 (step 0 frame 0 gx 40) trailing 9/30=0.30 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 191/2297=0.083 | truncated 2313
+2026-08-28 00:29:30,844 INFO src.training.trainer: [redo] iter 48: dormant fc1 0/64 fc2 2/32 recycled 2 cum 33 agree 0.9934 max_dlogit 2.303501 tail fc1 0.2236/0.6930/0.7431 fc2 0.0339/0.0653/0.0861
+2026-08-28 00:29:30,844 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:29:30,844 INFO src.training.trainer: [vanilla_ppo] iter 48: completed_eps=105  mean_return=2102.2  mean_len=386.9  in_progress=60  ip_return=1801.6  ip_len=346.9  clears=46  loss=5.4963  policy=-0.0056  value=22.0260  entropy=0.9240
+2026-08-28 00:29:30,844 INFO src.training.trainer: [vanilla_ppo] iter 48 throughput: 3164 env-steps/s | 12658 NES-fps | 211x realtime | 19.42 s/iter
+2026-08-28 00:29:30,845 INFO src.training.trainer: [backward] iter 48: tau=0/784 (step 0 frame 0 gx 40) trailing 14/30=0.47 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 216/2367=0.091 | truncated 2351
+2026-08-28 00:29:50,349 INFO src.training.trainer: [redo] iter 49: dormant fc1 0/64 fc2 2/32 recycled 2 cum 35 agree 0.9946 max_dlogit 1.968385 tail fc1 0.2773/0.6688/0.7265 fc2 0.0394/0.0664/0.0879
+2026-08-28 00:29:50,350 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:29:50,350 INFO src.training.trainer: [vanilla_ppo] iter 49: completed_eps=107  mean_return=2123.4  mean_len=382.0  in_progress=60  ip_return=1830.7  ip_len=342.8  clears=48  loss=5.4006  policy=-0.0439  value=21.7958  entropy=0.8846
+2026-08-28 00:29:50,350 INFO src.training.trainer: [vanilla_ppo] iter 49 throughput: 3154 env-steps/s | 12614 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:29:50,350 INFO src.training.trainer: [backward] iter 49: tau=0/784 (step 0 frame 0 gx 40) trailing 11/30=0.37 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 241/2437=0.099 | truncated 2392
+2026-08-28 00:30:10,039 INFO src.training.trainer: [redo] iter 50: dormant fc1 0/64 fc2 2/32 recycled 2 cum 37 agree 0.9949 max_dlogit 0.930086 tail fc1 0.3303/0.6824/0.7364 fc2 0.0362/0.0749/0.0853
+2026-08-28 00:30:10,039 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:30:10,039 INFO src.training.trainer: [vanilla_ppo] iter 50: completed_eps=117  mean_return=1968.3  mean_len=327.5  in_progress=60  ip_return=2078.3  ip_len=385.5  clears=42  loss=6.5879  policy=0.0135  value=26.3158  entropy=0.9224
+2026-08-28 00:30:10,039 INFO src.training.trainer: [vanilla_ppo] iter 50 throughput: 3124 env-steps/s | 12496 NES-fps | 208x realtime | 19.67 s/iter
+2026-08-28 00:30:10,039 INFO src.training.trainer: [backward] iter 50: tau=0/784 (step 0 frame 0 gx 40) trailing 11/30=0.37 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 261/2510=0.104 | truncated 2432
+2026-08-28 00:30:10,067 INFO src.training.checkpoint_manager: [vanilla_ppo] saved checkpoint: checkpoints/mario_1_1_v31_redo_t075_seed0/vanilla_ppo_iter_00050.pt
+2026-08-28 00:30:10,081 INFO src.training.checkpointing: [winner] Mario 1-1 v31 redo t075 seed0 new best entrance_trailing_rate=0.7667 (iter 50) -> checkpoints/mario_1_1_v31_redo_t075_seed0/winners/best.pt
+2026-08-28 00:30:29,616 INFO src.training.trainer: [redo] iter 51: dormant fc1 0/64 fc2 2/32 recycled 2 cum 39 agree 0.9954 max_dlogit 0.846205 tail fc1 0.2985/0.6387/0.6753 fc2 0.0388/0.0610/0.0876
+2026-08-28 00:30:29,616 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:30:29,616 INFO src.training.trainer: [vanilla_ppo] iter 51: completed_eps=110  mean_return=2014.3  mean_len=346.5  in_progress=60  ip_return=2047.8  ip_len=388.7  clears=46  loss=7.7749  policy=0.1363  value=30.5722  entropy=0.8914
+2026-08-28 00:30:29,616 INFO src.training.trainer: [vanilla_ppo] iter 51 throughput: 3145 env-steps/s | 12581 NES-fps | 210x realtime | 19.53 s/iter
+2026-08-28 00:30:29,616 INFO src.training.trainer: [backward] iter 51: tau=0/784 (step 0 frame 0 gx 40) trailing 12/30=0.40 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 282/2575=0.110 | truncated 2470
+2026-08-28 00:30:49,175 INFO src.training.trainer: [redo] iter 52: dormant fc1 0/64 fc2 2/32 recycled 2 cum 41 agree 0.9951 max_dlogit 0.486984 tail fc1 0.3435/0.5892/0.6976 fc2 0.0301/0.0601/0.0850
+2026-08-28 00:30:49,175 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:30:49,175 INFO src.training.trainer: [vanilla_ppo] iter 52: completed_eps=114  mean_return=2004.7  mean_len=335.0  in_progress=60  ip_return=2131.9  ip_len=387.4  clears=48  loss=7.5420  policy=0.1105  value=29.7433  entropy=0.8736
+2026-08-28 00:30:49,175 INFO src.training.trainer: [vanilla_ppo] iter 52 throughput: 3145 env-steps/s | 12580 NES-fps | 210x realtime | 19.54 s/iter
+2026-08-28 00:30:49,175 INFO src.training.trainer: [backward] iter 52: tau=0/784 (step 0 frame 0 gx 40) trailing 11/30=0.37 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 306/2643=0.116 | truncated 2507
+2026-08-28 00:31:08,814 INFO src.training.trainer: [redo] iter 53: dormant fc1 0/64 fc2 2/32 recycled 2 cum 43 agree 0.9956 max_dlogit 0.761772 tail fc1 0.2828/0.6424/0.7250 fc2 0.0301/0.0588/0.0858
+2026-08-28 00:31:08,814 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:31:08,815 INFO src.training.trainer: [vanilla_ppo] iter 53: completed_eps=107  mean_return=2128.0  mean_len=358.8  in_progress=60  ip_return=2104.2  ip_len=384.1  clears=48  loss=6.3693  policy=0.0105  value=25.4531  entropy=0.9013
+2026-08-28 00:31:08,815 INFO src.training.trainer: [vanilla_ppo] iter 53 throughput: 3132 env-steps/s | 12528 NES-fps | 209x realtime | 19.62 s/iter
+2026-08-28 00:31:08,815 INFO src.training.trainer: [backward] iter 53: tau=0/784 (step 0 frame 0 gx 40) trailing 13/30=0.43 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 328/2704=0.121 | truncated 2540
+2026-08-28 00:31:28,457 INFO src.training.trainer: [redo] iter 54: dormant fc1 0/64 fc2 2/32 recycled 2 cum 45 agree 0.9963 max_dlogit 0.466332 tail fc1 0.2543/0.6439/0.7006 fc2 0.0328/0.0582/0.0828
+2026-08-28 00:31:28,457 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:31:28,457 INFO src.training.trainer: [vanilla_ppo] iter 54: completed_eps=93  mean_return=2458.7  mean_len=445.9  in_progress=60  ip_return=1902.6  ip_len=332.9  clears=52  loss=6.7877  policy=-0.0282  value=27.2815  entropy=0.8929
+2026-08-28 00:31:28,457 INFO src.training.trainer: [vanilla_ppo] iter 54 throughput: 3132 env-steps/s | 12526 NES-fps | 209x realtime | 19.62 s/iter
+2026-08-28 00:31:28,457 INFO src.training.trainer: [backward] iter 54: tau=0/784 (step 0 frame 0 gx 40) trailing 15/30=0.50 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 353/2760=0.128 | truncated 2575
+2026-08-28 00:31:47,999 INFO src.training.trainer: [redo] iter 55: dormant fc1 0/64 fc2 2/32 recycled 2 cum 47 agree 0.9922 max_dlogit 0.902809 tail fc1 0.2870/0.6407/0.6940 fc2 0.0345/0.0591/0.0831
+2026-08-28 00:31:47,999 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:31:47,999 INFO src.training.trainer: [vanilla_ppo] iter 55: completed_eps=102  mean_return=2282.9  mean_len=409.3  in_progress=60  ip_return=1844.7  ip_len=328.1  clears=52  loss=5.2875  policy=-0.0041  value=21.1832  entropy=0.8414
+2026-08-28 00:31:47,999 INFO src.training.trainer: [vanilla_ppo] iter 55 throughput: 3148 env-steps/s | 12591 NES-fps | 210x realtime | 19.52 s/iter
+2026-08-28 00:31:47,999 INFO src.training.trainer: [backward] iter 55: tau=0/784 (step 0 frame 0 gx 40) trailing 14/30=0.47 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 380/2816=0.135 | truncated 2615
+2026-08-28 00:32:07,645 INFO src.training.trainer: [redo] iter 56: dormant fc1 0/64 fc2 2/32 recycled 2 cum 49 agree 0.9966 max_dlogit 1.208263 tail fc1 0.3361/0.5729/0.6966 fc2 0.0397/0.0631/0.0869
+2026-08-28 00:32:07,645 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:32:07,645 INFO src.training.trainer: [vanilla_ppo] iter 56: completed_eps=89  mean_return=2438.0  mean_len=447.8  in_progress=60  ip_return=1985.9  ip_len=359.7  clears=52  loss=4.9441  policy=-0.0516  value=19.9991  entropy=0.8283
+2026-08-28 00:32:07,645 INFO src.training.trainer: [vanilla_ppo] iter 56 throughput: 3131 env-steps/s | 12523 NES-fps | 209x realtime | 19.62 s/iter
+2026-08-28 00:32:07,645 INFO src.training.trainer: [backward] iter 56: tau=0/784 (step 0 frame 0 gx 40) trailing 13/30=0.43 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 408/2869=0.142 | truncated 2655
+2026-08-28 00:32:27,360 INFO src.training.trainer: [redo] iter 57: dormant fc1 0/64 fc2 2/32 recycled 2 cum 51 agree 0.9968 max_dlogit 0.897191 tail fc1 0.3414/0.5993/0.7078 fc2 0.0328/0.0624/0.0871
+2026-08-28 00:32:27,360 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:32:27,360 INFO src.training.trainer: [vanilla_ppo] iter 57: completed_eps=92  mean_return=2368.2  mean_len=419.2  in_progress=60  ip_return=2065.7  ip_len=381.2  clears=52  loss=4.3432  policy=-0.0587  value=17.6240  entropy=0.8179
+2026-08-28 00:32:27,360 INFO src.training.trainer: [vanilla_ppo] iter 57 throughput: 3120 env-steps/s | 12481 NES-fps | 208x realtime | 19.69 s/iter
+2026-08-28 00:32:27,360 INFO src.training.trainer: [backward] iter 57: tau=0/784 (step 0 frame 0 gx 40) trailing 15/30=0.50 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 432/2922=0.148 | truncated 2694
+2026-08-28 00:32:46,859 INFO src.training.trainer: [redo] iter 58: dormant fc1 0/64 fc2 2/32 recycled 2 cum 53 agree 0.9946 max_dlogit 0.840128 tail fc1 0.3531/0.6067/0.7159 fc2 0.0395/0.0606/0.0836
+2026-08-28 00:32:46,859 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:32:46,859 INFO src.training.trainer: [vanilla_ppo] iter 58: completed_eps=100  mean_return=2367.5  mean_len=417.8  in_progress=60  ip_return=1909.6  ip_len=327.8  clears=49  loss=4.0954  policy=-0.0869  value=16.7443  entropy=0.7464
+2026-08-28 00:32:46,859 INFO src.training.trainer: [vanilla_ppo] iter 58 throughput: 3155 env-steps/s | 12618 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:32:46,859 INFO src.training.trainer: [backward] iter 58: tau=0/784 (step 0 frame 0 gx 40) trailing 15/30=0.50 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 455/2982=0.153 | truncated 2729
+2026-08-28 00:33:06,357 INFO src.training.trainer: [redo] iter 59: dormant fc1 0/64 fc2 2/32 recycled 2 cum 55 agree 0.9922 max_dlogit 0.639468 tail fc1 0.3282/0.6169/0.7023 fc2 0.0287/0.0680/0.0839
+2026-08-28 00:33:06,357 INFO src.training.trainer: [redo] recycled unit indices: fc1=[] fc2=[5, 16]
+2026-08-28 00:33:06,357 INFO src.training.trainer: [vanilla_ppo] iter 59: completed_eps=101  mean_return=2404.9  mean_len=436.8  in_progress=60  ip_return=1746.0  ip_len=288.7  clears=53  loss=5.0616  policy=-0.0301  value=20.3819  entropy=0.7494
+2026-08-28 00:33:06,358 INFO src.training.trainer: [vanilla_ppo] iter 59 throughput: 3155 env-steps/s | 12618 NES-fps | 210x realtime | 19.48 s/iter
+2026-08-28 00:33:06,358 INFO src.training.trainer: [backward] iter 59: tau=0/784 (step 0 frame 0 gx 40) trailing 15/30=0.50 (advance at >=0.20 over 30) advances=20  AT-ENTRANCE | entrance 484/3041=0.159 | truncated 2767
