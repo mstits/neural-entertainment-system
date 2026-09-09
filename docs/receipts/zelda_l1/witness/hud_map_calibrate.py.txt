@@ -1,0 +1,228 @@
+"""Does a current-room marker exist on the sprite layer of the committed
+Level 1 states, and if it does, what is the affine map from panel cell to the
+odometer lattice?
+
+NOT YET EXECUTED. This file is committed as the method, not as a result. The
+box it was written on was running two Forge grant blocks at load 6.8, above
+the driver's 4.0 launch bar, so no emulator was opened, no state was loaded
+and no image was decoded. `map/calibration_run5.json` therefore does not
+exist yet; the run below produces it, and until it has run nothing in this
+tree claims a marker was seen or was not seen. Section 4.1 of the charter
+states the open question this answers, and it is stated as a question there.
+
+WHAT IT READS, AND WHY EVERY BYTE IS FRAME DATA.
+
+* `peek_nametables()` (`nes_core/src/python.rs:811-816`, "Hardware surface,
+  same purity class as pixels and OAM"): the 50 panel tile bytes, read from
+  the banked state BEFORE any step, so the tiles belong to the state that was
+  saved and not to a frame the PPU drew afterwards.
+* `peek_oam()` (`python.rs:822-826`, 64 sprites of y, tile, attr, x): the
+  entries whose sprite box intersects the panel rectangle. Tile and attr are
+  carried through for equality between phases and for the palette class in
+  the low two attr bits. No tile index is looked up.
+* `get_frame()` (`python.rs:828`): the panel rectangle's pixels. The frame is
+  read AFTER a no-op step, because a frame read straight after `load_state`
+  is one the PPU has not drawn yet; that is the committed frame test's own
+  finding and its own remedy
+  (`docs/receipts/zelda_l1/run6/cell1/rooms_frame_test.py.txt`, docstring of
+  `read`).
+* `meta.bbox` from the committed `run5/room_index.json`: the PPU scroll
+  odometer's bounding box for each ordinal (`python.rs:765-796`), read out of
+  a JSON receipt a run already wrote, never re-derived from CPU RAM.
+* The save-state blobs themselves are loaded into the emulator and never
+  inspected. No byte of a state is read as a value.
+
+No CPU RAM address is read, in particular not the quarantined win chain.
+
+TWO PHASES, BECAUSE A MARKER MAY BLINK. Each state is stepped twice with the
+no-op action and read after each step, so a sprite that is hidden on one
+frame of a blink cycle has a second chance to appear. Two phases may still
+not be enough if the marker's blink period is longer than that; the receipt
+records how many phases were tried, so a null result is a measurement of a
+declared effort rather than a shrug.
+
+ATTRIBUTION IS SELF-VERIFYING. Each exemplar blob is attributed to an ordinal
+by the sha256 of its raw RGB frame at phase 0, matched against the
+`frame_raw_rgb_sha256` field `run5/frames_manifest.json` already committed
+for that ordinal. A blob matching nothing is counted and reported as
+unattributed rather than guessed at. This also re-checks the manifest: if the
+frames no longer reproduce, every blob comes back unattributed and the
+receipt says so instead of quietly pairing the wrong room with the wrong
+odometer point.
+
+WHAT IT CANNOT DO. It cannot calibrate the Triforce marker or the compass
+marker, because no committed state holds the compass and no committed state
+has ever shown the Triforce. Every object it writes carries
+`calibration: uncalibrated_no_positive_control` for that reason. The fixture
+that lifts it is the human-played tape described in section 2 of the charter,
+whose standing is declared knowledge admitted for calibration and named as
+such in every report, never the tape a claim cites.
+
+    REPO=/path/to/repo python hud_map_calibrate.py.txt
+
+Writes `docs/receipts/zelda_l1/witness/map/calibration_run5.json` and nothing
+else. Takes no arguments: the run it reads is fixed.
+"""
+import base64
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+REPO = Path(os.environ.get("REPO") or Path(__file__).resolve().parents[4])
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "scripts"))
+import yaml                                  # noqa: E402
+import nes_core                              # noqa: E402
+import zelda_hud_map as HM                   # noqa: E402
+
+ROM = REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"
+PROFILE = REPO / "configs/zelda_l1_roomgraph.yaml"
+RUN5 = REPO / "docs/receipts/zelda_l1/run5"
+ROOT_STATE = REPO / "docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+DEST = REPO / "docs/receipts/zelda_l1/witness/map/calibration_run5.json"
+
+PHASES = 2
+COMMITTED_ROWS = (-724, -905, -1086)
+
+PURITY = ("reads get_frame, peek_nametables, peek_oam; the odometer bbox from "
+          "the committed room_index.json; no CPU RAM address")
+
+
+def sha256_of(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def read_state(env, blob):
+    """One state, two no-op phases. Nametables before the first step so the
+    tiles are the banked state's; frame and OAM after each step so the PPU
+    has drawn."""
+    env.load_state(blob)
+    nt = bytes(env.peek_nametables())
+    phases = []
+    for phase in range(PHASES):
+        env.step(0)
+        oam = bytes(env.peek_oam())
+        frame = env.get_frame()
+        phases.append({
+            "phase": phase,
+            "frame_raw_rgb_sha256": sha256_of(frame.tobytes()),
+            "panel_oam": HM.panel_oam(oam),
+            "markers": HM.markers(frame, oam),
+        })
+    return {
+        "state_sha256": sha256_of(blob),
+        "panel_tiles": HM.panel_tiles(nt),
+        "phases": phases,
+    }
+
+
+def first_marker(reading):
+    """The first non-furniture component seen in any phase, sprite layer
+    preferred. Returns None when both phases saw nothing, which is the
+    honest reading on a blink that hid the sprite in both."""
+    for phase in reading["phases"]:
+        for layer in ("sprite_layer", "tile_layer"):
+            if phase["markers"][layer]:
+                comp = phase["markers"][layer][0]
+                return {"phase": phase["phase"], "layer": layer,
+                        "cell": comp["cell"], "centroid": comp["centroid"],
+                        "area": comp["area"], "mean_rgb": comp["mean_rgb"]}
+    return None
+
+
+def main():
+    print("[purity] " + PURITY)
+    cfg = yaml.safe_load(PROFILE.read_text())
+    env = nes_core.NESEnvironment(str(ROM), frame_skip=int(cfg["frame_skip"]))
+    env.set_odometer_enabled(True)
+
+    index = json.loads((RUN5 / "room_index.json").read_text())
+    manifest = json.loads((RUN5 / "frames_manifest.json").read_text())
+    by_frame_sha = {manifest["root"]["frame_raw_rgb_sha256"]: int(manifest["root"]["ordinal"])}
+    for ordinal, entry in manifest["ordinals"].items():
+        by_frame_sha[entry["frame_raw_rgb_sha256"]] = int(ordinal)
+
+    states = [("root", ROOT_STATE.read_bytes())]
+    seen = {states[0][1]}
+    for src, dsts in (index.get("adj") or {}).items():
+        for dst, edge in dsts.items():
+            blob = edge.get("exemplar_state")
+            if not blob:
+                continue
+            raw = base64.b64decode(blob)
+            if raw in seen:
+                continue
+            seen.add(raw)
+            states.append(("edge_%s_%s" % (src, dst), raw))
+
+    readings, unattributed = {}, []
+    for name, blob in states:
+        r = read_state(env, blob)
+        r["source"] = name
+        ordinal = by_frame_sha.get(r["phases"][0]["frame_raw_rgb_sha256"])
+        r["ordinal"] = ordinal
+        r["attributed_via"] = "frame_raw_rgb_sha256" if ordinal is not None else None
+        r["marker"] = first_marker(r)
+        if ordinal is None:
+            unattributed.append(r)
+        else:
+            readings.setdefault(ordinal, r)
+
+    with_frames = sorted(int(k) for k in manifest["ordinals"])
+    at_rest = HM.at_rest_points(index["meta"], with_frames)
+
+    pairs, unpaired = [], []
+    for ordinal, point in sorted(at_rest["at_rest_on_lattice"].items()):
+        r = readings.get(ordinal)
+        if r is None or r["marker"] is None:
+            unpaired.append(ordinal)
+            continue
+        pairs.append((tuple(r["marker"]["cell"]), tuple(point)))
+
+    fit = HM.fit_lattice(pairs)
+    placed = None
+    if fit.get("status") == "ok" and pairs:
+        placed = {str(o): HM.place(readings[o]["marker"]["cell"], fit,
+                                   committed_rows=COMMITTED_ROWS)
+                  for o in sorted(at_rest["at_rest_on_lattice"])
+                  if readings.get(o) and readings[o]["marker"]}
+
+    out = {
+        "purity": PURITY,
+        "calibration": HM.CALIBRATION,
+        "triforce_marker": None,
+        "triforce_marker_note": (
+            "no committed state has ever shown one; awaits the positive-control "
+            "tape under docs/receipts/zelda_l1/witness/positive_control/"),
+        "phases_tried_per_state": PHASES,
+        "rom_sha256": sha256_of(ROM.read_bytes()),
+        "profile": str(PROFILE.relative_to(REPO)),
+        "frame_skip": int(cfg["frame_skip"]),
+        "root_state_sha256": sha256_of(ROOT_STATE.read_bytes()),
+        "room_index_sha256": sha256_of((RUN5 / "room_index.json").read_bytes()),
+        "frames_manifest_sha256": sha256_of((RUN5 / "frames_manifest.json").read_bytes()),
+        "n_states_read": len(states),
+        "n_attributed": len(readings),
+        "n_unattributed": len(unattributed),
+        "at_rest": at_rest,
+        "ordinals_at_rest_without_a_marker": unpaired,
+        "pairs": [[list(c), list(p)] for c, p in pairs],
+        "fit": fit,
+        "placed": placed,
+        "per_state": {str(k): v for k, v in sorted(readings.items())},
+        "unattributed": unattributed,
+    }
+    DEST.parent.mkdir(parents=True, exist_ok=True)
+    DEST.write_text(json.dumps(out, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in out.items()
+                      if k not in ("per_state", "unattributed", "at_rest")},
+                     indent=2))
+    if not pairs:
+        print("[result] no marker in any phase on any state: H2 is not "
+              "confirmed and the reader's first surface stays open")
+
+
+if __name__ == "__main__":
+    main()
