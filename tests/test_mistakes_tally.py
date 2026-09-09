@@ -114,3 +114,11 @@ def test_check_enforcement_rejects_regression_to_a_value_the_cell_records_as_his
     n, cat, msg = problems[0]
     assert (n, cat) == (1, "inert-treatment")
     assert "`THRESHOLD` = 3" in msg and "[5]" in msg
+
+
+def test_heading_without_separator_is_an_entry():
+    """A heading of the form '## 2026-09-09 [process] title' counts; the dash after the date is optional."""
+    m = mt.HDR.match("## 2026-09-09 [process] a heading with no separator")
+    assert m and m.group(2) == "process"
+    m2 = mt.HDR.match("## 2026-09-08 \u2014 [false-alarm] an older heading")
+    assert m2 and m2.group(2) == "false-alarm"
