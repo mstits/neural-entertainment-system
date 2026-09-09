@@ -1,0 +1,204 @@
+{
+  "rom": "roms/Legend of Zelda, The (USA) (Rev A).nes",
+  "root_state": "docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin",
+  "per_cell": {
+    "R7-1": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell1/rooms_frame_test.json",
+      "committed_sha256": "979296dc7cea4b74e2b03aacda43d4ee7f21963153a005476c3f4e3f4e8d0d82",
+      "committed_index_sha256": "70287ddebf28293c8f3e3e58f5c0a758dac9eff9a4785e52f6243a1ad0379397",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        21,
+        22,
+        24,
+        25,
+        26,
+        27,
+        29,
+        30,
+        32,
+        33,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "979296dc7cea4b74e2b03aacda43d4ee7f21963153a005476c3f4e3f4e8d0d82",
+        "byte_identical": true
+      }
+    },
+    "R7-2": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell2/rooms_frame_test.json",
+      "committed_sha256": "aea423a2119ca92952d43f686422bcae98a709bbd9f67b32be8ed09a5ed8f163",
+      "committed_index_sha256": "d5089082473f3c2cf22ee1508017a2db296aa6d80096faade0d41e7a90d3fcab",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "aea423a2119ca92952d43f686422bcae98a709bbd9f67b32be8ed09a5ed8f163",
+        "byte_identical": true
+      }
+    },
+    "R7-3": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell3/rooms_frame_test.json",
+      "committed_sha256": "6f75a61606d146bac3264e289574678232b3d46fd85c75903e8c49be33519e55",
+      "committed_index_sha256": "d276d91a893f0948e8740ed4be254163ef1a885ecabd817efd4192543255d310",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11,
+        12
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "6f75a61606d146bac3264e289574678232b3d46fd85c75903e8c49be33519e55",
+        "byte_identical": true
+      }
+    },
+    "R7-4": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell4/rooms_frame_test.json",
+      "committed_sha256": "a7e820062e2e693470e10e32910d3b8ecb5b4df3bcdfe2dddc8249d2688e5b25",
+      "committed_index_sha256": "1395a4bd792ef680d0cf862d29e4d077faba38b03039c95e3122501cbeebd644",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        9,
+        10,
+        11,
+        12
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "a7e820062e2e693470e10e32910d3b8ecb5b4df3bcdfe2dddc8249d2688e5b25",
+        "byte_identical": true
+      }
+    },
+    "R7-5": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell5/rooms_frame_test.json",
+      "committed_sha256": "1a19f479744f5663c46689afbc74d29b529c2df7016b30d79c7ed9664abc4c62",
+      "committed_index_sha256": "db6a41e03b71f1a9619f3afcbd4cc305b88cf6c1c9d429fc2c7cc09705818747",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        2,
+        3,
+        5,
+        6,
+        10,
+        11,
+        12
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "1a19f479744f5663c46689afbc74d29b529c2df7016b30d79c7ed9664abc4c62",
+        "byte_identical": true
+      }
+    },
+    "R7-6": {
+      "committed_frame_test": "receipts/zelda_l1/run7/cell6/rooms_frame_test.json",
+      "committed_sha256": "2b8abc26200119f45895adda5db62c8281dda2dfeb523e4710d64eb6c4244eff",
+      "committed_index_sha256": "fac69bed90c98100894519432244fe416a01213ea649a37a276da2f8529d9787",
+      "committed_root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+      "dungeon_ordinals": [
+        0,
+        2,
+        4,
+        7,
+        8,
+        10,
+        11,
+        12
+      ],
+      "pass_a_committed_index": {
+        "ran": true,
+        "fields_compared": 22,
+        "fields_differing_other_than_index": [],
+        "index_sha256_matches": true,
+        "identical_apart_from_the_index_path": true
+      },
+      "pass_b_scratch_index": {
+        "ran": true,
+        "sha256": "2b8abc26200119f45895adda5db62c8281dda2dfeb523e4710d64eb6c4244eff",
+        "byte_identical": true
+      }
+    }
+  },
+  "failed_assertions": [],
+  "status": "OK"
+}

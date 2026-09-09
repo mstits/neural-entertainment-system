@@ -1,0 +1,14 @@
+R7-1 sig_kept    samples=16 mean=6.725 min=1.46 max=9.13 during_mean=7.1729 report_agrees=True
+R7-2 sig_deleted samples=16 mean=7.645 min=6.06 max=8.91 during_mean=7.8371 report_agrees=True
+R7-3 sig_kept    samples=16 mean=7.5081 min=6.06 max=8.69 during_mean=7.705 report_agrees=True
+R7-4 sig_deleted samples=16 mean=7.5806 min=6.2 max=8.9 during_mean=7.7114 report_agrees=True
+R7-5 sig_kept    samples=16 mean=7.3725 min=5.29 max=9.54 during_mean=7.5386 report_agrees=True
+R7-6 sig_deleted samples=16 mean=9.5056 min=6.55 max=16.45 during_mean=9.8736 report_agrees=True
+arm sig_kept    ['R7-1', 'R7-3', 'R7-5'] mean_of_cell_means=7.2019 launch_to_exit=7.4722
+arm sig_deleted ['R7-2', 'R7-4', 'R7-6'] mean_of_cell_means=8.2437 launch_to_exit=8.474
+arm mean gap all lines      = 1.0418 against limit 2.0
+arm mean gap launch to exit = 1.0018 against limit 2.0
+highest single 1-minute reading = 16.45 against excursion threshold 39.8
+cells with an excursion = []
+limitation 1 verdict NOT CONTAMINATED, cells to re-run []
+status OK failed assertions 0

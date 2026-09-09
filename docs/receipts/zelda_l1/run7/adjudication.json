@@ -1,0 +1,459 @@
+{
+  "run": "zelda_l1 run 7",
+  "ledger_line": "EXHIBITION",
+  "registration_addendum": {
+    "room_bias": "0.25",
+    "minimum_detectable_effect": 5.235315,
+    "registration": "docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md",
+    "registration_sha256": "7b6a939e739662b9d96f42e828b3acb0fb67feb6230553fabe26b8da1bf6ea3a"
+  },
+  "solver_sha256_across_cells": [
+    "2fa736206da005971952551b829b6c7b3863d2097895d252d0f416cef68acbc5"
+  ],
+  "baselines_rederived_before_any_run7_number": {
+    "run2_registered": {
+      "n60": 30,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 2,
+      "F1b_points": [
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        23
+      ],
+      "deepest_confirmed_ordinal": 25,
+      "deepest_confirmed_distance": 4,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 3.0
+    },
+    "run3": {
+      "n60": 12,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 5,
+      "at_rest_lit_ordinals": 7,
+      "ordinals_per_screen": 2.3333
+    },
+    "run4": {
+      "n60": 13,
+      "lit_level_1_at_60": 9,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        9
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 6,
+      "at_rest_lit_ordinals": 7,
+      "ordinals_per_screen": 2.3333,
+      "committed_report_agrees": true
+    },
+    "run5": {
+      "n60": 10,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        4
+      ],
+      "deepest_confirmed_ordinal": 9,
+      "deepest_confirmed_distance": 5,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0,
+      "committed_report_agrees": true
+    },
+    "R6-1": {
+      "arm": "off",
+      "F1b_at_60": 2,
+      "cells": 28614,
+      "depth": 4,
+      "lit_level_1_at_60": 7,
+      "moving_ordinals": 1,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 3.0
+    },
+    "R6-2": {
+      "arm": "on",
+      "F1b_at_60": 7,
+      "cells": 34259,
+      "depth": 11,
+      "lit_level_1_at_60": 32,
+      "moving_ordinals": 12,
+      "at_rest_lit_ordinals": 20,
+      "ordinals_per_screen": 2.8571
+    },
+    "R6-3": {
+      "arm": "off",
+      "F1b_at_60": 3,
+      "cells": 25543,
+      "depth": 5,
+      "lit_level_1_at_60": 9,
+      "moving_ordinals": 4,
+      "at_rest_lit_ordinals": 5,
+      "ordinals_per_screen": 1.6667
+    },
+    "R6-4": {
+      "arm": "on",
+      "F1b_at_60": 3,
+      "cells": 24053,
+      "depth": 6,
+      "lit_level_1_at_60": 10,
+      "moving_ordinals": 4,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0
+    },
+    "R6-5": {
+      "arm": "off",
+      "F1b_at_60": 4,
+      "cells": 26874,
+      "depth": 5,
+      "lit_level_1_at_60": 13,
+      "moving_ordinals": 5,
+      "at_rest_lit_ordinals": 8,
+      "ordinals_per_screen": 2.0
+    },
+    "R6-6": {
+      "arm": "on",
+      "F1b_at_60": 3,
+      "cells": 27861,
+      "depth": 3,
+      "lit_level_1_at_60": 8,
+      "moving_ordinals": 2,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0
+    }
+  },
+  "primary": {
+    "definition": "distinct at-rest lit LEVEL-1 screens at 60 minutes, F1b, by the run 4 frame test",
+    "cell_values": {
+      "R7-1": 7,
+      "R7-2": 3,
+      "R7-3": 3,
+      "R7-4": 3,
+      "R7-5": 3,
+      "R7-6": 3
+    },
+    "arm_kept": {
+      "cells": [
+        "R7-1",
+        "R7-3",
+        "R7-5"
+      ],
+      "values": [
+        7,
+        3,
+        3
+      ],
+      "mean": 4.333333333333333,
+      "sd": 2.309401076758503
+    },
+    "arm_deleted": {
+      "cells": [
+        "R7-2",
+        "R7-4",
+        "R7-6"
+      ],
+      "values": [
+        3,
+        3,
+        3
+      ],
+      "mean": 3.0,
+      "sd": 0.0
+    },
+    "difference_deleted_minus_kept": -1.333333333333333,
+    "degeneracy": {
+      "all_six_the_same": false,
+      "both_arm_sds_zero": false,
+      "exactly_one_arm_sd_zero": true,
+      "mode": "one-sd-zero"
+    },
+    "welch": {
+      "se": 1.3333333333333333,
+      "t": -0.9999999999999998,
+      "dof": 2.0,
+      "p_two_sided": 0.4226497308103746,
+      "t_quantile_0975": 4.302652729749456
+    },
+    "ci95": [
+      -7.07020363966594,
+      4.403536972999274
+    ],
+    "paired_secondary": {
+      "differences": [
+        -4,
+        0,
+        0
+      ],
+      "mean": -1.3333333333333333,
+      "sd": 2.3094010767585034,
+      "se": 1.3333333333333335,
+      "t": -0.9999999999999999,
+      "dof": 2,
+      "p_two_sided": 0.4226497308103746,
+      "ci95": [
+        -7.070203639665941,
+        4.403536972999275
+      ]
+    },
+    "registered_minimum_detectable_effect": 5.235315
+  },
+  "mechanism": {
+    "cells_by_cell": {
+      "R7-1": 33669,
+      "R7-2": 5465,
+      "R7-3": 24173,
+      "R7-4": 7640,
+      "R7-5": 27905,
+      "R7-6": 8047
+    },
+    "sig_collapse_by_cell": {
+      "R7-1": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell1/run7/R7-1/traces.pkl",
+        "traces_pkl_sha256": "f6143d5861c7f7999a46befe146499a7bbd53cacff9c7778f57b5b3d93959680",
+        "keys": 33669,
+        "distinct_keys": 33669,
+        "distinct_keys_sig_zeroed": 10589,
+        "factor": 3.1796,
+        "distinct_sig_values": 16
+      },
+      "R7-2": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell2/run7/R7-2/traces.pkl",
+        "traces_pkl_sha256": "04a702c4c168471a634ebb90d4a3ec5a2a0424f59c25b86bf3a6340e71c0865d",
+        "keys": 5465,
+        "distinct_keys": 5465,
+        "distinct_keys_sig_zeroed": 5465,
+        "factor": 1.0,
+        "distinct_sig_values": 1
+      },
+      "R7-3": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell3/run7/R7-3/traces.pkl",
+        "traces_pkl_sha256": "400c338cd2be200296b6c45b60517a96b4743af536b14b738d4c914995f9cb88",
+        "keys": 24173,
+        "distinct_keys": 24173,
+        "distinct_keys_sig_zeroed": 5808,
+        "factor": 4.162,
+        "distinct_sig_values": 16
+      },
+      "R7-4": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell4/run7/R7-4/traces.pkl",
+        "traces_pkl_sha256": "0bc7759e6593257ac969135e5a1d7f2164c705dd081b7b12037b067121bd7ea2",
+        "keys": 7640,
+        "distinct_keys": 7640,
+        "distinct_keys_sig_zeroed": 7640,
+        "factor": 1.0,
+        "distinct_sig_values": 1
+      },
+      "R7-5": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell5/run7/R7-5/traces.pkl",
+        "traces_pkl_sha256": "48b9bd427f95d5b4eaec22318e2700930b05c108d3cc64c45131791723b42975",
+        "keys": 27905,
+        "distinct_keys": 27905,
+        "distinct_keys_sig_zeroed": 7818,
+        "factor": 3.5693,
+        "distinct_sig_values": 16
+      },
+      "R7-6": {
+        "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell6/run7/R7-6/traces.pkl",
+        "traces_pkl_sha256": "c0404a7a611e30b355ffb3e4347836db34bbd5eb04bb5b1fe9e6bfde1196679a",
+        "keys": 8047,
+        "distinct_keys": 8047,
+        "distinct_keys_sig_zeroed": 8047,
+        "factor": 1.0,
+        "distinct_sig_values": 1
+      }
+    }
+  },
+  "secondaries": {
+    "depth": {
+      "R7-1": 11,
+      "R7-2": 6,
+      "R7-3": 6,
+      "R7-4": 3,
+      "R7-5": 3,
+      "R7-6": 3
+    },
+    "ordinals_per_screen": {
+      "R7-1": 2.8571,
+      "R7-2": 2.0,
+      "R7-3": 2.0,
+      "R7-4": 2.0,
+      "R7-5": 2.0,
+      "R7-6": 1.6667
+    },
+    "one_way_door_kills": {
+      "R7-1": 35,
+      "R7-2": 54,
+      "R7-3": 24,
+      "R7-4": 60,
+      "R7-5": 16,
+      "R7-6": 79
+    },
+    "s8_proxy": {
+      "R7-1": {
+        "ratio": 1.1653439153439153,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      },
+      "R7-2": {
+        "ratio": 1.1612857006399848,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      },
+      "R7-3": {
+        "ratio": 1.1617653763735012,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      },
+      "R7-4": {
+        "ratio": 1.162399448402666,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      },
+      "R7-5": {
+        "ratio": 1.158734451054624,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      },
+      "R7-6": {
+        "ratio": 1.1625067337044352,
+        "band": ">=0.5",
+        "registered_reading": "the near test is not the binding constraint"
+      }
+    },
+    "inventory_histogram": {
+      "R7-1": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 35,
+        "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": 2,
+        "[\"1\", \"0\", \"0\", \"2424\", \"2424\"]": 2
+      },
+      "R7-2": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 10
+      },
+      "R7-3": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 8,
+        "[\"1\", \"0\", \"0\", \"2424\", \"2424\"]": 4
+      },
+      "R7-4": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 10,
+        "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": 2
+      },
+      "R7-5": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 11
+      },
+      "R7-6": {
+        "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 8,
+        "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": 2
+      }
+    }
+  },
+  "falsifiers": {
+    "F12": {
+      "registered_wording": "If the 95 percent confidence interval on mean_deleted - mean_kept in the primary has an upper bound strictly below +1.0 screens, deleting the axis is refuted for this target on a 60-minute clock at --room-bias 0.25.",
+      "readable": true,
+      "ci95": [
+        -7.07020363966594,
+        4.403536972999274
+      ],
+      "threshold_upper_bound": 1.0,
+      "fired": false,
+      "verdict": "NOT FIRED"
+    },
+    "F13": {
+      "registered_wording": "If any deleted-arm cell reads fewer primary screens than every kept-arm cell, min(deleted) < min(kept), the deletion is not credited.",
+      "min_deleted": 3,
+      "min_kept": 3,
+      "deleted_values": [
+        3,
+        3,
+        3
+      ],
+      "kept_values": [
+        7,
+        3,
+        3
+      ],
+      "fired": false,
+      "verdict": "NOT FIRED"
+    },
+    "F14": {
+      "registered_wording": "If any deleted-arm cell's cells at 60 minutes is not below min(cells) over the three kept-arm cells, the archive did not collapse live.",
+      "kept_cells": [
+        33669,
+        24173,
+        27905
+      ],
+      "deleted_cells": [
+        5465,
+        7640,
+        8047
+      ],
+      "kept_floor": 24173,
+      "mechanism_absent_cells": [],
+      "key_config_of_absent_cells": {},
+      "fired": false,
+      "verdict": "NOT FIRED"
+    }
+  },
+  "verdicts": {
+    "F12": "NOT FIRED",
+    "F13": "NOT FIRED",
+    "F14": "NOT FIRED"
+  },
+  "failed_assertions": [],
+  "status": "OK"
+}

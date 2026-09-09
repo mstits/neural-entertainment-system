@@ -1,0 +1,93 @@
+"""Compare the frame tests re-run from the ROM against the six committed ones.
+
+The driver runs rooms_frame_test.py twice per cell, from the ROM, on the copy of
+the committed script staged to scratch:
+
+  pass A, on the cell's COMMITTED room_index.json. Every field of the output
+    must equal the committed rooms_frame_test.json except "index", which the
+    script writes as the path it was handed. This is the pass that depends on
+    committed inputs only.
+  pass B, on the scratch run directory's room_index.json, the path the cell's
+    own analyze.sh used. Its output must be byte-identical to the committed
+    rooms_frame_test.json. Skipped, and reported as skipped, if the scratch
+    directory is gone.
+
+The primary, F1b, is read out of "dungeon_ordinals", so a matching frame test is
+the primary re-derived from the ROM rather than read back from the cell's own
+report.
+
+    python3 frame_test_rerun_from_rom.py <run7_receipts_dir> <scratch_dir> <dest.json>
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+CELLS = {1: "R7-1", 2: "R7-2", 3: "R7-3", 4: "R7-4", 5: "R7-5", 6: "R7-6"}
+
+
+def sha256_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def main(root, scratch, dest):
+    root, scratch = Path(root), Path(scratch)
+    out = {"rom": "roms/Legend of Zelda, The (USA) (Rev A).nes",
+           "root_state": "docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin",
+           "per_cell": {}}
+    failures = []
+    for pos, name in CELLS.items():
+        committed = root / f"cell{pos}/rooms_frame_test.json"
+        cj = json.loads(committed.read_text())
+        a_path = scratch / f"cell{pos}/rerun_committed_index.json"
+        b_path = scratch / f"cell{pos}/rerun_scratch_index.json"
+
+        aj = json.loads(a_path.read_text())
+        a_fields = sorted(set(aj) | set(cj))
+        a_diff = [k for k in a_fields if k != "index" and aj.get(k) != cj.get(k)]
+        a_ok = not a_diff and aj["index_sha256"] == cj["index_sha256"]
+        if not a_ok:
+            failures.append(f"{name} pass A differs: {a_diff}")
+
+        if b_path.exists():
+            b_sha = sha256_file(b_path)
+            b_ok = b_sha == sha256_file(committed)
+            if not b_ok:
+                failures.append(f"{name} pass B is not byte-identical")
+            b = {"ran": True, "sha256": b_sha, "byte_identical": b_ok}
+        else:
+            b = {"ran": False, "reason": "scratch run directory not present"}
+
+        out["per_cell"][name] = {
+            "committed_frame_test": str(committed.relative_to(root.parent.parent.parent)),
+            "committed_sha256": sha256_file(committed),
+            "committed_index_sha256": cj["index_sha256"],
+            "committed_root_state_sha256": cj["root_state_sha256"],
+            "dungeon_ordinals": cj["dungeon_ordinals"],
+            "pass_a_committed_index": {
+                "ran": True,
+                "fields_compared": len(a_fields),
+                "fields_differing_other_than_index": a_diff,
+                "index_sha256_matches": aj["index_sha256"] == cj["index_sha256"],
+                "identical_apart_from_the_index_path": a_ok,
+            },
+            "pass_b_scratch_index": b,
+        }
+
+    out["failed_assertions"] = failures
+    out["status"] = "OK" if not failures else "FAILED"
+    Path(dest).write_text(json.dumps(out, indent=2) + "\n")
+
+    for name, v in out["per_cell"].items():
+        a = v["pass_a_committed_index"]
+        b = v["pass_b_scratch_index"]
+        bs = ("byte-identical" if b.get("byte_identical")
+              else ("DIFFERS" if b.get("ran") else "skipped, scratch gone"))
+        print(f"{name} pass A {'identical apart from the index path' if a['identical_apart_from_the_index_path'] else 'DIFFERS ' + str(a['fields_differing_other_than_index'])}"
+              f" ({a['fields_compared']} fields) | pass B {bs} | "
+              f"dungeon_ordinals={v['dungeon_ordinals']}")
+    print("status", out["status"], "failed assertions", len(failures))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], sys.argv[3])

@@ -1,0 +1,142 @@
+"""Limitation 1's load test for registered Zelda Level 1 run 7, across the six
+committed load-average timelines.
+
+The method is run 6's, byte-for-byte the reader and the arithmetic in
+docs/receipts/zelda_l1/run6/adjudicate.py.txt lines 563 to 636, with run 6's
+two constants unchanged (arm-mean gap limit 2.0, excursion threshold 39.80,
+run 5's minute-100 spike) and run 7's arms substituted for run 6's: sig_kept is
+positions 1, 3, 5 and sig_deleted is positions 2, 4, 6.
+
+run7_report.py does not compute this test, so it is computed here rather than
+inside the committed analysis script, which is run unchanged. Each cell's own
+report carries a loadavg_1min block written by run7_report.py from the same
+file, and that block is cross-checked against this reader per cell.
+
+    python3 load_test_limitation_1.py <run7_receipts_dir> <dest.json>
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+LOAD_ARM_GAP_LIMIT = 2.0
+LOAD_EXCURSION = 39.80
+
+DESIGN = {1: ("R7-1", "sig_kept"), 2: ("R7-2", "sig_deleted"),
+          3: ("R7-3", "sig_kept"), 4: ("R7-4", "sig_deleted"),
+          5: ("R7-5", "sig_kept"), 6: ("R7-6", "sig_deleted")}
+
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+
+def sha256_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def read_loadavg(path):
+    vals = []
+    for ln in Path(path).read_text().splitlines():
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        if "{" not in ln:
+            continue
+        body = ln.split("{", 1)[1].split("}", 1)[0].split()
+        tag = ln.split("}", 1)[1].strip()
+        vals.append({"one_min": float(body[0]), "tag": tag})
+    return vals
+
+
+def main(root, dest):
+    root = Path(root)
+    load = {"per_cell": {}, "arm": {}}
+    failures = []
+    for pos in sorted(DESIGN):
+        name, arm = DESIGN[pos]
+        path = root / f"cell{pos}/loadavg_timeline.txt"
+        v = read_loadavg(path)
+        allv = [x["one_min"] for x in v]
+        during = [x["one_min"] for x in v
+                  if not x["tag"].startswith("BEFORE") and not x["tag"].startswith("AFTER")]
+        rep = json.loads((root / f"cell{pos}" / f"{name}_report.json").read_text())["loadavg_1min"]
+        agrees = (rep["samples"] == len(allv) and abs(rep["mean"] - mean(allv)) < 5e-4
+                  and rep["min"] == min(allv) and rep["max"] == max(allv))
+        if not agrees:
+            failures.append(f"{name} loadavg does not agree with its own report")
+        load["per_cell"][name] = {
+            "arm": arm,
+            "timeline": str(path.relative_to(root.parent.parent.parent.parent)),
+            "timeline_sha256": sha256_file(path),
+            "samples_all_lines": len(allv),
+            "mean_1min_all_lines": round(mean(allv), 4),
+            "min_1min": min(allv), "max_1min": max(allv),
+            "samples_launch_to_exit": len(during),
+            "mean_1min_launch_to_exit": round(mean(during), 4),
+            "max_1min_launch_to_exit": max(during),
+            "excursion_at_or_above_run5_spike": max(allv) >= LOAD_EXCURSION,
+            "cell_report_cross_check": {"samples": rep["samples"], "mean": rep["mean"],
+                                        "min": rep["min"], "max": rep["max"],
+                                        "agrees": agrees},
+        }
+
+    for arm, positions in (("sig_kept", (1, 3, 5)), ("sig_deleted", (2, 4, 6))):
+        names = [DESIGN[p][0] for p in positions]
+        load["arm"][arm] = {
+            "cells": names,
+            "mean_of_cell_means_all_lines": round(
+                mean([load["per_cell"][n]["mean_1min_all_lines"] for n in names]), 4),
+            "mean_of_cell_means_launch_to_exit": round(
+                mean([load["per_cell"][n]["mean_1min_launch_to_exit"] for n in names]), 4),
+        }
+
+    gap_all = abs(load["arm"]["sig_deleted"]["mean_of_cell_means_all_lines"]
+                  - load["arm"]["sig_kept"]["mean_of_cell_means_all_lines"])
+    gap_during = abs(load["arm"]["sig_deleted"]["mean_of_cell_means_launch_to_exit"]
+                     - load["arm"]["sig_kept"]["mean_of_cell_means_launch_to_exit"])
+    any_excursion = [n for n, v in load["per_cell"].items()
+                     if v["excursion_at_or_above_run5_spike"]]
+    load["limitation_1_test"] = {
+        "registered_wording": ("If the two arms' mean 1-minute load averages differ by "
+                               "more than 2.0, or if any cell records an excursion like "
+                               "run 5's minute-100 spike to 39.80, the comparison is "
+                               "reported as contaminated and the affected cell is re-run."),
+        "arm_mean_gap_all_lines": round(gap_all, 4),
+        "arm_mean_gap_launch_to_exit": round(gap_during, 4),
+        "gap_limit": LOAD_ARM_GAP_LIMIT,
+        "gap_exceeds_limit": gap_all > LOAD_ARM_GAP_LIMIT or gap_during > LOAD_ARM_GAP_LIMIT,
+        "excursion_threshold": LOAD_EXCURSION,
+        "cells_with_an_excursion": any_excursion,
+        "highest_single_1min_reading_in_the_run": max(
+            v["max_1min"] for v in load["per_cell"].values()),
+        "verdict": "CONTAMINATED" if (gap_all > LOAD_ARM_GAP_LIMIT
+                                      or gap_during > LOAD_ARM_GAP_LIMIT
+                                      or any_excursion) else "NOT CONTAMINATED",
+        "cells_to_re_run": any_excursion,
+    }
+    load["method"] = ("docs/receipts/zelda_l1/run6/adjudicate.py.txt lines 563 to 636, "
+                      "arms substituted; constants unchanged")
+    load["failed_assertions"] = failures
+    load["status"] = "OK" if not failures else "FAILED"
+    Path(dest).write_text(json.dumps(load, indent=2) + "\n")
+
+    for n, v in load["per_cell"].items():
+        print(f"{n} {v['arm']:11s} samples={v['samples_all_lines']} "
+              f"mean={v['mean_1min_all_lines']} min={v['min_1min']} max={v['max_1min']} "
+              f"during_mean={v['mean_1min_launch_to_exit']} "
+              f"report_agrees={v['cell_report_cross_check']['agrees']}")
+    for a, v in load["arm"].items():
+        print(f"arm {a:11s} {v['cells']} mean_of_cell_means={v['mean_of_cell_means_all_lines']} "
+              f"launch_to_exit={v['mean_of_cell_means_launch_to_exit']}")
+    t = load["limitation_1_test"]
+    print(f"arm mean gap all lines      = {t['arm_mean_gap_all_lines']} against limit {t['gap_limit']}")
+    print(f"arm mean gap launch to exit = {t['arm_mean_gap_launch_to_exit']} against limit {t['gap_limit']}")
+    print(f"highest single 1-minute reading = {t['highest_single_1min_reading_in_the_run']} "
+          f"against excursion threshold {t['excursion_threshold']}")
+    print(f"cells with an excursion = {t['cells_with_an_excursion']}")
+    print(f"limitation 1 verdict {t['verdict']}, cells to re-run {t['cells_to_re_run']}")
+    print(f"status {load['status']} failed assertions {len(failures)}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

@@ -1,0 +1,32 @@
+#!/bin/zsh
+# Stage run 7's run-level adjudication into the repo. Copies only; no commit
+# here. The six cell directories are receipts already committed and are not
+# touched.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/adjudicate"
+D="$R/docs/receipts/zelda_l1/run7"
+
+cp "$S/README.md"                          "$D/README.md"
+cp "$S/adjudication.json"                  "$D/adjudication.json"
+cp "$S/adjudication.stdout.txt"            "$D/adjudication.stdout.txt"
+cp "$S/frame_test_rerun_from_rom.json"     "$D/frame_test_rerun_from_rom.json"
+cp "$S/frame_test_rerun_from_rom.stdout.txt" "$D/frame_test_rerun_from_rom.stdout.txt"
+cp "$S/load_test_limitation_1.json"        "$D/load_test_limitation_1.json"
+cp "$S/load_test_limitation_1.stdout.txt"  "$D/load_test_limitation_1.stdout.txt"
+cp "$S/falsifiers_f1_to_f6.json"           "$D/falsifiers_f1_to_f6.json"
+cp "$S/falsifiers_f1_to_f6.stdout.txt"     "$D/falsifiers_f1_to_f6.stdout.txt"
+cp "$S/collapse_probe_rerun.txt"           "$D/collapse_probe_rerun.txt"
+cp "$S/adjudicate.stdout.txt"              "$D/adjudicate.stdout.txt"
+
+# every script as run, verbatim
+cp "$S/adjudicate.sh"                  "$D/adjudicate.sh.txt"
+cp "$S/frame_test_rerun_from_rom.py"   "$D/frame_test_rerun_from_rom.py.txt"
+cp "$S/load_test_limitation_1.py"      "$D/load_test_limitation_1.py.txt"
+cp "$S/falsifiers_f1_to_f6.py"         "$D/falsifiers_f1_to_f6.py.txt"
+cp "$S/stage.sh"                       "$D/stage.sh.txt"
+cp "$S/sums.sh"                        "$D/sums.sh.txt"
+cp "$S/commit.sh"                      "$D/commit.sh.txt"
+
+chmod 644 "$D"/*.md "$D"/*.json "$D"/*.txt
+print -r -- "staged to $D"

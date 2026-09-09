@@ -1,0 +1,30 @@
+--- R7-1 ---
+traces.pkl sha256 f6143d5861c7f7999a46befe146499a7bbd53cacff9c7778f57b5b3d93959680
+distinct keys              : 33669
+sig zeroed (BL-8)          : 10589  factor 3.18x
+sig values: 16
+--- R7-2 ---
+traces.pkl sha256 04a702c4c168471a634ebb90d4a3ec5a2a0424f59c25b86bf3a6340e71c0865d
+distinct keys              : 5465
+sig zeroed (BL-8)          : 5465  factor 1.00x
+sig values: 1
+--- R7-3 ---
+traces.pkl sha256 400c338cd2be200296b6c45b60517a96b4743af536b14b738d4c914995f9cb88
+distinct keys              : 24173
+sig zeroed (BL-8)          : 5808  factor 4.16x
+sig values: 16
+--- R7-4 ---
+traces.pkl sha256 0bc7759e6593257ac969135e5a1d7f2164c705dd081b7b12037b067121bd7ea2
+distinct keys              : 7640
+sig zeroed (BL-8)          : 7640  factor 1.00x
+sig values: 1
+--- R7-5 ---
+traces.pkl sha256 48b9bd427f95d5b4eaec22318e2700930b05c108d3cc64c45131791723b42975
+distinct keys              : 27905
+sig zeroed (BL-8)          : 7818  factor 3.57x
+sig values: 16
+--- R7-6 ---
+traces.pkl sha256 c0404a7a611e30b355ffb3e4347836db34bbd5eb04bb5b1fe9e6bfde1196679a
+distinct keys              : 8047
+sig zeroed (BL-8)          : 8047  factor 1.00x
+sig values: 1

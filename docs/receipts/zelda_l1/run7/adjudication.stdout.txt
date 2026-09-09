@@ -1,0 +1,13 @@
+addendum: {"room_bias": "0.25", "minimum_detectable_effect": 5.235315, "registration": "docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md", "registration_sha256": "7b6a939e739662b9d96f42e828b3acb0fb67feb6230553fabe26b8da1bf6ea3a"}
+kept    [7, 3, 3] mean 4.333333 sd 2.309401
+deleted [3, 3, 3] mean 3.0 sd 0.0
+difference deleted - kept = -1.333333
+welch t=-1.000000 dof=2.000000 p=0.422650
+ci95 = [-7.070204, 4.403537]  registered MDE = 5.235315
+paired [-4, 0, 0] mean -1.333333
+cells kept    [33669, 24173, 27905]
+cells deleted [5465, 7640, 8047]
+F12 NOT FIRED
+F13 NOT FIRED
+F14 NOT FIRED
+status OK failed assertions 0

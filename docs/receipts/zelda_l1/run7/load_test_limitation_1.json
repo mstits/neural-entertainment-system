@@ -1,0 +1,159 @@
+{
+  "per_cell": {
+    "R7-1": {
+      "arm": "sig_kept",
+      "timeline": "docs/receipts/zelda_l1/run7/cell1/loadavg_timeline.txt",
+      "timeline_sha256": "bb0ec8c483c7eacee8ad40d2a419d690c753c260d2ce9d8741ada8024ac94110",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 6.725,
+      "min_1min": 1.46,
+      "max_1min": 9.13,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 7.1729,
+      "max_1min_launch_to_exit": 9.13,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 6.725,
+        "min": 1.46,
+        "max": 9.13,
+        "agrees": true
+      }
+    },
+    "R7-2": {
+      "arm": "sig_deleted",
+      "timeline": "docs/receipts/zelda_l1/run7/cell2/loadavg_timeline.txt",
+      "timeline_sha256": "989f6aa240a4acfd83fef944be8fe4a824c39ac3b52c0bd6664bc892c8662fc9",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 7.645,
+      "min_1min": 6.06,
+      "max_1min": 8.91,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 7.8371,
+      "max_1min_launch_to_exit": 8.91,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 7.645,
+        "min": 6.06,
+        "max": 8.91,
+        "agrees": true
+      }
+    },
+    "R7-3": {
+      "arm": "sig_kept",
+      "timeline": "docs/receipts/zelda_l1/run7/cell3/loadavg_timeline.txt",
+      "timeline_sha256": "3dc7cc7fa8a8ff5927bb0555dd3609e7455efdc31279af54e3b9ce8acb9dbb2b",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 7.5081,
+      "min_1min": 6.06,
+      "max_1min": 8.69,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 7.705,
+      "max_1min_launch_to_exit": 8.69,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 7.5081,
+        "min": 6.06,
+        "max": 8.69,
+        "agrees": true
+      }
+    },
+    "R7-4": {
+      "arm": "sig_deleted",
+      "timeline": "docs/receipts/zelda_l1/run7/cell4/loadavg_timeline.txt",
+      "timeline_sha256": "b3fcd8bbbd9c0dc97169c9ddcf310f410fafdabeefca378ca8e2143014f8e153",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 7.5806,
+      "min_1min": 6.2,
+      "max_1min": 8.9,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 7.7114,
+      "max_1min_launch_to_exit": 8.9,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 7.5806,
+        "min": 6.2,
+        "max": 8.9,
+        "agrees": true
+      }
+    },
+    "R7-5": {
+      "arm": "sig_kept",
+      "timeline": "docs/receipts/zelda_l1/run7/cell5/loadavg_timeline.txt",
+      "timeline_sha256": "3f725e51d688723676f2ed538b169f2abbfbe189d11c486b7dfc2b73e69db881",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 7.3725,
+      "min_1min": 5.29,
+      "max_1min": 9.54,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 7.5386,
+      "max_1min_launch_to_exit": 9.54,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 7.3725,
+        "min": 5.29,
+        "max": 9.54,
+        "agrees": true
+      }
+    },
+    "R7-6": {
+      "arm": "sig_deleted",
+      "timeline": "docs/receipts/zelda_l1/run7/cell6/loadavg_timeline.txt",
+      "timeline_sha256": "2acd856e0c81d5cd8f15c93641be9ec438ed7506820f40757b9b78dc79402585",
+      "samples_all_lines": 16,
+      "mean_1min_all_lines": 9.5056,
+      "min_1min": 6.55,
+      "max_1min": 16.45,
+      "samples_launch_to_exit": 14,
+      "mean_1min_launch_to_exit": 9.8736,
+      "max_1min_launch_to_exit": 16.45,
+      "excursion_at_or_above_run5_spike": false,
+      "cell_report_cross_check": {
+        "samples": 16,
+        "mean": 9.5056,
+        "min": 6.55,
+        "max": 16.45,
+        "agrees": true
+      }
+    }
+  },
+  "arm": {
+    "sig_kept": {
+      "cells": [
+        "R7-1",
+        "R7-3",
+        "R7-5"
+      ],
+      "mean_of_cell_means_all_lines": 7.2019,
+      "mean_of_cell_means_launch_to_exit": 7.4722
+    },
+    "sig_deleted": {
+      "cells": [
+        "R7-2",
+        "R7-4",
+        "R7-6"
+      ],
+      "mean_of_cell_means_all_lines": 8.2437,
+      "mean_of_cell_means_launch_to_exit": 8.474
+    }
+  },
+  "limitation_1_test": {
+    "registered_wording": "If the two arms' mean 1-minute load averages differ by more than 2.0, or if any cell records an excursion like run 5's minute-100 spike to 39.80, the comparison is reported as contaminated and the affected cell is re-run.",
+    "arm_mean_gap_all_lines": 1.0418,
+    "arm_mean_gap_launch_to_exit": 1.0018,
+    "gap_limit": 2.0,
+    "gap_exceeds_limit": false,
+    "excursion_threshold": 39.8,
+    "cells_with_an_excursion": [],
+    "highest_single_1min_reading_in_the_run": 16.45,
+    "verdict": "NOT CONTAMINATED",
+    "cells_to_re_run": []
+  },
+  "method": "docs/receipts/zelda_l1/run6/adjudicate.py.txt lines 563 to 636, arms substituted; constants unchanged",
+  "failed_assertions": [],
+  "status": "OK"
+}

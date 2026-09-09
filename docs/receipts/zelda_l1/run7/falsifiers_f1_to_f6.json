@@ -1,0 +1,578 @@
+{
+  "run": "zelda_l1 run 7",
+  "method": "docs/receipts/zelda_l1/run6/adjudicate.py.txt, same reader, same constants, same wording",
+  "inputs": {
+    "R7-1": {
+      "progress_jsonl_sha256": "ba0106127daf444244890b10cf6b35d9d97ac2849110d3efae1f32680ba60b6f",
+      "room_index_sha256": "70287ddebf28293c8f3e3e58f5c0a758dac9eff9a4785e52f6243a1ad0379397",
+      "rooms_frame_test_sha256": "979296dc7cea4b74e2b03aacda43d4ee7f21963153a005476c3f4e3f4e8d0d82"
+    },
+    "R7-2": {
+      "progress_jsonl_sha256": "b7bb138397df2fda524af440350f3ed686ed02f82043621109c108dd4802e9ce",
+      "room_index_sha256": "d5089082473f3c2cf22ee1508017a2db296aa6d80096faade0d41e7a90d3fcab",
+      "rooms_frame_test_sha256": "aea423a2119ca92952d43f686422bcae98a709bbd9f67b32be8ed09a5ed8f163"
+    },
+    "R7-3": {
+      "progress_jsonl_sha256": "deb43bfb5609e5abe58e5836bf2912c5277ab7853d6c6b917708dc8c553e3645",
+      "room_index_sha256": "d276d91a893f0948e8740ed4be254163ef1a885ecabd817efd4192543255d310",
+      "rooms_frame_test_sha256": "6f75a61606d146bac3264e289574678232b3d46fd85c75903e8c49be33519e55"
+    },
+    "R7-4": {
+      "progress_jsonl_sha256": "fd5eccb3d97c4e2e74306e357a1ee85c704a8158c040e95f38283a3493e9d073",
+      "room_index_sha256": "1395a4bd792ef680d0cf862d29e4d077faba38b03039c95e3122501cbeebd644",
+      "rooms_frame_test_sha256": "a7e820062e2e693470e10e32910d3b8ecb5b4df3bcdfe2dddc8249d2688e5b25"
+    },
+    "R7-5": {
+      "progress_jsonl_sha256": "24ce3c22b0d250a138b2017babc84a1e25addca1e780756ef399440c1415ebd5",
+      "room_index_sha256": "db6a41e03b71f1a9619f3afcbd4cc305b88cf6c1c9d429fc2c7cc09705818747",
+      "rooms_frame_test_sha256": "1a19f479744f5663c46689afbc74d29b529c2df7016b30d79c7ed9664abc4c62"
+    },
+    "R7-6": {
+      "progress_jsonl_sha256": "b3866513b8074efcf80d56680b94d7eef7e0f2df756d97a57c3e07f1f6384547",
+      "room_index_sha256": "fac69bed90c98100894519432244fe416a01213ea649a37a276da2f8529d9787",
+      "rooms_frame_test_sha256": "2b8abc26200119f45895adda5db62c8281dda2dfeb523e4710d64eb6c4244eff"
+    }
+  },
+  "per_cell": {
+    "R7-1": {
+      "arm": "sig_kept",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 19,
+      "longest_flat_run_starts_at_minute": 21,
+      "solver_rooms_flat_windows": 2,
+      "rooms": 44,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 10,
+      "rows_meeting_F3": [],
+      "max_out_degree": 4,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        18,
+        24,
+        25,
+        27,
+        29,
+        30,
+        33,
+        38,
+        40
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 32,
+      "edge_kinds": {
+        "fade": 58,
+        "pan": 6
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 58,
+        "kind=pan dir_is_null=False": 6
+      }
+    },
+    "R7-2": {
+      "arm": "sig_deleted",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 25,
+      "longest_flat_run_starts_at_minute": 35,
+      "solver_rooms_flat_windows": 25,
+      "rooms": 14,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 9,
+      "rows_meeting_F3": [],
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        3,
+        4
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 9,
+      "edge_kinds": {
+        "fade": 16
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 16
+      }
+    },
+    "R7-3": {
+      "arm": "sig_kept",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 31,
+      "longest_flat_run_starts_at_minute": 29,
+      "solver_rooms_flat_windows": 31,
+      "rooms": 14,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 9,
+      "rows_meeting_F3": [],
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        3,
+        4,
+        11
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 10,
+      "edge_kinds": {
+        "fade": 17
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 17
+      }
+    },
+    "R7-4": {
+      "arm": "sig_deleted",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 26,
+      "longest_flat_run_starts_at_minute": 34,
+      "solver_rooms_flat_windows": 26,
+      "rooms": 14,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 9,
+      "rows_meeting_F3": [],
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        1,
+        3,
+        4,
+        9,
+        11
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 9,
+      "edge_kinds": {
+        "fade": 20
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 20
+      }
+    },
+    "R7-5": {
+      "arm": "sig_kept",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 48,
+      "longest_flat_run_starts_at_minute": 12,
+      "solver_rooms_flat_windows": 48,
+      "rooms": 14,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 9,
+      "rows_meeting_F3": [],
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        2,
+        4,
+        5,
+        9,
+        11
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 8,
+      "edge_kinds": {
+        "fade": 20
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 20
+      }
+    },
+    "R7-6": {
+      "arm": "sig_deleted",
+      "progress_rows": 60,
+      "longest_rooms_flat_run_samples": 59,
+      "longest_flat_run_starts_at_minute": 1,
+      "solver_rooms_flat_windows": 59,
+      "rooms": 14,
+      "room_cap_hits": 0,
+      "rows_after_10_min": 51,
+      "min_rooms_after_10_min": 14,
+      "rows_meeting_F3": [],
+      "max_out_degree": 3,
+      "ordinals_with_out_degree_ge_2": [
+        0,
+        2,
+        7,
+        8,
+        9,
+        11
+      ],
+      "solutions": 0,
+      "lit_level_1_ordinals_at_60": 8,
+      "edge_kinds": {
+        "fade": 20
+      },
+      "dir_cross_tab": {
+        "kind=fade dir_is_null=True": 20
+      }
+    }
+  },
+  "falsifiers": {
+    "F1": {
+      "registered_wording": "rooms unchanged for 15 consecutive 60 s samples while steps rises. F1 firing does not void a cell.",
+      "read": "per cell",
+      "threshold_samples": 15,
+      "per_cell": {
+        "R7-1": {
+          "longest_flat_run_samples": 19,
+          "solver_rooms_flat_windows": 2,
+          "fired": true
+        },
+        "R7-2": {
+          "longest_flat_run_samples": 25,
+          "solver_rooms_flat_windows": 25,
+          "fired": true
+        },
+        "R7-3": {
+          "longest_flat_run_samples": 31,
+          "solver_rooms_flat_windows": 31,
+          "fired": true
+        },
+        "R7-4": {
+          "longest_flat_run_samples": 26,
+          "solver_rooms_flat_windows": 26,
+          "fired": true
+        },
+        "R7-5": {
+          "longest_flat_run_samples": 48,
+          "solver_rooms_flat_windows": 48,
+          "fired": true
+        },
+        "R7-6": {
+          "longest_flat_run_samples": 59,
+          "solver_rooms_flat_windows": 59,
+          "fired": true
+        }
+      },
+      "voids_any_cell": false,
+      "cells_fired": [
+        "R7-1",
+        "R7-2",
+        "R7-3",
+        "R7-4",
+        "R7-5",
+        "R7-6"
+      ],
+      "verdict": "FIRED in R7-1, R7-2, R7-3, R7-4, R7-5, R7-6"
+    },
+    "F2": {
+      "registered_wording": "rooms past 200, or room_cap_hits > 0. That cell is void.",
+      "read": "per cell",
+      "rooms_ceiling": 200,
+      "per_cell": {
+        "R7-1": {
+          "rooms": 44,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R7-2": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R7-3": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R7-4": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R7-5": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        },
+        "R7-6": {
+          "rooms": 14,
+          "room_cap_hits": 0,
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F3": {
+      "registered_wording": "rooms <= 3 with edges_pan + edges_fade at 0 after 10 minutes. That cell is void.",
+      "read": "per cell",
+      "per_cell": {
+        "R7-1": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 10,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R7-2": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R7-3": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R7-4": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R7-5": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 9,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        },
+        "R7-6": {
+          "rows_after_10_min": 51,
+          "min_rooms_after_10_min": 14,
+          "rows_meeting_the_condition": [],
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F4": {
+      "registered_wording": "No ordinal with out-degree >= 2 after 30 minutes. Reported per cell; it does not void the comparison.",
+      "read": "per cell",
+      "note": "read on each cell's end-of-run room_index.json, which for a 60-minute cell is the state at and after the 30-minute mark",
+      "per_cell": {
+        "R7-1": {
+          "max_out_degree": 4,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            9,
+            10,
+            11,
+            14,
+            15,
+            16,
+            18,
+            24,
+            25,
+            27,
+            29,
+            30,
+            33,
+            38,
+            40
+          ],
+          "fired": false
+        },
+        "R7-2": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            3,
+            4
+          ],
+          "fired": false
+        },
+        "R7-3": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            3,
+            4,
+            11
+          ],
+          "fired": false
+        },
+        "R7-4": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            1,
+            3,
+            4,
+            9,
+            11
+          ],
+          "fired": false
+        },
+        "R7-5": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            2,
+            4,
+            5,
+            9,
+            11
+          ],
+          "fired": false
+        },
+        "R7-6": {
+          "max_out_degree": 3,
+          "ordinals_with_out_degree_ge_2": [
+            0,
+            2,
+            7,
+            8,
+            9,
+            11
+          ],
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F5": {
+      "registered_wording": "Any solutions > 0 whose frame witness does not pass section 3 is VOID-unwitnessed.",
+      "read": "per cell",
+      "note": "solutions is a compile-time 0 under both profiles and must never be cited as searched and found none",
+      "per_cell": {
+        "R7-1": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R7-2": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R7-3": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R7-4": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R7-5": {
+          "solutions": 0,
+          "fired": false
+        },
+        "R7-6": {
+          "solutions": 0,
+          "fired": false
+        }
+      },
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F6": {
+      "registered_wording": "Fewer distinct lit LEVEL-1 room ordinals at the 60-minute mark than run 2's 8 refutes the one-way door rule for this target. Read per cell. A single cell firing it is reported as one cell firing it, not as the rule refuted.",
+      "read": "per cell",
+      "run2_baseline_ordinals": 8,
+      "per_cell": {
+        "R7-1": {
+          "lit_level_1_ordinals_at_60": 32,
+          "fired": false
+        },
+        "R7-2": {
+          "lit_level_1_ordinals_at_60": 9,
+          "fired": false
+        },
+        "R7-3": {
+          "lit_level_1_ordinals_at_60": 10,
+          "fired": false
+        },
+        "R7-4": {
+          "lit_level_1_ordinals_at_60": 9,
+          "fired": false
+        },
+        "R7-5": {
+          "lit_level_1_ordinals_at_60": 8,
+          "fired": false
+        },
+        "R7-6": {
+          "lit_level_1_ordinals_at_60": 8,
+          "fired": false
+        }
+      },
+      "rule_refuted": false,
+      "cells_fired": [],
+      "verdict": "NOT FIRED in any cell"
+    },
+    "F6b": {
+      "registered_wording": "F6b does not apply. It reads the death arm, which is off in every cell.",
+      "verdict": "NOT APPLICABLE"
+    },
+    "F7": {
+      "registered_wording": "F7 is retired, per section 12, and no successor is registered.",
+      "verdict": "RETIRED"
+    },
+    "F8": {
+      "registered_wording": "F8 does not apply. It reads the death arm at the 120-minute mark; run 7 has neither.",
+      "verdict": "NOT APPLICABLE"
+    },
+    "F9": {
+      "registered_wording": "F9 does not apply. It reads the death arm at the 120-minute mark; run 7 has neither.",
+      "verdict": "NOT APPLICABLE"
+    },
+    "F1b": {
+      "registered_wording": "F1b stands and is run 7's primary, per section 14.",
+      "verdict": "READ AS THE PRIMARY"
+    },
+    "F10": {
+      "registered_wording": "F10 is not read on run 7. It is the router's falsifier, run 6 read it, and run 7 inherits its verdict as --room-bias 0.25. Nothing in run 7 may be cited as evidence about the router.",
+      "verdict": "NOT READ ON RUN 7"
+    },
+    "F11": {
+      "registered_wording": "F11 is not read on run 7. It is the router's falsifier, run 6 read it, and run 7 inherits its verdict as --room-bias 0.25. Nothing in run 7 may be cited as evidence about the router.",
+      "verdict": "NOT READ ON RUN 7"
+    }
+  },
+  "cell_report_cross_check": {
+    "R7-1": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    },
+    "R7-2": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    },
+    "R7-3": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    },
+    "R7-4": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    },
+    "R7-5": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    },
+    "R7-6": {
+      "lit_agrees": true,
+      "rooms_agrees": true,
+      "solutions_agrees": true
+    }
+  },
+  "failed_assertions": [],
+  "status": "OK"
+}

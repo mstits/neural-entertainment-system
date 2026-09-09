@@ -1,0 +1,102 @@
+=== the committed scripts, copied to scratch unchanged ===
+09dbd32662cfbb6c5e462579a840ee75e9e93d994c82c323892c3aa282098b32  /Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run7/run7_report.py.txt
+09dbd32662cfbb6c5e462579a840ee75e9e93d994c82c323892c3aa282098b32  /Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/adjudicate/run7_report.py
+6ccf67569ab4c55270fe2fe13c774efaca10a01d350422e6675b65d04cab60d8  /Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run7/key_collapse_probe.py.txt
+6ccf67569ab4c55270fe2fe13c774efaca10a01d350422e6675b65d04cab60d8  /Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/adjudicate/key_collapse_probe.py
+22a14d86a2eeafc359c1b10a4e0dbfb1c57b0161bb773d650e65cae131594b75  /Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run7/cell1/rooms_frame_test.py.txt
+22a14d86a2eeafc359c1b10a4e0dbfb1c57b0161bb773d650e65cae131594b75  /Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/adjudicate/rooms_frame_test.py
+=== the ROM and the root state ===
+89232edf4f9b52e3cb872094bc78973de080befca2ddea893b6e936066514d4e  /Users/stits/Documents/macos-emulation-and-training/roms/Legend of Zelda, The (USA) (Rev A).nes
+528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0  /Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin
+=== the frame test, re-run from the ROM, twice per cell ===
+R7-1 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 4, 5, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 22, 24, 25, 26, 27, 29, 30, 32, 33, 35, 36, 37, 38, 39, 40, 41]
+R7-2 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 3, 4, 5, 9, 10, 11, 12]
+R7-3 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 3, 4, 6, 9, 10, 11, 12]
+R7-4 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 4, 5, 9, 10, 11, 12]
+R7-5 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 3, 5, 6, 10, 11, 12]
+R7-6 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 4, 7, 8, 10, 11, 12]
+status OK failed assertions 0
+=== the sig collapse, re-derived by the other committed probe ===
+--- R7-1 ---
+traces.pkl sha256 f6143d5861c7f7999a46befe146499a7bbd53cacff9c7778f57b5b3d93959680
+distinct keys              : 33669
+sig zeroed (BL-8)          : 10589  factor 3.18x
+sig values: 16
+--- R7-2 ---
+traces.pkl sha256 04a702c4c168471a634ebb90d4a3ec5a2a0424f59c25b86bf3a6340e71c0865d
+distinct keys              : 5465
+sig zeroed (BL-8)          : 5465  factor 1.00x
+sig values: 1
+--- R7-3 ---
+traces.pkl sha256 400c338cd2be200296b6c45b60517a96b4743af536b14b738d4c914995f9cb88
+distinct keys              : 24173
+sig zeroed (BL-8)          : 5808  factor 4.16x
+sig values: 16
+--- R7-4 ---
+traces.pkl sha256 0bc7759e6593257ac969135e5a1d7f2164c705dd081b7b12037b067121bd7ea2
+distinct keys              : 7640
+sig zeroed (BL-8)          : 7640  factor 1.00x
+sig values: 1
+--- R7-5 ---
+traces.pkl sha256 48b9bd427f95d5b4eaec22318e2700930b05c108d3cc64c45131791723b42975
+distinct keys              : 27905
+sig zeroed (BL-8)          : 7818  factor 3.57x
+sig values: 16
+--- R7-6 ---
+traces.pkl sha256 c0404a7a611e30b355ffb3e4347836db34bbd5eb04bb5b1fe9e6bfde1196679a
+distinct keys              : 8047
+sig zeroed (BL-8)          : 8047  factor 1.00x
+sig values: 1
+=== the adjudication, by the committed script, unchanged ===
+addendum: {"room_bias": "0.25", "minimum_detectable_effect": 5.235315, "registration": "docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md", "registration_sha256": "7b6a939e739662b9d96f42e828b3acb0fb67feb6230553fabe26b8da1bf6ea3a"}
+kept    [7, 3, 3] mean 4.333333 sd 2.309401
+deleted [3, 3, 3] mean 3.0 sd 0.0
+difference deleted - kept = -1.333333
+welch t=-1.000000 dof=2.000000 p=0.422650
+ci95 = [-7.070204, 4.403537]  registered MDE = 5.235315
+paired [-4, 0, 0] mean -1.333333
+cells kept    [33669, 24173, 27905]
+cells deleted [5465, 7640, 8047]
+F12 NOT FIRED
+F13 NOT FIRED
+F14 NOT FIRED
+status OK failed assertions 0
+=== limitation 1's load test, across the six timelines ===
+R7-1 sig_kept    samples=16 mean=6.725 min=1.46 max=9.13 during_mean=7.1729 report_agrees=True
+R7-2 sig_deleted samples=16 mean=7.645 min=6.06 max=8.91 during_mean=7.8371 report_agrees=True
+R7-3 sig_kept    samples=16 mean=7.5081 min=6.06 max=8.69 during_mean=7.705 report_agrees=True
+R7-4 sig_deleted samples=16 mean=7.5806 min=6.2 max=8.9 during_mean=7.7114 report_agrees=True
+R7-5 sig_kept    samples=16 mean=7.3725 min=5.29 max=9.54 during_mean=7.5386 report_agrees=True
+R7-6 sig_deleted samples=16 mean=9.5056 min=6.55 max=16.45 during_mean=9.8736 report_agrees=True
+arm sig_kept    ['R7-1', 'R7-3', 'R7-5'] mean_of_cell_means=7.2019 launch_to_exit=7.4722
+arm sig_deleted ['R7-2', 'R7-4', 'R7-6'] mean_of_cell_means=8.2437 launch_to_exit=8.474
+arm mean gap all lines      = 1.0418 against limit 2.0
+arm mean gap launch to exit = 1.0018 against limit 2.0
+highest single 1-minute reading = 16.45 against excursion threshold 39.8
+cells with an excursion = []
+limitation 1 verdict NOT CONTAMINATED, cells to re-run []
+status OK failed assertions 0
+=== F1 to F6, per cell ===
+F1   FIRED in R7-1, R7-2, R7-3, R7-4, R7-5, R7-6
+F2   NOT FIRED in any cell
+F3   NOT FIRED in any cell
+F4   NOT FIRED in any cell
+F5   NOT FIRED in any cell
+F6   NOT FIRED in any cell
+F6b  NOT APPLICABLE
+F7   RETIRED
+F8   NOT APPLICABLE
+F9   NOT APPLICABLE
+F1b  READ AS THE PRIMARY
+F10  NOT READ ON RUN 7
+F11  NOT READ ON RUN 7
+F1 longest flat run per cell: {'R7-1': 19, 'R7-2': 25, 'R7-3': 31, 'R7-4': 26, 'R7-5': 48, 'R7-6': 59}
+F2 rooms per cell: {'R7-1': 44, 'R7-2': 14, 'R7-3': 14, 'R7-4': 14, 'R7-5': 14, 'R7-6': 14} room_cap_hits: {'R7-1': 0, 'R7-2': 0, 'R7-3': 0, 'R7-4': 0, 'R7-5': 0, 'R7-6': 0}
+F3 min rooms after 10 min: {'R7-1': 10, 'R7-2': 9, 'R7-3': 9, 'R7-4': 9, 'R7-5': 9, 'R7-6': 14}
+F4 max out-degree per cell: {'R7-1': 4, 'R7-2': 3, 'R7-3': 3, 'R7-4': 3, 'R7-5': 3, 'R7-6': 3}
+F5 solutions per cell: {'R7-1': 0, 'R7-2': 0, 'R7-3': 0, 'R7-4': 0, 'R7-5': 0, 'R7-6': 0}
+F6 lit LEVEL-1 ordinals at 60 min: {'R7-1': 32, 'R7-2': 9, 'R7-3': 10, 'R7-4': 9, 'R7-5': 8, 'R7-6': 8} against run 2's 8
+edge kinds per cell: {'R7-1': {'fade': 58, 'pan': 6}, 'R7-2': {'fade': 16}, 'R7-3': {'fade': 17}, 'R7-4': {'fade': 20}, 'R7-5': {'fade': 20}, 'R7-6': {'fade': 20}}
+dir cross-tab per cell: {'R7-1': {'kind=fade dir_is_null=True': 58, 'kind=pan dir_is_null=False': 6}, 'R7-2': {'kind=fade dir_is_null=True': 16}, 'R7-3': {'kind=fade dir_is_null=True': 17}, 'R7-4': {'kind=fade dir_is_null=True': 20}, 'R7-5': {'kind=fade dir_is_null=True': 20}, 'R7-6': {'kind=fade dir_is_null=True': 20}}
+status OK failed assertions 0
+adjudication done

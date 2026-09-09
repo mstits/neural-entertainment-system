@@ -1,0 +1,7 @@
+R7-1 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 4, 5, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 22, 24, 25, 26, 27, 29, 30, 32, 33, 35, 36, 37, 38, 39, 40, 41]
+R7-2 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 3, 4, 5, 9, 10, 11, 12]
+R7-3 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 3, 4, 6, 9, 10, 11, 12]
+R7-4 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 1, 2, 4, 5, 9, 10, 11, 12]
+R7-5 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 3, 5, 6, 10, 11, 12]
+R7-6 pass A identical apart from the index path (22 fields) | pass B byte-identical | dungeon_ordinals=[0, 2, 4, 7, 8, 10, 11, 12]
+status OK failed assertions 0

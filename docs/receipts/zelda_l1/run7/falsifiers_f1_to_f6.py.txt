@@ -1,0 +1,231 @@
+"""F1 to F6 read per cell for registered Zelda Level 1 run 7.
+
+Section 14 carries F1 to F6 as section 13 read them, per cell, and run7_report.py
+does not compute them, so they are computed here instead of inside the committed
+analysis script, which is run unchanged. The reader, the constants and the
+registered wording are run 6's, from docs/receipts/zelda_l1/run6/adjudicate.py.txt
+(the flat-run loop at lines 474 to 484, the graph reader at 206 to 214, the
+falsifier blocks at 789 to 880, and the five constants at 78 to 83).
+
+Every input is a committed run 7 receipt: each cell's progress.jsonl,
+room_index.json and rooms_frame_test.json. The cell's own R7-N_report.json is
+read only as a cross-check afterwards.
+
+    python3 falsifiers_f1_to_f6.py <run7_receipts_dir> <dest.json>
+"""
+import hashlib
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+F1_THRESHOLD_SAMPLES = 15
+F2_ROOMS_CEILING = 200
+F3_ROOMS_FLOOR = 3
+F3_AFTER_S = 600
+F6_RUN2_ORDINALS = 8
+
+DESIGN = {1: ("R7-1", "sig_kept"), 2: ("R7-2", "sig_deleted"),
+          3: ("R7-3", "sig_kept"), 4: ("R7-4", "sig_deleted"),
+          5: ("R7-5", "sig_kept"), 6: ("R7-6", "sig_deleted")}
+
+
+def sha256_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def forward_graph(index):
+    outdeg = Counter()
+    kinds = Counter()
+    dirnull = Counter()
+    for s, d in (index.get("adj") or {}).items():
+        for t, e in d.items():
+            outdeg[int(s)] += 1
+            kinds[e.get("kind")] += 1
+            dirnull[(e.get("kind"), e.get("dir") is None)] += 1
+    return outdeg, kinds, dirnull
+
+
+def verdict(fired):
+    return ("FIRED in " + ", ".join(fired)) if fired else "NOT FIRED in any cell"
+
+
+def main(root, dest):
+    root = Path(root)
+    per_cell = {}
+    inputs = {}
+    for pos in sorted(DESIGN):
+        name, arm = DESIGN[pos]
+        d = root / f"cell{pos}"
+        rows = [json.loads(ln) for ln in (d / "progress.jsonl").read_text().splitlines()
+                if ln.strip()]
+        last = rows[-1]
+        idx = json.loads((d / "room_index.json").read_text())
+        ft = json.loads((d / "rooms_frame_test.json").read_text())
+        nord = len(idx["hashes"])
+        lit = [o for o in sorted(int(x) for x in (ft.get("dungeon_ordinals") or []))
+               if o < nord]
+
+        longest, cur, start, best_start = 0, 0, None, None
+        for i in range(1, len(rows)):
+            if rows[i]["rooms"] == rows[i - 1]["rooms"] and rows[i]["steps"] > rows[i - 1]["steps"]:
+                cur += 1
+                if cur == 1:
+                    start = i
+                if cur > longest:
+                    longest, best_start = cur, start
+            else:
+                cur = 0
+
+        outdeg, kinds, dirnull = forward_graph(idx)
+        after = [r for r in rows if r["elapsed_s"] >= F3_AFTER_S]
+        hit = [r["elapsed_s"] for r in after
+               if r["rooms"] <= F3_ROOMS_FLOOR and (r["edges_pan"] + r["edges_fade"]) == 0]
+
+        per_cell[name] = {
+            "arm": arm,
+            "progress_rows": len(rows),
+            "longest_rooms_flat_run_samples": longest,
+            "longest_flat_run_starts_at_minute": best_start,
+            "solver_rooms_flat_windows": last.get("rooms_flat_windows"),
+            "rooms": last["rooms"],
+            "room_cap_hits": last["room_cap_hits"],
+            "rows_after_10_min": len(after),
+            "min_rooms_after_10_min": min(r["rooms"] for r in after),
+            "rows_meeting_F3": hit,
+            "max_out_degree": max(outdeg.values()) if outdeg else 0,
+            "ordinals_with_out_degree_ge_2": sorted(o for o, v in outdeg.items() if v >= 2),
+            "solutions": last["solutions"],
+            "lit_level_1_ordinals_at_60": len(lit),
+            "edge_kinds": dict(kinds),
+            "dir_cross_tab": {f"kind={k} dir_is_null={nn}": v
+                              for (k, nn), v in sorted(dirnull.items(), key=lambda kv: str(kv[0]))},
+        }
+        inputs[name] = {
+            "progress_jsonl_sha256": sha256_file(d / "progress.jsonl"),
+            "room_index_sha256": sha256_file(d / "room_index.json"),
+            "rooms_frame_test_sha256": sha256_file(d / "rooms_frame_test.json"),
+        }
+
+    fal = {}
+    fal["F1"] = {
+        "registered_wording": ("rooms unchanged for 15 consecutive 60 s samples while "
+                               "steps rises. F1 firing does not void a cell."),
+        "read": "per cell", "threshold_samples": F1_THRESHOLD_SAMPLES,
+        "per_cell": {k: {"longest_flat_run_samples": v["longest_rooms_flat_run_samples"],
+                         "solver_rooms_flat_windows": v["solver_rooms_flat_windows"],
+                         "fired": v["longest_rooms_flat_run_samples"] >= F1_THRESHOLD_SAMPLES}
+                     for k, v in per_cell.items()},
+        "voids_any_cell": False,
+    }
+    fal["F2"] = {
+        "registered_wording": "rooms past 200, or room_cap_hits > 0. That cell is void.",
+        "read": "per cell", "rooms_ceiling": F2_ROOMS_CEILING,
+        "per_cell": {k: {"rooms": v["rooms"], "room_cap_hits": v["room_cap_hits"],
+                         "fired": v["rooms"] > F2_ROOMS_CEILING or v["room_cap_hits"] > 0}
+                     for k, v in per_cell.items()},
+    }
+    fal["F3"] = {
+        "registered_wording": ("rooms <= 3 with edges_pan + edges_fade at 0 after 10 "
+                               "minutes. That cell is void."),
+        "read": "per cell",
+        "per_cell": {k: {"rows_after_10_min": v["rows_after_10_min"],
+                         "min_rooms_after_10_min": v["min_rooms_after_10_min"],
+                         "rows_meeting_the_condition": v["rows_meeting_F3"],
+                         "fired": bool(v["rows_meeting_F3"])}
+                     for k, v in per_cell.items()},
+    }
+    fal["F4"] = {
+        "registered_wording": ("No ordinal with out-degree >= 2 after 30 minutes. "
+                               "Reported per cell; it does not void the comparison."),
+        "read": "per cell",
+        "note": ("read on each cell's end-of-run room_index.json, which for a 60-minute "
+                 "cell is the state at and after the 30-minute mark"),
+        "per_cell": {k: {"max_out_degree": v["max_out_degree"],
+                         "ordinals_with_out_degree_ge_2": v["ordinals_with_out_degree_ge_2"],
+                         "fired": v["max_out_degree"] < 2}
+                     for k, v in per_cell.items()},
+    }
+    fal["F5"] = {
+        "registered_wording": ("Any solutions > 0 whose frame witness does not pass "
+                               "section 3 is VOID-unwitnessed."),
+        "read": "per cell",
+        "note": ("solutions is a compile-time 0 under both profiles and must never be "
+                 "cited as searched and found none"),
+        "per_cell": {k: {"solutions": v["solutions"], "fired": v["solutions"] > 0}
+                     for k, v in per_cell.items()},
+    }
+    fal["F6"] = {
+        "registered_wording": ("Fewer distinct lit LEVEL-1 room ordinals at the 60-minute "
+                               "mark than run 2's 8 refutes the one-way door rule for this "
+                               "target. Read per cell. A single cell firing it is reported "
+                               "as one cell firing it, not as the rule refuted."),
+        "read": "per cell", "run2_baseline_ordinals": F6_RUN2_ORDINALS,
+        "per_cell": {k: {"lit_level_1_ordinals_at_60": v["lit_level_1_ordinals_at_60"],
+                         "fired": v["lit_level_1_ordinals_at_60"] < F6_RUN2_ORDINALS}
+                     for k, v in per_cell.items()},
+        "rule_refuted": False,
+    }
+    for k in ("F1", "F2", "F3", "F4", "F5", "F6"):
+        fired = sorted(n for n, v in fal[k]["per_cell"].items() if v["fired"])
+        fal[k]["cells_fired"] = fired
+        fal[k]["verdict"] = verdict(fired)
+
+    fal["F6b"] = {"registered_wording": ("F6b does not apply. It reads the death arm, "
+                                         "which is off in every cell."),
+                  "verdict": "NOT APPLICABLE"}
+    fal["F7"] = {"registered_wording": ("F7 is retired, per section 12, and no successor "
+                                        "is registered."), "verdict": "RETIRED"}
+    for k in ("F8", "F9"):
+        fal[k] = {"registered_wording": (f"{k} does not apply. It reads the death arm at "
+                                         "the 120-minute mark; run 7 has neither."),
+                  "verdict": "NOT APPLICABLE"}
+    fal["F1b"] = {"registered_wording": "F1b stands and is run 7's primary, per section 14.",
+                  "verdict": "READ AS THE PRIMARY"}
+    for k in ("F10", "F11"):
+        fal[k] = {"registered_wording": (f"{k} is not read on run 7. It is the router's "
+                                         "falsifier, run 6 read it, and run 7 inherits its "
+                                         "verdict as --room-bias 0.25. Nothing in run 7 may "
+                                         "be cited as evidence about the router."),
+                  "verdict": "NOT READ ON RUN 7"}
+
+    cross = {}
+    for pos in sorted(DESIGN):
+        name = DESIGN[pos][0]
+        rep = json.loads((root / f"cell{pos}" / f"{name}_report.json").read_text())["at_60_minutes"]
+        cross[name] = {
+            "lit_agrees": (rep["distinct_lit_level_1_ordinals_by_end_of_run_frame_test"]
+                           == per_cell[name]["lit_level_1_ordinals_at_60"]),
+            "rooms_agrees": rep["telemetry"]["rooms"] == per_cell[name]["rooms"],
+            "solutions_agrees": rep["telemetry"]["solutions"] == per_cell[name]["solutions"],
+        }
+    failures = [f"{n} cross-check" for n, v in cross.items() if not all(v.values())]
+
+    out = {"run": "zelda_l1 run 7", "method": ("docs/receipts/zelda_l1/run6/adjudicate.py.txt, "
+                                               "same reader, same constants, same wording"),
+           "inputs": inputs, "per_cell": per_cell, "falsifiers": fal,
+           "cell_report_cross_check": cross, "failed_assertions": failures,
+           "status": "OK" if not failures else "FAILED"}
+    Path(dest).write_text(json.dumps(out, indent=2) + "\n")
+
+    for k in ("F1", "F2", "F3", "F4", "F5", "F6", "F6b", "F7", "F8", "F9",
+              "F1b", "F10", "F11"):
+        print(f"{k:4s} {fal[k]['verdict']}")
+    print("F1 longest flat run per cell:",
+          {n: v["longest_rooms_flat_run_samples"] for n, v in per_cell.items()})
+    print("F2 rooms per cell:", {n: v["rooms"] for n, v in per_cell.items()},
+          "room_cap_hits:", {n: v["room_cap_hits"] for n, v in per_cell.items()})
+    print("F3 min rooms after 10 min:",
+          {n: v["min_rooms_after_10_min"] for n, v in per_cell.items()})
+    print("F4 max out-degree per cell:", {n: v["max_out_degree"] for n, v in per_cell.items()})
+    print("F5 solutions per cell:", {n: v["solutions"] for n, v in per_cell.items()})
+    print("F6 lit LEVEL-1 ordinals at 60 min:",
+          {n: v["lit_level_1_ordinals_at_60"] for n, v in per_cell.items()},
+          "against run 2's", F6_RUN2_ORDINALS)
+    print("edge kinds per cell:", {n: v["edge_kinds"] for n, v in per_cell.items()})
+    print("dir cross-tab per cell:", {n: v["dir_cross_tab"] for n, v in per_cell.items()})
+    print("status", out["status"], "failed assertions", len(failures))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

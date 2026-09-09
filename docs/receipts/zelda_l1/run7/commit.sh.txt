@@ -1,0 +1,26 @@
+#!/bin/zsh
+# One commit for run 7's run-level adjudication. Receipts are immutable: the six
+# cell directories are already committed and nothing here rewrites them.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+cd "$R"
+git add -f docs/receipts/zelda_l1/run7/README.md \
+           docs/receipts/zelda_l1/run7/adjudication.json \
+           docs/receipts/zelda_l1/run7/adjudication.stdout.txt \
+           docs/receipts/zelda_l1/run7/adjudicate.sh.txt \
+           docs/receipts/zelda_l1/run7/adjudicate.stdout.txt \
+           docs/receipts/zelda_l1/run7/frame_test_rerun_from_rom.py.txt \
+           docs/receipts/zelda_l1/run7/frame_test_rerun_from_rom.json \
+           docs/receipts/zelda_l1/run7/frame_test_rerun_from_rom.stdout.txt \
+           docs/receipts/zelda_l1/run7/load_test_limitation_1.py.txt \
+           docs/receipts/zelda_l1/run7/load_test_limitation_1.json \
+           docs/receipts/zelda_l1/run7/load_test_limitation_1.stdout.txt \
+           docs/receipts/zelda_l1/run7/falsifiers_f1_to_f6.py.txt \
+           docs/receipts/zelda_l1/run7/falsifiers_f1_to_f6.json \
+           docs/receipts/zelda_l1/run7/falsifiers_f1_to_f6.stdout.txt \
+           docs/receipts/zelda_l1/run7/collapse_probe_rerun.txt \
+           docs/receipts/zelda_l1/run7/stage.sh.txt \
+           docs/receipts/zelda_l1/run7/sums.sh.txt \
+           docs/receipts/zelda_l1/run7/commit.sh.txt \
+           docs/receipts/zelda_l1/run7/SHA256SUMS
+git commit -F "$1"

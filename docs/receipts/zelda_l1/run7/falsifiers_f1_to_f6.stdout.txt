@@ -1,0 +1,22 @@
+F1   FIRED in R7-1, R7-2, R7-3, R7-4, R7-5, R7-6
+F2   NOT FIRED in any cell
+F3   NOT FIRED in any cell
+F4   NOT FIRED in any cell
+F5   NOT FIRED in any cell
+F6   NOT FIRED in any cell
+F6b  NOT APPLICABLE
+F7   RETIRED
+F8   NOT APPLICABLE
+F9   NOT APPLICABLE
+F1b  READ AS THE PRIMARY
+F10  NOT READ ON RUN 7
+F11  NOT READ ON RUN 7
+F1 longest flat run per cell: {'R7-1': 19, 'R7-2': 25, 'R7-3': 31, 'R7-4': 26, 'R7-5': 48, 'R7-6': 59}
+F2 rooms per cell: {'R7-1': 44, 'R7-2': 14, 'R7-3': 14, 'R7-4': 14, 'R7-5': 14, 'R7-6': 14} room_cap_hits: {'R7-1': 0, 'R7-2': 0, 'R7-3': 0, 'R7-4': 0, 'R7-5': 0, 'R7-6': 0}
+F3 min rooms after 10 min: {'R7-1': 10, 'R7-2': 9, 'R7-3': 9, 'R7-4': 9, 'R7-5': 9, 'R7-6': 14}
+F4 max out-degree per cell: {'R7-1': 4, 'R7-2': 3, 'R7-3': 3, 'R7-4': 3, 'R7-5': 3, 'R7-6': 3}
+F5 solutions per cell: {'R7-1': 0, 'R7-2': 0, 'R7-3': 0, 'R7-4': 0, 'R7-5': 0, 'R7-6': 0}
+F6 lit LEVEL-1 ordinals at 60 min: {'R7-1': 32, 'R7-2': 9, 'R7-3': 10, 'R7-4': 9, 'R7-5': 8, 'R7-6': 8} against run 2's 8
+edge kinds per cell: {'R7-1': {'fade': 58, 'pan': 6}, 'R7-2': {'fade': 16}, 'R7-3': {'fade': 17}, 'R7-4': {'fade': 20}, 'R7-5': {'fade': 20}, 'R7-6': {'fade': 20}}
+dir cross-tab per cell: {'R7-1': {'kind=fade dir_is_null=True': 58, 'kind=pan dir_is_null=False': 6}, 'R7-2': {'kind=fade dir_is_null=True': 16}, 'R7-3': {'kind=fade dir_is_null=True': 17}, 'R7-4': {'kind=fade dir_is_null=True': 20}, 'R7-5': {'kind=fade dir_is_null=True': 20}, 'R7-6': {'kind=fade dir_is_null=True': 20}}
+status OK failed assertions 0

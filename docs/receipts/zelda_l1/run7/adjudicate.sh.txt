@@ -1,0 +1,71 @@
+#!/bin/zsh
+# Run-level adjudication for registered Zelda Level 1 run 7, section 14 of
+# docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md.
+#
+# The committed analysis script is copied to scratch and run UNCHANGED; its
+# digest is printed beside the committed file's before anything else runs. The
+# three scripts this driver adds (the frame-test comparator, limitation 1's
+# load test and F1 to F6) compute readings run7_report.py does not, so that the
+# registered script itself is never edited to make a reading appear.
+#
+# The frame test is re-run from the ROM, twice per cell: once on the cell's
+# committed room_index.json and once on the scratch run directory's, so the
+# primary is re-derived from the ROM rather than read back from the cell's own
+# report. The sig-collapse factor is re-derived by the OTHER committed probe,
+# key_collapse_probe.py.txt, which is a different program from the one inside
+# run7_report.py.
+set -e
+R=/Users/stits/Documents/macos-emulation-and-training
+S="/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/adjudicate"
+D="$R/docs/receipts/zelda_l1/run7"
+X="/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09"
+P="$R/.venv/bin/python"
+ROOT="$R/docs/receipts/zelda_l1/door/zelda_l1_entrance.state.bin"
+cd "$R"
+
+print -r -- "=== the committed scripts, copied to scratch unchanged ==="
+cp "$D/run7_report.py.txt"          "$S/run7_report.py"
+cp "$D/key_collapse_probe.py.txt"   "$S/key_collapse_probe.py"
+cp "$D/cell1/rooms_frame_test.py.txt" "$S/rooms_frame_test.py"
+shasum -a 256 \
+  "$D/run7_report.py.txt"          "$S/run7_report.py" \
+  "$D/key_collapse_probe.py.txt"   "$S/key_collapse_probe.py" \
+  "$D/cell1/rooms_frame_test.py.txt" "$S/rooms_frame_test.py"
+
+print -r -- "=== the ROM and the root state ==="
+shasum -a 256 "$R/roms/Legend of Zelda, The (USA) (Rev A).nes" "$ROOT"
+
+print -r -- "=== the frame test, re-run from the ROM, twice per cell ==="
+for n in 1 2 3 4 5 6; do
+  mkdir -p "$S/cell$n"
+  "$P" "$S/rooms_frame_test.py" "$D/cell$n/room_index.json" "$ROOT" \
+     "$S/cell$n/rerun_committed_index.json" > "$S/cell$n/rerun_committed_index.stdout.txt"
+  if [[ -f "$X/cell$n/run7/R7-$n/room_index.json" ]]; then
+    "$P" "$S/rooms_frame_test.py" "$X/cell$n/run7/R7-$n/room_index.json" "$ROOT" \
+       "$S/cell$n/rerun_scratch_index.json" > "$S/cell$n/rerun_scratch_index.stdout.txt"
+  fi
+done
+/usr/bin/python3 "$S/frame_test_rerun_from_rom.py" "$D" "$S" "$S/frame_test_rerun_from_rom.json" \
+  | tee "$S/frame_test_rerun_from_rom.stdout.txt"
+
+print -r -- "=== the sig collapse, re-derived by the other committed probe ==="
+for n in 1 2 3 4 5 6; do
+  print -r -- "--- R7-$n ---"
+  print -r -- "traces.pkl sha256 $(shasum -a 256 "$X/cell$n/run7/R7-$n/traces.pkl" | cut -d' ' -f1)"
+  /usr/bin/python3 "$S/key_collapse_probe.py" "$X/cell$n/run7/R7-$n/traces.pkl" \
+      "$D/cell$n/room_index.json" | grep -E '^(distinct keys|sig zeroed|sig values)'
+done | tee "$S/collapse_probe_rerun.txt"
+
+print -r -- "=== the adjudication, by the committed script, unchanged ==="
+/usr/bin/python3 "$S/run7_report.py" adjudicate "$D" "$S/adjudication.json" \
+  | tee "$S/adjudication.stdout.txt"
+
+print -r -- "=== limitation 1's load test, across the six timelines ==="
+/usr/bin/python3 "$S/load_test_limitation_1.py" "$D" "$S/load_test_limitation_1.json" \
+  | tee "$S/load_test_limitation_1.stdout.txt"
+
+print -r -- "=== F1 to F6, per cell ==="
+/usr/bin/python3 "$S/falsifiers_f1_to_f6.py" "$D" "$S/falsifiers_f1_to_f6.json" \
+  | tee "$S/falsifiers_f1_to_f6.stdout.txt"
+
+print -r -- "adjudication done"

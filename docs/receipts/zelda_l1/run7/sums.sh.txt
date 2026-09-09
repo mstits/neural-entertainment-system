@@ -1,0 +1,12 @@
+#!/bin/zsh
+# SHA256SUMS for the run 7 directory, in run 6's shape: every top-level file
+# except this manifest, plus each cell's own SHA256SUMS, sorted.
+set -e
+D=/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run7
+cd "$D"
+rm -f SHA256SUMS
+top=("${(@f)$(find . -maxdepth 1 -type f ! -name SHA256SUMS | sed 's|^\./||' | sort)}")
+cells=("${(@f)$(find . -mindepth 2 -maxdepth 2 -type f -name SHA256SUMS | sed 's|^\./||' | sort)}")
+shasum -a 256 "${top[@]}" "${cells[@]}" > SHA256SUMS
+print -r -- "wrote $D/SHA256SUMS with $(( ${#top[@]} + ${#cells[@]} )) entries"
+shasum -a 256 -c SHA256SUMS
