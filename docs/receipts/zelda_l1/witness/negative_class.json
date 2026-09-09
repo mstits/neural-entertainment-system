@@ -1,0 +1,3302 @@
+{
+  "mode": "pngs_batch",
+  "produced": true,
+  "purity": "reads get_frame, peek_nametables, peek_oam; no CPU RAM address; no tile index named",
+  "calibration": "uncalibrated_no_positive_control",
+  "positive_control": "none",
+  "expected_reading_per_input": "absent",
+  "registered_constants": {
+    "play_top": 64,
+    "play_rows": 176,
+    "yellow": {
+      "r_min": 160,
+      "g_min": 120,
+      "b_max": 96,
+      "rb_min": 96,
+      "gb_min": 64
+    },
+    "min_area": 48,
+    "top_w_max": 4,
+    "bot_w_min": 8,
+    "centre_x": [
+      96,
+      160
+    ],
+    "centre_y": [
+      112,
+      192
+    ],
+    "oam_offscreen_y": 239,
+    "sprite_stack_gap_max": 8,
+    "component_rule": "largest_qualifying_component",
+    "module_sha256": "0f5818dec1329423a8b23ff50d45a21b9866bbab868fa587d0a9c93199542e3d"
+  },
+  "n_inputs": 98,
+  "inputs": [
+    "docs/receipts/zelda_l1/door/zelda_l1_before_frame.png",
+    "docs/receipts/zelda_l1/door/zelda_l1_cave_control_frame.png",
+    "docs/receipts/zelda_l1/door/zelda_l1_entrance_frame.png",
+    "docs/receipts/zelda_l1/pass1_false_positive_frame.png",
+    "docs/receipts/zelda_l1/pass3_false_positive_gameover_frame.png",
+    "docs/receipts/zelda_l1/positive_control_cave_frame.png",
+    "docs/receipts/zelda_l1/run1/frames/room_00_2a04842fe82f81b7.png",
+    "docs/receipts/zelda_l1/run1/frames/room_01_59298207ec1dd44c.png",
+    "docs/receipts/zelda_l1/run1/frames/room_02_7a864545dcff85b7.png",
+    "docs/receipts/zelda_l1/run1/frames/room_04_6f2a39611c6421bd.png",
+    "docs/receipts/zelda_l1/run1/frames/room_05_2c29908f15b718b8.png",
+    "docs/receipts/zelda_l1/run1/frames/room_06_f0aa41eda0251f7e.png",
+    "docs/receipts/zelda_l1/run1/frames/room_08_064635c869a60391.png",
+    "docs/receipts/zelda_l1/run1/frames/room_09_1b9a3618549a8c50.png",
+    "docs/receipts/zelda_l1/run1/frames/room_10_e0e3f59f3c76f5a9.png",
+    "docs/receipts/zelda_l1/run1/frames/room_11_a6d1adc76269a6b1.png",
+    "docs/receipts/zelda_l1/run1/frames/room_12_7be44e932cd4d5d8.png",
+    "docs/receipts/zelda_l1/run1/frames/room_14_4447fe5c61f48696.png",
+    "docs/receipts/zelda_l1/run1/frames/root_entrance.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_00_2a04842fe82f81b7.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_01_59298207ec1dd44c.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_02_7a864545dcff85b7.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_04_6f2a39611c6421bd.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_05_2c29908f15b718b8.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_06_f0aa41eda0251f7e.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_08_064635c869a60391.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_09_1b9a3618549a8c50.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_10_e0e3f59f3c76f5a9.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_11_a6d1adc76269a6b1.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_12_7be44e932cd4d5d8.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_13_f2558fa1fa5acbd4.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_14_4447fe5c61f48696.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_15_ed6f6a8602e6e9ef.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_16_f49a0d5d65713eaf.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_17_d36a0b1f9266fc34.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_18_416a17dead4f6f6b.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_19_a59098fcdf8a43e8.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_20_cdf76baac2b10dd4.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_21_0455270d96075cd0.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_23_4057e41e238929bc.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/room_25_71f83ca29c112436.png",
+    "docs/receipts/zelda_l1/run2_registered/frames/root_entrance.png",
+    "docs/receipts/zelda_l1/run3/frames/room_00_2a04842fe82f81b7.png",
+    "docs/receipts/zelda_l1/run3/frames/room_01_59298207ec1dd44c.png",
+    "docs/receipts/zelda_l1/run3/frames/room_02_7a864545dcff85b7.png",
+    "docs/receipts/zelda_l1/run3/frames/room_04_6f2a39611c6421bd.png",
+    "docs/receipts/zelda_l1/run3/frames/room_05_2c29908f15b718b8.png",
+    "docs/receipts/zelda_l1/run3/frames/room_06_f0aa41eda0251f7e.png",
+    "docs/receipts/zelda_l1/run3/frames/room_09_71f83ca29c112436.png",
+    "docs/receipts/zelda_l1/run3/frames/room_10_bcb5447920045378.png",
+    "docs/receipts/zelda_l1/run3/frames/room_11_83739c5109e45c05.png",
+    "docs/receipts/zelda_l1/run3/frames/room_12_a2e05e5e4597c922.png",
+    "docs/receipts/zelda_l1/run3/frames/room_13_53aedca5498b1097.png",
+    "docs/receipts/zelda_l1/run3/frames/room_14_4057e41e238929bc.png",
+    "docs/receipts/zelda_l1/run3/frames/room_15_13f3438e9e948fbc.png",
+    "docs/receipts/zelda_l1/run3/frames/room_16_5e33ed11e6776a2c.png",
+    "docs/receipts/zelda_l1/run3/frames/room_17_383ddf95a5d7581b.png",
+    "docs/receipts/zelda_l1/run3/frames/root_entrance.png",
+    "docs/receipts/zelda_l1/run4/frames/room_00_2a04842fe82f81b7.png",
+    "docs/receipts/zelda_l1/run4/frames/room_01_59298207ec1dd44c.png",
+    "docs/receipts/zelda_l1/run4/frames/room_02_7a864545dcff85b7.png",
+    "docs/receipts/zelda_l1/run4/frames/room_04_6f2a39611c6421bd.png",
+    "docs/receipts/zelda_l1/run4/frames/room_05_2c29908f15b718b8.png",
+    "docs/receipts/zelda_l1/run4/frames/room_08_71f83ca29c112436.png",
+    "docs/receipts/zelda_l1/run4/frames/room_09_bcb5447920045378.png",
+    "docs/receipts/zelda_l1/run4/frames/room_10_83739c5109e45c05.png",
+    "docs/receipts/zelda_l1/run4/frames/room_11_a2e05e5e4597c922.png",
+    "docs/receipts/zelda_l1/run4/frames/room_13_383ddf95a5d7581b.png",
+    "docs/receipts/zelda_l1/run4/frames/room_14_eb103ae1d7992601.png",
+    "docs/receipts/zelda_l1/run4/frames/room_15_4057e41e238929bc.png",
+    "docs/receipts/zelda_l1/run4/frames/room_16_173ed9fa28ad1780.png",
+    "docs/receipts/zelda_l1/run4/frames/room_17_086c08878e2a76c2.png",
+    "docs/receipts/zelda_l1/run4/frames/room_18_16c243ee35083f32.png",
+    "docs/receipts/zelda_l1/run4/frames/room_19_d5ceecbc25d30096.png",
+    "docs/receipts/zelda_l1/run4/frames/room_22_5e33ed11e6776a2c.png",
+    "docs/receipts/zelda_l1/run4/frames/room_23_b1bbf3264d8def8e.png",
+    "docs/receipts/zelda_l1/run4/frames/room_25_53d2b886ad607acc.png",
+    "docs/receipts/zelda_l1/run4/frames/room_26_0c67da3926529519.png",
+    "docs/receipts/zelda_l1/run4/frames/room_27_e04f52897c175131.png",
+    "docs/receipts/zelda_l1/run4/frames/room_28_37c1cfd7fe1f1d8d.png",
+    "docs/receipts/zelda_l1/run4/frames/room_30_612232d37a5d1970.png",
+    "docs/receipts/zelda_l1/run4/frames/room_31_65a6f85f257c84ae.png",
+    "docs/receipts/zelda_l1/run4/frames/room_33_5a62503f3752c7be.png",
+    "docs/receipts/zelda_l1/run4/frames/root_entrance.png",
+    "docs/receipts/zelda_l1/run5/frames/room_00_2a04842fe82f81b7.png",
+    "docs/receipts/zelda_l1/run5/frames/room_01_59298207ec1dd44c.png",
+    "docs/receipts/zelda_l1/run5/frames/room_02_7a864545dcff85b7.png",
+    "docs/receipts/zelda_l1/run5/frames/room_03_2c29908f15b718b8.png",
+    "docs/receipts/zelda_l1/run5/frames/room_04_ed5ecea29010b950.png",
+    "docs/receipts/zelda_l1/run5/frames/room_06_6f2a39611c6421bd.png",
+    "docs/receipts/zelda_l1/run5/frames/room_08_71f83ca29c112436.png",
+    "docs/receipts/zelda_l1/run5/frames/room_09_bcb5447920045378.png",
+    "docs/receipts/zelda_l1/run5/frames/room_10_83739c5109e45c05.png",
+    "docs/receipts/zelda_l1/run5/frames/room_11_a2e05e5e4597c922.png",
+    "docs/receipts/zelda_l1/run5/frames/room_13_4057e41e238929bc.png",
+    "docs/receipts/zelda_l1/run5/frames/room_15_5e33ed11e6776a2c.png",
+    "docs/receipts/zelda_l1/run5/frames/room_16_383ddf95a5d7581b.png",
+    "docs/receipts/zelda_l1/run5/frames/root_entrance.png"
+  ],
+  "n_present": 0,
+  "present_paths": [],
+  "readings": [
+    {
+      "path": "docs/receipts/zelda_l1/door/zelda_l1_before_frame.png",
+      "png_sha256": "978a69416ad5d7530e57ab6f19cc9704ab53ea0048ebb334f145801e43bbefaa",
+      "frame_raw_rgb_sha256": "7ab662450b3926acb420d8b9b59a4c777fd7ac89fafa31ce7e4f1f6292d9a528",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 12,
+        "n_yellow_pixels": 97,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            177,
+            145,
+            190,
+            156
+          ],
+          "centroid": [
+            183.4927536231884,
+            150.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/door/zelda_l1_cave_control_frame.png",
+      "png_sha256": "49932090a6754f6b97fafd401fd2d0fb60ee7cb0a9f5802253c2f72dda729fd7",
+      "frame_raw_rgb_sha256": "72f1d74c3b5cb4d0178c3c7a96c16e48a078ea1e4f016c7231ef8d9188aab49b",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 18,
+        "n_yellow_pixels": 194,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            114,
+            153,
+            125,
+            159
+          ],
+          "centroid": [
+            119.5,
+            155.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/door/zelda_l1_entrance_frame.png",
+      "png_sha256": "3295c71b092332ca3e1acb218bb7f730525a9f7603ed67be951c75a76e442ed5",
+      "frame_raw_rgb_sha256": "dcf58e1bf5fd88e6c4f45623f1b8f83e78e6a86dffaeda898bbdcfb4dab95486",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            155,
+            133,
+            161
+          ],
+          "centroid": [
+            127.5,
+            157.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/pass1_false_positive_frame.png",
+      "png_sha256": "24b80a1b234e793688ebc4c167bd1215854e9766295289149f9b0925c8ad8611",
+      "frame_raw_rgb_sha256": "c489da368638b6977da9676a45f9de8c539112594aaa58f290fa0b6166fd02d9",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 13,
+        "n_yellow_pixels": 376,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 184,
+          "bbox": [
+            132,
+            182,
+            155,
+            191
+          ],
+          "centroid": [
+            143.5,
+            187.02173913043478
+          ],
+          "row_widths": [
+            12,
+            12,
+            16,
+            16,
+            24,
+            24,
+            24,
+            24,
+            24,
+            24
+          ],
+          "height": 10,
+          "width": 24
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/pass3_false_positive_gameover_frame.png",
+      "png_sha256": "411f1c0df4304b2a1916dde58b1dda09d76c3498ae51759280fc0ccc18e57a5c",
+      "frame_raw_rgb_sha256": "5d12b8a359b1c831ca52ec7f5dc293a2e88b7f92845150b91fa36409973726cf",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/positive_control_cave_frame.png",
+      "png_sha256": "2ba375c233be50250768042d29d5a1648dffb2638373b7b23350b2f059506b35",
+      "frame_raw_rgb_sha256": "2414ace1acc7fb2a54760ef345d96742d107ca28b635a6b1be3d31bbcec7b55c",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 18,
+        "n_yellow_pixels": 194,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            114,
+            144,
+            125,
+            150
+          ],
+          "centroid": [
+            119.5,
+            146.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_00_2a04842fe82f81b7.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_01_59298207ec1dd44c.png",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34",
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_02_7a864545dcff85b7.png",
+      "png_sha256": "c585c7c0d3550391bb7cb96f24b73a85654aea3e8f4fd549db0bc4ee99c90b0c",
+      "frame_raw_rgb_sha256": "bd3963a05d7cb9a7c5a99899e29b4047a6ce4905bdc0673071e9cff369ca0ad5",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 14,
+        "n_yellow_pixels": 204,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 78,
+          "bbox": [
+            16,
+            142,
+            25,
+            155
+          ],
+          "centroid": [
+            19.564102564102566,
+            148.74358974358972
+          ],
+          "row_widths": [
+            3,
+            5,
+            6,
+            6,
+            10,
+            8,
+            4,
+            6,
+            7,
+            6,
+            5,
+            5,
+            5,
+            9
+          ],
+          "height": 14,
+          "width": 10
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_04_6f2a39611c6421bd.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_05_2c29908f15b718b8.png",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8",
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            50,
+            111,
+            63,
+            122
+          ],
+          "centroid": [
+            56.492753623188406,
+            116.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_06_f0aa41eda0251f7e.png",
+      "png_sha256": "3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2",
+      "frame_raw_rgb_sha256": "27230043fa510f7ec215a8f5b605f73bcc5974951b1da81541a038be94b64a25",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_08_064635c869a60391.png",
+      "png_sha256": "060faaac1630b7fa683c164385573894b7b50e65b241338839a4c7f190bba4e4",
+      "frame_raw_rgb_sha256": "8cd67a68f6d98eb0fe0fcdb51556f157cafa575567fb5e56b2d1b8bbe7d561e6",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            240,
+            145,
+            253,
+            156
+          ],
+          "centroid": [
+            246.5072463768116,
+            150.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_09_1b9a3618549a8c50.png",
+      "png_sha256": "90cb09c07fd0ee985f2f34af75067f42cce2941862c690f378c605d5fcf2f537",
+      "frame_raw_rgb_sha256": "0632490766d31b9c2adc240ce5145d66577a09c63779817beaa53413ecb7bd80",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 11,
+        "n_yellow_pixels": 133,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            16,
+            136,
+            29,
+            149
+          ],
+          "centroid": [
+            22.164835164835164,
+            142.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_10_e0e3f59f3c76f5a9.png",
+      "png_sha256": "3e6498a6842492a5653d79cc94f061e796b2bdf8be97ce1fd2d82c5039a7f02e",
+      "frame_raw_rgb_sha256": "92251b8fa7d0ea5d80baf30bf2cd7848de5c4519245329c33844184fba747230",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            240,
+            144,
+            253,
+            157
+          ],
+          "centroid": [
+            246.16483516483515,
+            150.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_11_a6d1adc76269a6b1.png",
+      "png_sha256": "7d5fe5e14e4815debf90453d18c5eae4405195d96b3fe8039b7aa94e0e9309c9",
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_12_7be44e932cd4d5d8.png",
+      "png_sha256": "4d9c93619354e5fd2665d2d7e69bf5ebf5e05e8a1938a3b4f32285b9a3d83375",
+      "frame_raw_rgb_sha256": "0f9879907845abb26021b2abe69f1bced887254810bc9f551c3688181877f682",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            206,
+            133,
+            212
+          ],
+          "centroid": [
+            127.5,
+            208.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/room_14_4447fe5c61f48696.png",
+      "png_sha256": "0cc31286fb301708b360df66837c4cf604e14f1768e4c5c847e0451e7b2265b3",
+      "frame_raw_rgb_sha256": "b40089716815cc353484791dc9d41a5a575bc5c7792a0ead85e42acc263a7063",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            128,
+            64,
+            141,
+            77
+          ],
+          "centroid": [
+            134.16483516483515,
+            70.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run1/frames/root_entrance.png",
+      "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83",
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            152,
+            133,
+            158
+          ],
+          "centroid": [
+            127.5,
+            154.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_00_2a04842fe82f81b7.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_01_59298207ec1dd44c.png",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34",
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_02_7a864545dcff85b7.png",
+      "png_sha256": "c585c7c0d3550391bb7cb96f24b73a85654aea3e8f4fd549db0bc4ee99c90b0c",
+      "frame_raw_rgb_sha256": "bd3963a05d7cb9a7c5a99899e29b4047a6ce4905bdc0673071e9cff369ca0ad5",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 14,
+        "n_yellow_pixels": 204,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 78,
+          "bbox": [
+            16,
+            142,
+            25,
+            155
+          ],
+          "centroid": [
+            19.564102564102566,
+            148.74358974358972
+          ],
+          "row_widths": [
+            3,
+            5,
+            6,
+            6,
+            10,
+            8,
+            4,
+            6,
+            7,
+            6,
+            5,
+            5,
+            5,
+            9
+          ],
+          "height": 14,
+          "width": 10
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_04_6f2a39611c6421bd.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_05_2c29908f15b718b8.png",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8",
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            50,
+            111,
+            63,
+            122
+          ],
+          "centroid": [
+            56.492753623188406,
+            116.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_06_f0aa41eda0251f7e.png",
+      "png_sha256": "3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2",
+      "frame_raw_rgb_sha256": "27230043fa510f7ec215a8f5b605f73bcc5974951b1da81541a038be94b64a25",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_08_064635c869a60391.png",
+      "png_sha256": "060faaac1630b7fa683c164385573894b7b50e65b241338839a4c7f190bba4e4",
+      "frame_raw_rgb_sha256": "8cd67a68f6d98eb0fe0fcdb51556f157cafa575567fb5e56b2d1b8bbe7d561e6",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            240,
+            145,
+            253,
+            156
+          ],
+          "centroid": [
+            246.5072463768116,
+            150.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_09_1b9a3618549a8c50.png",
+      "png_sha256": "90cb09c07fd0ee985f2f34af75067f42cce2941862c690f378c605d5fcf2f537",
+      "frame_raw_rgb_sha256": "0632490766d31b9c2adc240ce5145d66577a09c63779817beaa53413ecb7bd80",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 11,
+        "n_yellow_pixels": 133,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            16,
+            136,
+            29,
+            149
+          ],
+          "centroid": [
+            22.164835164835164,
+            142.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_10_e0e3f59f3c76f5a9.png",
+      "png_sha256": "3e6498a6842492a5653d79cc94f061e796b2bdf8be97ce1fd2d82c5039a7f02e",
+      "frame_raw_rgb_sha256": "92251b8fa7d0ea5d80baf30bf2cd7848de5c4519245329c33844184fba747230",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            240,
+            144,
+            253,
+            157
+          ],
+          "centroid": [
+            246.16483516483515,
+            150.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_11_a6d1adc76269a6b1.png",
+      "png_sha256": "7d5fe5e14e4815debf90453d18c5eae4405195d96b3fe8039b7aa94e0e9309c9",
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_12_7be44e932cd4d5d8.png",
+      "png_sha256": "4d9c93619354e5fd2665d2d7e69bf5ebf5e05e8a1938a3b4f32285b9a3d83375",
+      "frame_raw_rgb_sha256": "0f9879907845abb26021b2abe69f1bced887254810bc9f551c3688181877f682",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            206,
+            133,
+            212
+          ],
+          "centroid": [
+            127.5,
+            208.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_13_f2558fa1fa5acbd4.png",
+      "png_sha256": "494d1e4960d7e6b8708b7d25eafc2cb887a0fba2bf752f73a0470e2aa158f178",
+      "frame_raw_rgb_sha256": "2ae9502db34da839e2adcbb0806a7d7583fd4c183494763f3bbb7992bff313b5",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 9,
+        "n_yellow_pixels": 101,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            127,
+            200,
+            140,
+            213
+          ],
+          "centroid": [
+            133.83516483516485,
+            206.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_14_4447fe5c61f48696.png",
+      "png_sha256": "0cc31286fb301708b360df66837c4cf604e14f1768e4c5c847e0451e7b2265b3",
+      "frame_raw_rgb_sha256": "b40089716815cc353484791dc9d41a5a575bc5c7792a0ead85e42acc263a7063",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            128,
+            64,
+            141,
+            77
+          ],
+          "centroid": [
+            134.16483516483515,
+            70.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_15_ed6f6a8602e6e9ef.png",
+      "png_sha256": "56da182a327d49a530ee066ab9adc707c94c81e1cd03971a6b8c341a45922519",
+      "frame_raw_rgb_sha256": "4024fe5aa0d677a8e80078431ddca3e1bb49d3171ffc6edc84c09eeb1b78fa98",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 34,
+        "n_yellow_pixels": 136,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            130,
+            64,
+            141,
+            70
+          ],
+          "centroid": [
+            135.5,
+            66.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_16_f49a0d5d65713eaf.png",
+      "png_sha256": "fbdeaeff5e17f0261a457408910df14723a6aeae32b3385bdade62424ac3f99a",
+      "frame_raw_rgb_sha256": "1d87cee95c0d00ec87ec10a760b666e9af4f9a034a7c89003cb2b5e5b2ece2c4",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 75,
+          "bbox": [
+            122,
+            226,
+            134,
+            237
+          ],
+          "centroid": [
+            128.44,
+            231.64
+          ],
+          "row_widths": [
+            12,
+            12,
+            12,
+            12,
+            10,
+            10,
+            6,
+            6,
+            8,
+            9,
+            8,
+            6
+          ],
+          "height": 12,
+          "width": 13
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_17_d36a0b1f9266fc34.png",
+      "png_sha256": "94b009b2df9f4ee239570babc3612c8ad1045c36910f39ba65b72a13ae00631a",
+      "frame_raw_rgb_sha256": "e0039e935e9cfdc6e100cdc6aee29bc27cc32aeaeb7d695fcd8421c8a5a5375c",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            186,
+            112,
+            199,
+            123
+          ],
+          "centroid": [
+            192.4927536231884,
+            117.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_18_416a17dead4f6f6b.png",
+      "png_sha256": "1b228c197a84035d57fc7077b2dde96a72296d1293f9b75c2e9241c9a91ebcee",
+      "frame_raw_rgb_sha256": "59d0494a73a98b11027da958ea4292d7aa78dbb0cb1b57ca64c536d494b15344",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            129,
+            193,
+            142,
+            204
+          ],
+          "centroid": [
+            135.4927536231884,
+            198.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_19_a59098fcdf8a43e8.png",
+      "png_sha256": "7d5fe5e14e4815debf90453d18c5eae4405195d96b3fe8039b7aa94e0e9309c9",
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_20_cdf76baac2b10dd4.png",
+      "png_sha256": "b0c1a62225da4abb5a3ee09678d905164faac2eedd7f97b4ea6d32406678b62a",
+      "frame_raw_rgb_sha256": "6ad9f21da9a42af2441651420520053b41c81e752affcd14c01d99dc739d2cfe",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            112,
+            94,
+            125,
+            105
+          ],
+          "centroid": [
+            118.5072463768116,
+            99.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_21_0455270d96075cd0.png",
+      "png_sha256": "7d5fe5e14e4815debf90453d18c5eae4405195d96b3fe8039b7aa94e0e9309c9",
+      "frame_raw_rgb_sha256": "eec8cc930915ec353698226dd0828a4c056371b6e15dfdbd56b3775001c237f2",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_23_4057e41e238929bc.png",
+      "png_sha256": "cca17a7ad63b7ac999b8fe6bd41ac0b79cf7b5da5fa82529c1cb4983f3058415",
+      "frame_raw_rgb_sha256": "e461e5dcb418082fac39913b5617d97faab6ba96c83c741c9f54d905a385d5c1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/room_25_71f83ca29c112436.png",
+      "png_sha256": "184417ab713153e925e1e30a2f06163782746c339f08d36772522572876f91bf",
+      "frame_raw_rgb_sha256": "4a09fe65d99e3e5bca7bffc4df55886fcbf776aec23116e7660fa5c0098a3f04",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            126,
+            95,
+            139,
+            106
+          ],
+          "centroid": [
+            132.5072463768116,
+            100.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run2_registered/frames/root_entrance.png",
+      "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83",
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            152,
+            133,
+            158
+          ],
+          "centroid": [
+            127.5,
+            154.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_00_2a04842fe82f81b7.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_01_59298207ec1dd44c.png",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34",
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_02_7a864545dcff85b7.png",
+      "png_sha256": "c585c7c0d3550391bb7cb96f24b73a85654aea3e8f4fd549db0bc4ee99c90b0c",
+      "frame_raw_rgb_sha256": "bd3963a05d7cb9a7c5a99899e29b4047a6ce4905bdc0673071e9cff369ca0ad5",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 14,
+        "n_yellow_pixels": 204,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 78,
+          "bbox": [
+            16,
+            142,
+            25,
+            155
+          ],
+          "centroid": [
+            19.564102564102566,
+            148.74358974358972
+          ],
+          "row_widths": [
+            3,
+            5,
+            6,
+            6,
+            10,
+            8,
+            4,
+            6,
+            7,
+            6,
+            5,
+            5,
+            5,
+            9
+          ],
+          "height": 14,
+          "width": 10
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_04_6f2a39611c6421bd.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_05_2c29908f15b718b8.png",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8",
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            50,
+            111,
+            63,
+            122
+          ],
+          "centroid": [
+            56.492753623188406,
+            116.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_06_f0aa41eda0251f7e.png",
+      "png_sha256": "3a2587414006568718b6807f4a2dcdc46ac2aefc68b5d2d14a4b9a2239770fb2",
+      "frame_raw_rgb_sha256": "27230043fa510f7ec215a8f5b605f73bcc5974951b1da81541a038be94b64a25",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_09_71f83ca29c112436.png",
+      "png_sha256": "1aff2efab230fd473ea5c41c7cd4d60ebac1b26cdad9a12c58eb5d0a69f9c071",
+      "frame_raw_rgb_sha256": "f6113c704d8b815ccffc9697354541cc01ed97a0c1d4448be0dbdce4129d8d9e",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            125,
+            94,
+            138,
+            107
+          ],
+          "centroid": [
+            131.16483516483515,
+            100.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_10_bcb5447920045378.png",
+      "png_sha256": "ddc07216a2f7970b26fcf1cfd74e90f7c37a26e641ce815181fcd48e9cfd672c",
+      "frame_raw_rgb_sha256": "a45b2f57a8d13b624ad9c4b87eafcf9006b6d0b3ac36c65d52d0882cd94fd503",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 11,
+        "n_yellow_pixels": 148,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            128,
+            191,
+            141,
+            202
+          ],
+          "centroid": [
+            134.5072463768116,
+            196.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_11_83739c5109e45c05.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_12_a2e05e5e4597c922.png",
+      "png_sha256": "79a1f42957bd7c7dd22ee119d8e7b62f7c87c9ae9fe232d3784f03b7ae5c1d98",
+      "frame_raw_rgb_sha256": "009d5ae32930c5d0abbbac7c16370869dc8536b8f1d221f63189a3a248011dba",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            170,
+            150,
+            183,
+            163
+          ],
+          "centroid": [
+            176.83516483516485,
+            156.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_13_53aedca5498b1097.png",
+      "png_sha256": "7c83c3c0e851426a5359c414b6ed60709f21f0198b0016b9d602fffdb1d617f7",
+      "frame_raw_rgb_sha256": "109573b8b745b129414beb420709646c115ee904bf23855f9293645415ce4c07",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_14_4057e41e238929bc.png",
+      "png_sha256": "351b830030d5487c0b3f5082eaa770ade35dd05c2844a27595f1aa85e4569713",
+      "frame_raw_rgb_sha256": "a58abd2fa2b1f1169abef1458becabcdcc8657b4b81d2e5e201c0fbb555c8531",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_15_13f3438e9e948fbc.png",
+      "png_sha256": "17525436994a0308b172677dd30d411e356b8ed4e1c95cb69875cb097ddf6a3a",
+      "frame_raw_rgb_sha256": "31b0ef4e0b1532336055343409bb1db3a3fc42b0e8c2a2a58401a84271d69d37",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_16_5e33ed11e6776a2c.png",
+      "png_sha256": "41c622f10d79db30eff530140def00198ca2217822233427d88d6136d90b45b4",
+      "frame_raw_rgb_sha256": "8487828c4a860892505dac1e79fe012d5403dab5b7b48ee1a4090c81ebec3bab",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/room_17_383ddf95a5d7581b.png",
+      "png_sha256": "0a82762ff1c86fec8aa504b3964d78307b58c89322c47092659bfb06f0ee7900",
+      "frame_raw_rgb_sha256": "23cb31341a929e36efa0ac4cd320cb1556d5ef09cb7ed8e725a90a0e886b5124",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run3/frames/root_entrance.png",
+      "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83",
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            152,
+            133,
+            158
+          ],
+          "centroid": [
+            127.5,
+            154.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_00_2a04842fe82f81b7.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_01_59298207ec1dd44c.png",
+      "png_sha256": "34f4f4e8afa1874da9e9cc7b15db9eeb697a2c5c64144d7978360ebbf31efa34",
+      "frame_raw_rgb_sha256": "6530bf5f0dd0f5f4024e3436de1f03025e60ffbcdb88f06de1c09901783b7bf4",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_02_7a864545dcff85b7.png",
+      "png_sha256": "4cb18f36a5f00ba82e6927d7833937c30a3a7029f656366640a4485f811fd408",
+      "frame_raw_rgb_sha256": "b366609b747d180631b1444016f114b536b3f8f5ddd17d7ce20372bba1772b84",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 17,
+        "n_yellow_pixels": 216,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            48,
+            143,
+            61,
+            154
+          ],
+          "centroid": [
+            54.507246376811594,
+            148.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_04_6f2a39611c6421bd.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_05_2c29908f15b718b8.png",
+      "png_sha256": "62af9536e89420f58f22c3170ea946ba490657d1bc48ea93278b702ddab849d8",
+      "frame_raw_rgb_sha256": "7c0d492810c10c5764a69c45466ba158078bd42bad864ea5869bd8ed2e6a6ff7",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            50,
+            111,
+            63,
+            122
+          ],
+          "centroid": [
+            56.492753623188406,
+            116.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_08_71f83ca29c112436.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_09_bcb5447920045378.png",
+      "png_sha256": "80ac6282281fb04545de8d5fdd775bf3a96f11b4ed0c4280cf7cfab682d9737a",
+      "frame_raw_rgb_sha256": "85597d406126358320fb91a80b1c9c8331847c17fa877c98b5e192ebf5427bfd",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 8,
+        "n_yellow_pixels": 153,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            128,
+            182,
+            141,
+            195
+          ],
+          "centroid": [
+            134.16483516483515,
+            188.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_10_83739c5109e45c05.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_11_a2e05e5e4597c922.png",
+      "png_sha256": "9e027e95d216a0df6b540fa30f504567eeb9b490bf9f8afc33d16d116908b149",
+      "frame_raw_rgb_sha256": "4e936a47d8f58700953fda669256ad7db46f6b931ecb58e0ea80362c18c959e3",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            175,
+            151,
+            188,
+            162
+          ],
+          "centroid": [
+            181.4927536231884,
+            156.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_13_383ddf95a5d7581b.png",
+      "png_sha256": "c65ae292046bc641bd7cc330d4804fda8de0343617cb992c2f3d25236cba4751",
+      "frame_raw_rgb_sha256": "c28cd396a836c5925e90a482a173d3b1a1bfbc64dd07a7ab3f3441ae32d49651",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_14_eb103ae1d7992601.png",
+      "png_sha256": "542c41c017e8853922b2c3ffcb0fa1a11a356d53fc09317893ad2a6095ee09c3",
+      "frame_raw_rgb_sha256": "06d82742428b9db895426eec2b6c3b4b8fdaa8af4ba7b9e0ed77e14a9be9718c",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 12,
+        "n_yellow_pixels": 192,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 90,
+          "bbox": [
+            17,
+            142,
+            30,
+            155
+          ],
+          "centroid": [
+            23.855555555555554,
+            148.74444444444444
+          ],
+          "row_widths": [
+            3,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_15_4057e41e238929bc.png",
+      "png_sha256": "db0e2110d1d858f0f47a64a7d19e831ad13fb0a4bcccc758c5f5f2d06603e3d3",
+      "frame_raw_rgb_sha256": "f8e9daf5106363d8347767b1e512af460e98a8e6778921957a9ef9571657f21f",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_16_173ed9fa28ad1780.png",
+      "png_sha256": "e947c9ee030c3dffd3a81da0b4bc3b7dd397d854f833ff87dd330b4bdc11d8f0",
+      "frame_raw_rgb_sha256": "a21c8a04c5bdcbb3ec30d569b47ea35d33d1d7c3c4eff50216f34a449a6761df",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            106,
+            177,
+            119,
+            188
+          ],
+          "centroid": [
+            112.4927536231884,
+            182.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_17_086c08878e2a76c2.png",
+      "png_sha256": "db384d6d5e19dcd503e7cc71b433381c01e1ec9fa7057509701bd476e0585196",
+      "frame_raw_rgb_sha256": "66f43e8a8381f8a45495890c7364307093213e1921f5b42667b498ac2a78cb1d",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 14,
+        "n_yellow_pixels": 202,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            200,
+            133,
+            206
+          ],
+          "centroid": [
+            127.5,
+            202.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_18_16c243ee35083f32.png",
+      "png_sha256": "8362c5d44ea380aa66bb9aa18aa2f1f0619b252b651a5a22ccc20126d05391c1",
+      "frame_raw_rgb_sha256": "a218f439bd47c98f63f6ae7d5fb8fcff91208500a52855a86ab6d99527a2e312",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            154,
+            116,
+            167,
+            127
+          ],
+          "centroid": [
+            160.4927536231884,
+            121.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_19_d5ceecbc25d30096.png",
+      "png_sha256": "fc5c38c1b890abfb6c0d6bd13254debc3b471afb86dca6d0e5f85dea1f071694",
+      "frame_raw_rgb_sha256": "67a6b947da0163b27b0b8b0f750a09b3294a099ea26cf769887a484c7b5c10a1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_22_5e33ed11e6776a2c.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_23_b1bbf3264d8def8e.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_25_53d2b886ad607acc.png",
+      "png_sha256": "f0af71318f7f5eadc7ac0cd396e9c9336fa5631dd236ea33163f9b25cd1cea07",
+      "frame_raw_rgb_sha256": "4420b314fa8dbd22fff5f098b490c9d91bc96090d4d92704a2eacc85cd005bab",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 8,
+        "n_yellow_pixels": 153,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            124,
+            110,
+            137,
+            123
+          ],
+          "centroid": [
+            130.16483516483515,
+            116.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_26_0c67da3926529519.png",
+      "png_sha256": "f6799dab800ace1039f0d7536af424dcc8cd0364a7341a7513c760b68e676a56",
+      "frame_raw_rgb_sha256": "68aa0d0f36304b29bfe23a1cc7c85f785684a69e67da576c89121310911f7339",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_27_e04f52897c175131.png",
+      "png_sha256": "ffb5ca932dcf2ac61954cbeededdc21ca97e484e6596f9669a6bb5b231b1aedf",
+      "frame_raw_rgb_sha256": "95748d891e108609e05ac0bb3a4c8ead41c08af6a4df065e1c172ee5214c32ca",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            170,
+            134,
+            183,
+            147
+          ],
+          "centroid": [
+            176.83516483516485,
+            140.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_28_37c1cfd7fe1f1d8d.png",
+      "png_sha256": "e9d5ace831ece0a48a8e0017730d97e335a1a61ce13b3159c3a2a0d03f07946d",
+      "frame_raw_rgb_sha256": "e57a92f2f7d7b6c36e52e6a006b109342cfdafdbb325f98cc458f51929a3feb3",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_30_612232d37a5d1970.png",
+      "png_sha256": "a782f6aff1f3429751ea0176f7b52aa3bdff2edbd0050b2136be7b5d37b24473",
+      "frame_raw_rgb_sha256": "2e615b13b95002acb71dbcd3789413758123967d9c02ad6f11ecc7fb86f2a941",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_31_65a6f85f257c84ae.png",
+      "png_sha256": "e6325c1c9c31a79a637b6574d20ed457fad77ac4b10320faa2d59b4a59dff8ee",
+      "frame_raw_rgb_sha256": "e26094d711438ce042481b499b1f459f05715b5cb9c77ce19e5f87fd82738602",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/room_33_5a62503f3752c7be.png",
+      "png_sha256": "a0f1cbb838ea88ff23cc3b0fb1f83e333901dfeaa3498e4fe84cc82576be5e00",
+      "frame_raw_rgb_sha256": "57ef1b403cb9e6ed8245363621b58f6db44f15463c5d49ad62f5ccb32703d115",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 89,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            86,
+            135,
+            99,
+            146
+          ],
+          "centroid": [
+            92.4927536231884,
+            140.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run4/frames/root_entrance.png",
+      "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83",
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            152,
+            133,
+            158
+          ],
+          "centroid": [
+            127.5,
+            154.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_00_2a04842fe82f81b7.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_01_59298207ec1dd44c.png",
+      "png_sha256": "3fde82cc62ddeb14b3b9d4892baffdd5f74be717d120e8e1ff8aeb422ffa4d6f",
+      "frame_raw_rgb_sha256": "01d18e1d7f4143badf44b18e01ca07190065639364da8fb9846521ac9882feec",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_02_7a864545dcff85b7.png",
+      "png_sha256": "29c41f1cb09d66d105820ed502016719ec2767b5e54768a79ea579986c894b3f",
+      "frame_raw_rgb_sha256": "9f0a7574190cfefd145bb49f3a3a549037779285713c4166e3a0fe0686b96348",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 17,
+        "n_yellow_pixels": 210,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 69,
+          "bbox": [
+            47,
+            143,
+            60,
+            154
+          ],
+          "centroid": [
+            53.507246376811594,
+            148.15942028985506
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            5,
+            4,
+            4,
+            3
+          ],
+          "height": 12,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_03_2c29908f15b718b8.png",
+      "png_sha256": "dc8e8a24de91d933e5e6c6eb09bd767e9831f8c7f8b93827ea54e4d7d2021711",
+      "frame_raw_rgb_sha256": "55accfba99c75062c14bbedde5e60c0272151f1295f75fb13cde65ca99ef9bef",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 2,
+        "n_yellow_pixels": 93,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            34,
+            134,
+            47,
+            147
+          ],
+          "centroid": [
+            40.83516483516483,
+            140.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_04_ed5ecea29010b950.png",
+      "png_sha256": "abfba28775f06669ea662a91cd3635910d474f771b17af776b441872b9294214",
+      "frame_raw_rgb_sha256": "84d391a26bb80b6453a3ef5bf6a688941e83d8c5a22399aee48a1d5b3842f2fa",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_06_6f2a39611c6421bd.png",
+      "png_sha256": "718f68ec880749f68b659339a3da6a12c47ae91f21bcf3f4458cb718aefe0c5d",
+      "frame_raw_rgb_sha256": "15d75f97c4a4947279ff8ea222277fa420305d918df194d6087d9a537f1d9353",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_08_71f83ca29c112436.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_09_bcb5447920045378.png",
+      "png_sha256": "54c16ec0ffb6c9a790581c8f82d6d3faf3ae238ac7b539f005b69e593a2b4646",
+      "frame_raw_rgb_sha256": "ef32ea654c8c6442923913fbbb23a5432a46a4088cbdbd0dfa05076c9fc4249d",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 8,
+        "n_yellow_pixels": 153,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 91,
+          "bbox": [
+            127,
+            166,
+            140,
+            179
+          ],
+          "centroid": [
+            133.83516483516485,
+            172.67032967032966
+          ],
+          "row_widths": [
+            4,
+            5,
+            6,
+            6,
+            12,
+            12,
+            6,
+            8,
+            7,
+            7,
+            6,
+            5,
+            5,
+            10
+          ],
+          "height": 14,
+          "width": 14
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_10_83739c5109e45c05.png",
+      "png_sha256": "e1ff0237e58f9322b4882fe0d1f8bf310554ab9a1446bcab0d8f46d958ec7d0a",
+      "frame_raw_rgb_sha256": "c48c1c72f180c3a9501ae4dac33df42950423e85e72f192bee2af1d3f460c4f1",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_11_a2e05e5e4597c922.png",
+      "png_sha256": "e2f71a5963d87b3671c1e509ea6a615065db55ac300557a115e4cdf642c9311c",
+      "frame_raw_rgb_sha256": "6aab4a6c63ec4a7bc56d3efe049f586f2b4b03472d479206d5fef6804ae4a8be",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 5,
+        "n_yellow_pixels": 92,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 53,
+          "bbox": [
+            193,
+            192,
+            204,
+            200
+          ],
+          "centroid": [
+            199.28301886792454,
+            196.0754716981132
+          ],
+          "row_widths": [
+            12,
+            12,
+            12,
+            12,
+            10,
+            8,
+            7,
+            6,
+            2
+          ],
+          "height": 9,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_13_4057e41e238929bc.png",
+      "png_sha256": "27611422a8e45425197dbc8b7e4c86b9092957d46aa0022d7f04779a0955ca39",
+      "frame_raw_rgb_sha256": "ad32064aa562b12c3f06c3f8a1ea8573224a82fdb5eb727f3b52dad967d7daef",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_15_5e33ed11e6776a2c.png",
+      "png_sha256": "48b01fd30e57a674719ead1159d5229ad8ba471822baedda8e0739eaba5db812",
+      "frame_raw_rgb_sha256": "f00936c39ce8c2ba4c56ba3972d97ee74ae1410349feed38a6cfae1d8ad116e6",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/room_16_383ddf95a5d7581b.png",
+      "png_sha256": "1e495c5af270fb6f557cd278f43dc1bf1926f5fc750c20f0c91871c2d0abd359",
+      "frame_raw_rgb_sha256": "7537c58b72c1e9723a8c003d35c8154551405fabc341f87b99619a362de00915",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 0,
+        "n_yellow_pixels": 0,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": null,
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    },
+    {
+      "path": "docs/receipts/zelda_l1/run5/frames/root_entrance.png",
+      "png_sha256": "61eaf0d996ad2d64272173e6c2f7f42559a52628517a26e16635a1ea03715e83",
+      "frame_raw_rgb_sha256": "820d304697743db1bddf6c5d2f688cde358903cab232fa86285bc8f21a710b16",
+      "read_a": {
+        "reading": "A",
+        "rule": "largest_qualifying_component",
+        "present": false,
+        "component": null,
+        "n_yellow_components": 4,
+        "n_yellow_pixels": 102,
+        "n_qualifying_components": 0,
+        "largest_yellow_component": {
+          "area": 58,
+          "bbox": [
+            122,
+            152,
+            133,
+            158
+          ],
+          "centroid": [
+            127.5,
+            154.89655172413794
+          ],
+          "row_widths": [
+            6,
+            8,
+            12,
+            12,
+            12,
+            12,
+            10
+          ],
+          "height": 7,
+          "width": 12
+        },
+        "largest_is_the_hit": false,
+        "calibration": "uncalibrated_no_positive_control"
+      },
+      "room_identity": "not_assessable_from_png"
+    }
+  ]
+}

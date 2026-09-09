@@ -1,0 +1,437 @@
+"""Receipts script for the Triforce frame witness, `rooms_frame_test.py` family.
+
+Reads three PPU surfaces and nothing else: `get_frame()`,
+`peek_nametables()` and `peek_oam()`. No CPU RAM address is read, no tile
+index is named, and no reading here is corroborated by a chain, a
+`byte_change`, a `level_key` or a score. The detector itself lives in
+`scripts/zelda_frame_witness.py`, which imports neither `nes_core` nor
+`go_explore_solve`; this file is the only half that touches the emulator,
+and only to replay and to capture.
+
+    python triforce_witness.py --tape ROOT.state.bin TAPE.bin K OUT_DIR
+    python triforce_witness.py --pngs BEFORE.png AT.png AFTER.png OUT_DIR
+    python triforce_witness.py --pngs-batch LIST.txt OUT.json
+    python triforce_witness.py --sweep room_index.json ROOT.state.bin OUT.json
+
+`--pngs` and `--pngs-batch` need no ROM and no emulator: they import
+Pillow and the detector, nothing else. `--tape` and `--sweep` import
+`nes_core` lazily, so a box too loaded to open an emulator can still
+produce the PNG-mode receipts.
+
+THE VERDICT WORD IS `PASS_instrument`, NEVER `PASS`. Readings A and B are
+two methods over one PPU state by one author: independent in method, not
+in provenance. In the ledger's sense this instrument is ONE reading. The
+second reading the registration requires is a named human reading the
+same three PNGs against the same checklist, recorded in the addendum.
+
+CALIBRATION. Every object written here carries
+`calibration: uncalibrated_no_positive_control`, because no committed
+frame in this repository shows the fragment held and there is therefore
+no real positive to revert-verify against. See CHARTER.md section 2 for
+what would provide one and what it costs.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _repo() -> Path:
+    """The repository root, from the environment or from this file's place.
+
+    Not a hardcoded machine path: this copy is committed as `.py.txt` and
+    is meant to be runnable from a scratch checkout, so the override
+    exists and the layout check makes a wrong root fail loudly instead of
+    importing something else's `scripts/`.
+    """
+    env = os.environ.get("ZELDA_REPO")
+    root = Path(env).resolve() if env else HERE.parents[3]
+    if not (root / "scripts" / "zelda_frame_witness.py").exists():
+        raise SystemExit(
+            "repo root %s has no scripts/zelda_frame_witness.py; set "
+            "ZELDA_REPO to the checkout root" % root)
+    return root
+
+
+REPO = _repo()
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "scripts"))
+
+import numpy as np                                              # noqa: E402
+import yaml                                                     # noqa: E402
+from PIL import Image                                           # noqa: E402
+
+import zelda_frame_witness as W                                 # noqa: E402
+
+CFG = yaml.safe_load((REPO / "configs/zelda_l1_roomgraph.yaml").read_text())
+RF = CFG["solve"]["room_fp"]
+#: `room_identity_mask()` folds the profile's `hud` band into the identity
+#: mask, so identity is hashed over the room and not over the status bar.
+#: The band is read from the profile here, never declared in the module.
+IDENTITY_EXCLUDE = list(RF.get("mask") or ()) + list(RF.get("hud") or ())
+FS = int(CFG["frame_skip"])
+ROM = REPO / "roms/Legend of Zelda, The (USA) (Rev A).nes"
+
+#: the frame test's own HUD windows, tile indices into nametable 0
+MAP_PANEL = [32 * r + c for r in range(2, 7) for c in range(2, 12)]
+LABEL_ROW = [32 * 2 + c for c in range(32)]
+BLANK = 0x24
+
+#: the registration's three capture points, relative to the candidate step
+BEFORE_OFFSET = -60
+AFTER_OFFSET = 45
+
+PURITY = W.PURITY_LINE
+
+
+def ch(b):
+    """Zelda's text tiles, the frame test's table verbatim."""
+    if b <= 0x09:
+        return chr(0x30 + b)
+    if 0x0A <= b <= 0x23:
+        return chr(ord("A") + b - 0x0A)
+    if b == BLANK:
+        return " "
+    return "."
+
+
+def identity_mask():
+    return W.keep_mask_excluding(IDENTITY_EXCLUDE)
+
+
+def sha256_bytes(b) -> str:
+    return hashlib.sha256(bytes(b)).hexdigest()
+
+
+def write_png(frame, path: Path) -> str:
+    Image.fromarray(np.asarray(frame, dtype=np.uint8)).save(path)
+    return sha256_bytes(path.read_bytes())
+
+
+def hud_reading(nt) -> dict:
+    """The HUD fields the frame test reads, from nametable VRAM only."""
+    return {
+        "status_label_row": "".join(ch(nt[i]) for i in LABEL_ROW).strip(),
+        "map_panel_sig": hashlib.blake2b(
+            bytes(nt[i] for i in MAP_PANEL), digest_size=2).hexdigest(),
+        "map_panel_nonblank_tiles": sum(1 for i in MAP_PANEL if nt[i] != BLANK),
+    }
+
+
+# ---------------------------------------------------------------- emulator
+
+def _env():
+    """Imported here, not at module scope, so the PNG modes need no ROM."""
+    import nes_core
+    e = nes_core.NESEnvironment(str(ROM), frame_skip=FS)
+    e.set_odometer_enabled(True)
+    return e
+
+
+def replay(root_blob, tape, extra=0):
+    """`door/frame_test.py.txt::replay`, with the root passed in.
+
+    One `step(int(m))` per tape byte at the profile's frame_skip, which is
+    what makes a tape byte one action and `len(tape)` the step count.
+    """
+    e = _env()
+    e.load_state(bytes(root_blob))
+    for m in tape:
+        e.step(int(m))
+    for _ in range(extra):
+        e.step(0)
+    return e
+
+
+def capture(env, mask) -> dict:
+    """One capture point: nametables and OAM from the state, the frame
+    after one no-op step.
+
+    The split is the frame test's, and its docstring says why: a frame
+    read straight after a state restore "returns a frame the PPU has not
+    drawn yet". The no-op step is recorded in the receipt as
+    `settle_noop_steps` so nobody has to infer it.
+    """
+    nt = bytes(env.peek_nametables())
+    oam = bytes(env.peek_oam())
+    env.step(0)
+    frame = np.asarray(env.get_frame(), dtype=np.uint8)
+    out = {
+        "settle_noop_steps": 1,
+        "room_identity": W.room_identity(nt, mask),
+        "oam_hex": oam.hex(),
+        "frame_raw_rgb_sha256": sha256_bytes(frame.tobytes()),
+    }
+    out.update(hud_reading(nt))
+    out["_frame"] = frame
+    out["_oam"] = oam
+    return out
+
+
+# ------------------------------------------------------------------- modes
+
+def mode_tape(root_path, tape_path, k, out_dir):
+    """Three independent replays from the root, one per capture point.
+
+    Independent rather than one replay with state surgery: each PNG is
+    then exactly "the root, plus N tape actions, plus one no-op step",
+    which is a sentence somebody can re-run. K - 60 and K + 45 are the
+    registration's own offsets.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    root_blob = Path(root_path).read_bytes()
+    tape = Path(tape_path).read_bytes()
+    k = int(k)
+    mask = identity_mask()
+
+    points = {"before_60": k + BEFORE_OFFSET,
+              "at_predicate": k,
+              "after_45": k + AFTER_OFFSET}
+    for name, n in points.items():
+        if not 0 <= n <= len(tape):
+            raise SystemExit(
+                "capture point %s is step %d, outside the tape's 0..%d"
+                % (name, n, len(tape)))
+
+    frames, readings = {}, {}
+    for name, n in points.items():
+        env = replay(root_blob, tape[:n])
+        cap = capture(env, mask)
+        cap["png"] = "%s.png" % name
+        cap["tape_steps_at_frame_skip_4"] = n
+        cap["png_sha256"] = write_png(cap["_frame"], out_dir / cap["png"])
+        frames[name] = cap.pop("_frame")
+        cap.pop("_oam")
+        readings[name] = cap
+
+    for name in points:
+        readings[name]["read_a"] = W.read_a(frames[name])
+    for name in ("at_predicate", "after_45"):
+        readings[name]["read_b"] = W.read_b(
+            bytes.fromhex(readings["before_60"]["oam_hex"]),
+            bytes.fromhex(readings[name]["oam_hex"]),
+            frames[name])
+    # SAY THIS OUT LOUD RATHER THAN LET A READER INFER IT. Reading B is
+    # defined relative to `before_60`, so B against itself has nothing
+    # new in it and reads absent by construction. B's "absent at
+    # before_60" therefore carries no information, and the checklist's
+    # absence half rests on Reading A alone. B constrains only the
+    # present half. The field below is in the receipt so nobody has to
+    # work that out from the code.
+    readings["before_60"]["read_b"] = W.read_b(
+        bytes.fromhex(readings["before_60"]["oam_hex"]),
+        bytes.fromhex(readings["before_60"]["oam_hex"]),
+        frames["before_60"])
+    readings["before_60"]["read_b"]["absent_by_construction"] = True
+
+    result = W.checklist(
+        readings,
+        positive_control=W.POSITIVE_CONTROL_NONE,
+        room_identity_before=readings["before_60"]["room_identity"],
+        room_identity_at=readings["at_predicate"]["room_identity"])
+
+    doc = {
+        "mode": "tape",
+        "purity": PURITY,
+        "rom_sha256": sha256_bytes(ROM.read_bytes()),
+        "root_state_sha256": sha256_bytes(root_blob),
+        "tape_sha256": sha256_bytes(tape),
+        "tape_steps_at_frame_skip_4": len(tape),
+        "frame_skip": FS,
+        "k": k,
+        "capture_steps": points,
+        "identity_excluded_bands": IDENTITY_EXCLUDE,
+        "registered_constants": registered_constants(),
+        "per_frame": readings,
+        "checklist": result,
+    }
+    emit(doc, out_dir / "witness.json")
+    return doc
+
+
+def _png_reading(rel_or_path) -> dict:
+    path = Path(rel_or_path)
+    if not path.is_absolute():
+        path = REPO / path
+    with Image.open(path) as im:
+        frame = np.asarray(im.convert("RGB"))
+    return {
+        "path": str(rel_or_path),
+        "png_sha256": sha256_bytes(path.read_bytes()),
+        "frame_raw_rgb_sha256": sha256_bytes(frame.tobytes()),
+        "read_a": W.read_a(frame),
+        "read_b": None,
+        "room_identity": W.NOT_FROM_PNG,
+    }
+
+
+def mode_pngs(before, at, after, out_dir):
+    """Reading A only. No OAM exists in a PNG, so Reading B and the
+    room-identity item read `not_assessable_from_png` and the verdict
+    field can be `A_only` at best (charter 3.4)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    readings = {"before_60": _png_reading(before),
+                "at_predicate": _png_reading(at),
+                "after_45": _png_reading(after)}
+    for r in readings.values():
+        r.pop("read_b")
+    doc = {
+        "mode": "pngs",
+        "purity": PURITY,
+        "registered_constants": registered_constants(),
+        "per_frame": readings,
+        "checklist": W.checklist(readings,
+                                 positive_control=W.POSITIVE_CONTROL_NONE),
+    }
+    emit(doc, out_dir / "witness_pngs.json")
+    return doc
+
+
+def mode_pngs_batch(list_path, out_path):
+    """Reading A over a list of committed frames: the negative-class
+    receipt. Every line of `LIST.txt` is a repo-relative path."""
+    paths = [ln.strip() for ln in Path(list_path).read_text().splitlines()
+             if ln.strip() and not ln.strip().startswith("#")]
+    readings = [_png_reading(p) for p in paths]
+    for r in readings:
+        r.pop("read_b")
+    present = [r["path"] for r in readings if r["read_a"]["present"]]
+    doc = {
+        "mode": "pngs_batch",
+        "produced": True,
+        "purity": PURITY,
+        "calibration": W.CALIBRATION,
+        "positive_control": W.POSITIVE_CONTROL_NONE,
+        "expected_reading_per_input": "absent",
+        "registered_constants": registered_constants(),
+        "n_inputs": len(paths),
+        "inputs": paths,
+        "n_present": len(present),
+        "present_paths": present,
+        "readings": readings,
+    }
+    emit(doc, Path(out_path))
+    return doc
+
+
+def mode_sweep(index_path, root_path, out_path):
+    """Every `exemplar_state` blob of a run's room index, one frame and
+    one OAM each, so a finished run can be searched for a positive
+    without changing the solver.
+
+    Attribution is self-verifying, the way the frame test does it: each
+    blob's room identity is re-derived and matched against the index's
+    own committed hashes. A hit names the blob's ordinal and edge; the
+    full three-frame triple then needs that cell's trajectory, and this
+    script does not read the archive.
+    """
+    mask = identity_mask()
+    idx = json.loads(Path(index_path).read_text())
+    by_hash = {h: i for i, h in enumerate(idx.get("hashes") or [])}
+    root_blob = Path(root_path).read_bytes()
+
+    env = _env()
+    rows, hits = [], []
+    for s, d in (idx.get("adj") or {}).items():
+        for t, e in d.items():
+            blob = e.get("exemplar_state")
+            if not blob:
+                continue
+            env.load_state(base64.b64decode(blob))
+            cap = capture(env, mask)
+            frame, oam = cap.pop("_frame"), cap.pop("_oam")
+            cap["read_a"] = W.read_a(frame)
+            cap["read_b"] = W.read_b(oam, oam, frame)
+            cap["ordinal"] = by_hash.get(cap["room_identity"])
+            cap["attributed_via"] = (
+                "hash_match" if cap["ordinal"] is not None else None)
+            cap["seen_on_edge"] = {"src": int(s), "dst": int(t),
+                                   "kind": e.get("kind")}
+            rows.append(cap)
+            if cap["read_a"]["present"] or cap["read_b"]["present"]:
+                hits.append({"ordinal": cap["ordinal"],
+                             "edge": cap["seen_on_edge"],
+                             "read_a_present": cap["read_a"]["present"],
+                             "read_b_present": cap["read_b"]["present"]})
+
+    doc = {
+        "mode": "sweep",
+        "purity": PURITY,
+        "calibration": W.CALIBRATION,
+        "positive_control": W.POSITIVE_CONTROL_NONE,
+        "index": str(index_path),
+        "index_sha256": sha256_bytes(Path(index_path).read_bytes()),
+        "root_state_sha256": sha256_bytes(root_blob),
+        "registered_constants": registered_constants(),
+        "n_blobs": len(rows),
+        "n_unattributed": sum(1 for r in rows if r["ordinal"] is None),
+        "n_hits": len(hits),
+        "hits": hits,
+        "per_blob": rows,
+    }
+    emit(doc, Path(out_path))
+    return doc
+
+
+# ------------------------------------------------------------------ output
+
+def registered_constants() -> dict:
+    """The detector's registered constants, copied into every receipt so
+    the addendum can quote them and a later reader can tell whether a
+    reading was taken under the constants it claims."""
+    return {
+        "play_top": W.PLAY_TOP,
+        "play_rows": W.PLAY_ROWS,
+        "yellow": dict(W.YELLOW),
+        "min_area": W.MIN_AREA,
+        "top_w_max": W.TOP_W_MAX,
+        "bot_w_min": W.BOT_W_MIN,
+        "centre_x": list(W.CENTRE_X),
+        "centre_y": list(W.CENTRE_Y),
+        "oam_offscreen_y": W.OAM_OFFSCREEN_Y,
+        "sprite_stack_gap_max": W.SPRITE_STACK_GAP_MAX,
+        "component_rule": W.COMPONENT_RULE,
+        "module_sha256": sha256_bytes(
+            (REPO / "scripts/zelda_frame_witness.py").read_bytes()),
+    }
+
+
+def emit(doc, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=2, sort_keys=False) + "\n")
+    summary = {k: v for k, v in doc.items()
+               if k not in ("per_frame", "per_blob", "readings",
+                            "registered_constants")}
+    print(json.dumps(summary, indent=2))
+
+
+def main(argv=None):
+    print(PURITY)
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--tape", nargs=4,
+                   metavar=("ROOT", "TAPE", "K", "OUT_DIR"))
+    g.add_argument("--pngs", nargs=4,
+                   metavar=("BEFORE", "AT", "AFTER", "OUT_DIR"))
+    g.add_argument("--pngs-batch", nargs=2, metavar=("LIST", "OUT"))
+    g.add_argument("--sweep", nargs=3, metavar=("INDEX", "ROOT", "OUT"))
+    a = p.parse_args(argv)
+    if a.tape:
+        mode_tape(*a.tape)
+    elif a.pngs:
+        mode_pngs(*a.pngs)
+    elif a.pngs_batch:
+        mode_pngs_batch(*a.pngs_batch)
+    else:
+        mode_sweep(*a.sweep)
+
+
+if __name__ == "__main__":
+    main()
