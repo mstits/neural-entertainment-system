@@ -1,0 +1,28 @@
+rows: 17
+row elapsed_s max_gx  cells   band   gain  5%peak stall?  armed armed_s sweeps  cand admitted
+  1        60    751    590    419           21.0  False  False       0      0     0        0
+  2       120    751   1151    978    559    48.9  False  False       0      0     0        0
+  3       180    751   1671   1489    511    74.5  False  False       0      0     0        0
+  4       240    751   2113   1930    441    96.5  False  False       0      0     0        0
+  5       300    751   2387   2198    268   109.9  False  False       0      0     0        0
+  6       360    751   2632   2426    228   121.3  False  False       0      0     0        0
+  7       420    751   2835   2609    183   130.5  False  False       0      0     0        0
+  8       480    767   3188   2897    288   144.8  False  False       0      0     0        0
+  9       540    767   3490   3151    254   157.6  False  False       0      0     0        0
+ 10       600    767   3760   3392    241   169.6  False  False       0      0     0        0
+ 11       660    767   3922   3537    145   176.9  False  False       0      0     0        0
+ 12       720    767   4048   3640    103   182.0  False  False       0      0     0        0
+ 13       780    767   4243   3809    169   190.5   True  False       0      0     0        0
+ 14       840    767   4411   3940    131   197.0   True  False       0      0     0        0
+ 15       900    767   4601   4069    129   203.5   True  False       0      0     0        0
+ 16       960    767   4781   4215    146   210.8   True  False       0      0     0        0
+ 17      1000    767   4884   4287     72   214.4   True  False       0      0     0        0
+
+gate_armed true in any row : False
+max gate_armed_secs        : 0
+max gate_admitted          : 0
+max gate_sweeps            : 0
+max gate_candidates        : 0
+distinct max_gx_in_max_area: [751, 767]
+first row with band growth stalled: 13 (elapsed_s 780)
+rows where max_gx_in_max_area changed (elapsed_s): [480]

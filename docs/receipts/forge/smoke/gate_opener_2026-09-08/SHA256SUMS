@@ -1,0 +1,10 @@
+8c2eef82140e05a17330b8d07aab3a550b2dd9dbaa6fde5ca1a8fadfafe93230  docs/receipts/forge/smoke/gate_opener_2026-09-08/README.md
+a6c41c6f8a928333fc09fdc015628643a985c5039c63d14c97b5960a32125138  docs/receipts/forge/smoke/gate_opener_2026-09-08/plan.json
+b12280c39b671a0a9ea5218884aa584696e8f9755f3b9f711c9a2109bb5acc6f  docs/receipts/forge/smoke/gate_opener_2026-09-08/derive_series.py
+3f51d9d21f993156a4da7c09f0b64423ab6cbf5d4c50d3fe087bba8e7fee7171  docs/receipts/forge/smoke/gate_opener_2026-09-08/series.txt
+5b984698bb539e1235f6257f9a2ba538a3e1fc368d3d78cc488c3d7fc3634d64  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/progress.jsonl
+e2802fef9e9f116a49b7cc367168be4808bac8104913ab6ff32c61152c495aeb  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/block.log
+d9eb97aef1d56fed03cc08f464b67d0229ff2cd3d47cc6018c3b521d10f7700e  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/gate_header.json
+8e14958f8338bf75271fe08ae336e5edaa2a33d1f37085181134e1a3a3e0da15  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/archive.stats.json
+ac66b129d33ffddb0e944717674a1cb793fa386dda715c01a3499a52d0b2fe2e  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/roots.json
+4e01ee5cc7f9f3a2e6d479283e7a20433ce044ceac133344cff7f9c4d0cc7aea  docs/receipts/forge/smoke/gate_opener_2026-09-08/run/stasis.json

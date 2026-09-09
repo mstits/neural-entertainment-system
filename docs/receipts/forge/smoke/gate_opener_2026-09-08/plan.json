@@ -1,0 +1,29 @@
+{
+  "wall_id": "cv_hall",
+  "cycle_id": "gate_opener_smoke_2026-09-08",
+  "grant_entry": null,
+  "grant_note": "NOT a granted block. Runs outside every FORGE grant, writes no FORGE ledger entry, counts against no grant's block ceiling. src/forge/block.py:run_block cannot run it: _grant_anchor_present(None, ...) returns False and run_block refuses no_grant_anchor at block.py:1596-1597, which is why this is a direct bounded launch.",
+  "cmd": [
+    "/Users/stits/Documents/macos-emulation-and-training/.venv/bin/python",
+    "/Users/stits/Documents/macos-emulation-and-training/scripts/go_explore_solve.py",
+    "--root-state", "runs/cv_chain_hw2/entrances/entrance_after_2.state",
+    "--profile", "configs/castlevania.yaml",
+    "--hw-flags", "reset_alignment,mmio_read_timing,dmc_stall_timing,nmi_poll_timing",
+    "--minutes", "16.6667",
+    "--workers", "4",
+    "--seed", "0",
+    "--out", "/Volumes/backup 2026/agent-scratch/overnight-2026-09-08/gate_opener_smoke_2026-09-08/out",
+    "--gate-opener", "enumerate",
+    "--gate-pin-secs", "600",
+    "--gate-target-typed"
+  ],
+  "root_state_sha256": "00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11",
+  "max_secs": 1000.0,
+  "bounds_provenance": {
+    "1000 s block": "PROPOSAL.md:16 (1000 seconds a block); --minutes 16.6667 = 1000.0 s, enforced by go_explore_solve.py:8593 deadline",
+    "--gate-pin-secs 600": "mined CV-hall default, go_explore_solve.py:9727-9736 help text and docs/proposals/GATE_OPENER_CAMPAIGN_2026-08-11.md:26",
+    "--gate-target-typed": "instrument attestation only, per GATE_OPENER_CAMPAIGN_2026-08-11.md:227-229. Castlevania reads UNRESOLVED-CONCENTRATED, not TYPED (docs/receipts/dispatch/k_falsifier_2026-08-10.md:483-485). Without the flag gate_armed() is False forever (go_explore_solve.py:3618-3633) and the smoke block cannot answer its question.",
+    "everything else": "argparse defaults: --gate-sweep-frac 0.10, --gate-sweep-roots 16, --gate-sweep-repeats 2, --gate-arm-cadence-secs 60.0, --gate-band 24, --gate-sham-roots 4, no --gate-axes sidecar (none exists for castlevania under docs/receipts/probes/)",
+    "root state, profile, hw-flags, workers, seed": "identical to docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/pilot_0_plan.json"
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "argv": [
+    "/Users/stits/Documents/macos-emulation-and-training/scripts/go_explore_solve.py",
+    "--root-state",
+    "runs/cv_chain_hw2/entrances/entrance_after_2.state",
+    "--profile",
+    "configs/castlevania.yaml",
+    "--hw-flags",
+    "reset_alignment,mmio_read_timing,dmc_stall_timing,nmi_poll_timing",
+    "--minutes",
+    "16.6667",
+    "--workers",
+    "4",
+    "--seed",
+    "0",
+    "--out",
+    "/Volumes/backup 2026/agent-scratch/overnight-2026-09-08/gate_opener_smoke_2026-09-08/out",
+    "--gate-opener",
+    "enumerate",
+    "--gate-pin-secs",
+    "600",
+    "--gate-target-typed"
+  ],
+  "commit": "987a72500342",
+  "seed": 0,
+  "workers": 4,
+  "burst": 64,
+  "hw_flags": [
+    "reset_alignment",
+    "mmio_read_timing",
+    "dmc_stall_timing",
+    "nmi_poll_timing"
+  ],
+  "root_sha": "00a93d0aae5b27d2",
+  "sidecar_sha": null,
+  "gate_axes": [],
+  "gate_opener": "enumerate",
+  "gate_pin_secs": 600.0,
+  "gate_target_typed": true,
+  "gate_band": 24,
+  "gate_arm_cadence_secs": 60.0,
+  "gate_arm_floor_secs": 240.0,
+  "rank_tie_seed": 0,
+  "rank_sort_key": "score desc, effect_size desc, addr_families desc, seeded tie_key, (addr, family) \u2014 the address is never a tie-break (D-TIE)",
+  "prior_and_farm_sources": {
+    "live_band": {
+      "stride": 32,
+      "population": "in-band cells the search re-enters"
+    },
+    "sweep_undirected": {
+      "stride": 1,
+      "population": "frames of a sweep program before it presses anything: the settle prefix of every program and the whole body of the ladder's all-NOOP controls"
+    },
+    "pooled_in": "steps",
+    "min_steps": 1000
+  },
+  "control_pairing": {
+    "duration": "matched on (settle phase, pattern length)",
+    "liveness": "an observation whose profile-declared lives reading changes inside its own differential window is excluded as control and as candidate; a root whose controls all died is dropped whole; a root that ran no control is unchanged"
+  },
+  "contact": {
+    "observable": "profile gx/y telemetry",
+    "eps": 0,
+    "k": 8,
+    "window": "last k+1 settle samples, closed by the pattern's first frame; extends into that frame only when settle alone cannot supply k+1"
+  },
+  "active_predicate": "gate_armed(mode!=off, now-_pin_time>=--gate-pin-secs>=0, --gate-target-typed, band growth <5% of peak over 3 checkpoints)",
+  "loadavg": [
+    2.86376953125,
+    3.41552734375,
+    3.39892578125
+  ],
+  "basis": {
+    "patterns": 120,
+    "program_len": 153,
+    "phases": [
+      8,
+      21
+    ],
+    "tail": 24
+  }
+}
