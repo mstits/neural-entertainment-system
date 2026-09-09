@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.forge import block as block_mod  # noqa: E402
+from src.forge import grant as grant_mod  # noqa: E402
 from src.forge import loop as loop_mod  # noqa: E402
 from src.forge import proposal as proposal_mod  # noqa: E402
 from src.forge.registry import ARMS, Arm  # noqa: E402
@@ -2146,3 +2147,168 @@ def test_every_plan_a_cycle_builds_carries_the_grants_block_ceiling(tmp_path):
     # The control counts nothing; each later block counts the ones
     # before it, control excluded.
     assert [p["grant_blocks_in_flight"] for p in runner.calls] == [0, 0, 1, 2]
+
+
+# ---------------------------------------------------------------------
+# A cycle that raises still writes the receipt its own spend is counted
+# from (unattended charter of 2026-09-08, risk 8). ``_finish`` writes
+# the cycle receipt on every ``return`` out of ``forge_cycle`` and used
+# to write none on a ``raise``, and that receipt is the only thing
+# ``grant.py::blocks_spent_under_grant`` counts.
+# ---------------------------------------------------------------------
+
+def test_a_raising_cycle_still_writes_the_receipt_the_ceiling_counts(tmp_path):
+    """A granted block ran and then the cycle raised: the receipt is on
+    disk, reads VOID at ``exception:FrozenProposalError``, counts that
+    block as spend, and the exception still reaches the caller.
+
+    The raise is injected through ``reading_fn`` because that is the one
+    point inside the body a test reaches without mutating a frozen
+    proposal. The guard does not look at the type, and the class raised
+    here is the one three of the four real sites raise (the three
+    ``verify_frozen`` checks; the fourth is the ``VocabularyViolation``
+    ``render_entry`` raises out of ``_register``). That those sites fire
+    at all is not this test's business:
+    ``test_freeze_verify_raises_on_mutation_during_pilot`` and
+    ``test_null_candidate_freeze_verify_raises_on_mutation`` already pin
+    two of them.
+
+    Corruptions this distinguishes:
+
+    - Delete the ``except BaseException`` guard from ``forge_cycle``
+      (the state before this change): no ``cycle_receipt.json`` is
+      written at all, so ``path.exists()`` fails, and
+      ``blocks_spent_under_grant`` reads 0 with a block already run,
+      which is the overrun risk 8 names.
+    - Keep the guard and drop the ``raise`` that closes it: the cycle
+      returns its VOID result instead of propagating, and
+      ``pytest.raises`` fails.
+    - Keep the guard and write a fixed stop reason instead of the
+      prefix plus the exception's class name: the ``stop_reason``
+      assertion fails on the string.
+    - Have the handler write the receipt itself, with an empty block
+      list, instead of calling ``_finish``: the file exists and the stop
+      reason reads right, but the tag assertion reads ``[]`` and
+      ``blocks_spent_under_grant`` still reads 0. That is the same
+      invisible spend with a receipt sitting on top of it.
+    """
+    runner = _receipt_writing_block_runner(tmp_path)
+
+    def reading_fn_that_raises(receipt, *, arm, prop, out_dir):
+        raise proposal_mod.FrozenProposalError(
+            "the reading function refused this block")
+
+    with pytest.raises(proposal_mod.FrozenProposalError,
+                       match="the reading function refused this block"):
+        loop_mod.forge_cycle(
+            "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_raise",
+            budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+            out_base=tmp_path, block_runner=runner,
+            reading_fn=reading_fn_that_raises,
+            grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
+            root_state_sha="00a93d0aae5b27d2", k=1, commit="a61039c",
+            date="2026-09-08")
+
+    # The control and the null block ran, and nothing after them: the
+    # first reading taken is the null's, and it raised.
+    assert [p["cycle_id"].rsplit("-", 1)[-1] for p in runner.calls] == [
+        "positive_control", "null"]
+
+    path = Path(tmp_path) / "cv_hall" / "c_raise" / "cycle_receipt.json"
+    assert path.exists(), ("the cycle raised after a block ran and "
+                            "left no receipt")
+    receipt = json.loads(path.read_text())
+
+    assert receipt["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert receipt["stop_reason"] == "exception:FrozenProposalError"
+    assert [b["tag"] for b in receipt["blocks"]] == [
+        "positive_control", "null"]
+    assert receipt["blocks_under_grant"] == 1   # the null; not the control
+    assert receipt["registration"] is None
+
+    # What the receipt is for: the ceiling can now see the block that
+    # ran. Read through grant.py itself, not off the field above.
+    assert grant_mod.blocks_spent_under_grant(
+        Path(tmp_path) / "cv_hall", CV_HALL_GRANT) == 1
+
+
+def test_a_clean_cycles_receipt_keeps_its_shape_and_its_own_stop_reason(
+        tmp_path):
+    """The guard is invisible to a cycle that does not raise: the same
+    33 receipt keys, the cycle's own verdict and stop reason, and the
+    ordinary spend.
+
+    Corruptions this distinguishes:
+
+    - Write the receipt from a bare ``finally`` rather than an
+      ``except``: on a clean return no exception is in flight,
+      ``type(None).__name__`` is ``NoneType``, and the second
+      ``_finish`` rewrites the file with ``stop_reason:
+      "exception:NoneType"`` over the verdict the cycle actually
+      reached. The ``stop_reason`` and ``cycle_verdict`` assertions
+      fail.
+    - Have the guard record itself in the receipt (an ``exception`` or
+      a ``traceback`` key): the key-set assertion fails. Landed cycle
+      receipts are read against a fixed shape, so a key that appears
+      only after a crash is a shape change whether or not it is empty.
+
+    The spend assertion is the clean-path reading that the raising
+    test's ``== 1`` is read against: the same call, on a cycle that ran
+    three granted blocks and returned normally.
+    """
+    runner = _receipt_writing_block_runner(tmp_path)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_clean",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
+        root_state_sha="00a93d0aae5b27d2", k=1, commit="a61039c",
+        date="2026-09-08")
+
+    path = Path(tmp_path) / "cv_hall" / "c_clean" / "cycle_receipt.json"
+    assert result["cycle_receipt_path"] == str(path)
+    receipt = json.loads(path.read_text())
+
+    assert receipt["cycle_verdict"] == loop_mod.CYCLE_ALL_VOID_OR_FAIL
+    assert receipt["stop_reason"] == "all_proposals_void_or_fail"
+
+    assert sorted(receipt) == [
+        "arm",
+        "attended_hours",
+        "attended_sources",
+        "banked",
+        "block_receipt_paths",
+        "blocks",
+        "blocks_under_grant",
+        "blocks_under_grant_tags",
+        "commit",
+        "control_stop",
+        "cycle_id",
+        "cycle_verdict",
+        "date",
+        "fabricated_clears_unretracted",
+        "grant_ceiling",
+        "grant_entry",
+        "null_gate",
+        "positive_control",
+        "positive_control_block",
+        "positive_control_watchdog_trips",
+        "proposals",
+        "ratio_machine_per_attended",
+        "ratio_ok",
+        "ratio_reason",
+        "registration",
+        "root_state_sha",
+        "run_lock_hours",
+        "stop_reason",
+        "unreviewed_blocks",
+        "wall_id",
+        "watchdog_trips_sum",
+        "watchdog_trips_sum_all_blocks",
+        "written",
+    ]
+
+    assert receipt["blocks_under_grant"] == 3
+    assert grant_mod.blocks_spent_under_grant(
+        Path(tmp_path) / "cv_hall", CV_HALL_GRANT) == 3

@@ -256,6 +256,18 @@ STOP_CONTROL_ONLY = "stopped_after_positive_control"
 STOP_GRANT_CEILING_UNSET = "grant_ceiling_unset"
 STOP_GRANT_EXHAUSTED = "grant_blocks_exhausted"
 
+#: Prefix on the stop reason of a cycle whose body raised; the
+#: exception's class name is appended, so a cycle killed by a freeze
+#: check reads ``exception:FrozenProposalError``. It exists because the
+#: grant's ceiling is counted from cycle receipts
+#: (``grant.py::blocks_spent_under_grant``) and a ``raise`` used to skip
+#: the write, so a block that had already run was spend nobody could
+#: see. A separate string from every other stop reason here for the
+#: usual reason: "this cycle crashed" and "this cycle refused" are
+#: different states, and a receipt that cannot tell them apart cannot be
+#: acted on.
+STOP_EXCEPTION_PREFIX = "exception:"
+
 
 def _stage2_registers_interval(stage2_cfg: Mapping[str, Any]) -> bool:
     """True when the proposal's own frozen stage 2 registers the
@@ -973,6 +985,18 @@ def forge_cycle(
     the cycle's check saves the control block, the runner's check is the
     one that binds, including on a driver that calls ``run_block``
     directly the way all five blocks of the first grant did.
+
+    Any exception out of the body below -- the three
+    ``FrozenProposalError`` freeze checks, the ``VocabularyViolation``
+    that ``render_entry`` raises out of ``_register``, or anything else
+    -- writes the cycle receipt on the way out, with ``cycle_verdict``
+    VOID and ``stop_reason`` ``exception:<class name>``, and then
+    propagates unchanged. The receipt is what the grant's ceiling
+    counts, so without this a crash after a block had already run left
+    that block's spend invisible to
+    ``grant.py::blocks_spent_under_grant`` and the grant could overrun
+    its own pre-registration by one block per crash. A cycle that ends
+    this way registers nothing, exactly like every other VOID.
     """
     block_runner = block_runner or _real_run_block
     reading_fn = reading_fn or _default_reading_fn
@@ -1054,380 +1078,414 @@ def forge_cycle(
         return leverage(blocks, attended_log=attended_log,
                         block_index=block_index)["stop_reason"]
 
-    # --- the grant's block ceiling: refused before any block launches --
-    # First of the two pre-launch refusals, because it is the question
-    # of whether this cycle may run at all: an arm's auditability is a
-    # property of the arm, the ceiling is the grant's own authority.
-    # "At most 5 blocks" lived at CLAIMS.md:999 and nowhere in src/ or
-    # scripts/, and held five times out of five from a script copied
-    # into a receipt directory. `src/forge/grant.py` holds the
-    # arithmetic; this is the cycle-level call, and `run_block`'s own
-    # (block.py, before its launch) is the one that binds per block.
-    #
-    # Checked here as well as there for one reason: the positive control
-    # runs before every under-grant block and is exempt from the ceiling
-    # (it is not one of the grant's blocks), so without this a cycle
-    # under a spent grant would still burn a control block to find out.
-    if grant_entry is not None:
-        if grant_blocks_allowed is None:
-            result["cycle_verdict"] = CYCLE_VOID
-            result["stop_reason"] = STOP_GRANT_CEILING_UNSET
+    try:
+        # --- the grant's block ceiling: refused before any block launches --
+        # First of the two pre-launch refusals, because it is the question
+        # of whether this cycle may run at all: an arm's auditability is a
+        # property of the arm, the ceiling is the grant's own authority.
+        # "At most 5 blocks" lived at CLAIMS.md:999 and nowhere in src/ or
+        # scripts/, and held five times out of five from a script copied
+        # into a receipt directory. `src/forge/grant.py` holds the
+        # arithmetic; this is the cycle-level call, and `run_block`'s own
+        # (block.py, before its launch) is the one that binds per block.
+        #
+        # Checked here as well as there for one reason: the positive control
+        # runs before every under-grant block and is exempt from the ceiling
+        # (it is not one of the grant's blocks), so without this a cycle
+        # under a spent grant would still burn a control block to find out.
+        if grant_entry is not None:
+            if grant_blocks_allowed is None:
+                result["cycle_verdict"] = CYCLE_VOID
+                result["stop_reason"] = STOP_GRANT_CEILING_UNSET
+                result["grant_ceiling"] = {
+                    "grant_entry": grant_entry, "allowed": None,
+                    "spent": None, "spending": 1,
+                    "wall_dir": str(grant_wall_dir), "refused": True,
+                }
+                return _finish()
+            # The runner is the writer of this directory (its own cycle
+            # receipt lands under it), so "not created yet" is the first
+            # cycle on this wall and reads 0 spent. `blocks_spent_under_grant`
+            # raises on a missing directory for every other caller on
+            # purpose -- see its module docstring.
+            grant_wall_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                spent = grant_mod.assert_grant_has_room(
+                    grant_wall_dir, grant_entry,
+                    allowed=int(grant_blocks_allowed), spending=1)
+            except grant_mod.GrantExhausted as exc:
+                result["cycle_verdict"] = CYCLE_VOID
+                result["stop_reason"] = STOP_GRANT_EXHAUSTED
+                result["grant_ceiling"] = {
+                    "grant_entry": exc.grant_entry, "allowed": exc.allowed,
+                    "spent": exc.spent, "spending": exc.spending,
+                    "wall_dir": str(grant_wall_dir), "refused": True,
+                }
+                return _finish()
             result["grant_ceiling"] = {
-                "grant_entry": grant_entry, "allowed": None,
-                "spent": None, "spending": 1,
-                "wall_dir": str(grant_wall_dir), "refused": True,
+                "grant_entry": grant_entry, "allowed": int(grant_blocks_allowed),
+                "spent": spent, "spending": 1,
+                "wall_dir": str(grant_wall_dir), "refused": False,
             }
-            return _finish()
-        # The runner is the writer of this directory (its own cycle
-        # receipt lands under it), so "not created yet" is the first
-        # cycle on this wall and reads 0 spent. `blocks_spent_under_grant`
-        # raises on a missing directory for every other caller on
-        # purpose -- see its module docstring.
-        grant_wall_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            spent = grant_mod.assert_grant_has_room(
-                grant_wall_dir, grant_entry,
-                allowed=int(grant_blocks_allowed), spending=1)
-        except grant_mod.GrantExhausted as exc:
+
+        # --- arm auditability: refused before any block launches -----------
+        # ``forge_gate(auditable=False)`` returns VOID before ``n_obs`` is
+        # consulted, so the null candidate's "must read VOID" check below
+        # cannot fail on an unauditable arm: the control is vacuous on
+        # exactly the arms it exists to catch. The registry owns the
+        # predicate (both halves, per ``is_auditable``), and the refusal
+        # lands here so no block is launched against an arm whose readings
+        # cannot be audited.
+        auditable = registry_mod.is_auditable(arm) == "AUDITABLE"
+        if not auditable:
             result["cycle_verdict"] = CYCLE_VOID
-            result["stop_reason"] = STOP_GRANT_EXHAUSTED
-            result["grant_ceiling"] = {
-                "grant_entry": exc.grant_entry, "allowed": exc.allowed,
-                "spent": exc.spent, "spending": exc.spending,
-                "wall_dir": str(grant_wall_dir), "refused": True,
-            }
+            result["stop_reason"] = "arm_unauditable"
             return _finish()
-        result["grant_ceiling"] = {
-            "grant_entry": grant_entry, "allowed": int(grant_blocks_allowed),
-            "spent": spent, "spending": 1,
-            "wall_dir": str(grant_wall_dir), "refused": False,
-        }
 
-    # --- arm auditability: refused before any block launches -----------
-    # ``forge_gate(auditable=False)`` returns VOID before ``n_obs`` is
-    # consulted, so the null candidate's "must read VOID" check below
-    # cannot fail on an unauditable arm: the control is vacuous on
-    # exactly the arms it exists to catch. The registry owns the
-    # predicate (both halves, per ``is_auditable``), and the refusal
-    # lands here so no block is launched against an arm whose readings
-    # cannot be audited.
-    auditable = registry_mod.is_auditable(arm) == "AUDITABLE"
-    if not auditable:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = "arm_unauditable"
-        return _finish()
+        # --- positive control: the watchdog, shown working, in THIS cycle --
+        # A dedicated block with its own tag, its own --out directory (so
+        # its own sandboxed root-state copy and its own quarantined
+        # solutions dir), and `inject_wrongful_reset: True`. The runner
+        # corrupts that copy under a live child and the watchdog is meant to
+        # trip on it; the abort IS the expected outcome here, so this block
+        # deliberately skips the aborted/watchdog_trips checks that void the
+        # cycle for every other block, and it does not count against the
+        # grant's block allowance (see `write_cycle_receipt`'s
+        # `blocks_under_grant` and the CLAIMS.md addendum of 2026-09-03).
+        #
+        # It runs FIRST, before the null block, because its whole purpose is
+        # to refuse the cycle when the watchdog is not working: a null block
+        # launched after a dead watchdog is a block running unguarded, and
+        # the point of the control is that no such block starts.
+        #
+        # `prop={"knobs": {}}` is the arm at its off value with no knob
+        # overrides, so the control's command is the caller's own solver
+        # invocation plus `--out`. The control measures the runner, not the
+        # arm, and giving it the arm's knobs would only make it a different
+        # child for no gain.
+        pc_out = _out_dir_for(wall_id, cycle_id, POSITIVE_CONTROL_TAG, out_base)
+        pc_budget = dict(budget)
+        pc_budget["max_secs"] = min(
+            _num(budget.get("max_secs", POSITIVE_CONTROL_MAX_SECS))
+            or POSITIVE_CONTROL_MAX_SECS,
+            POSITIVE_CONTROL_MAX_SECS)
+        pc_plan = _default_block_plan(
+            wall_id=wall_id, cycle_id=cycle_id, tag=POSITIVE_CONTROL_TAG,
+            arm=arm, prop={"knobs": {}}, budget=pc_budget,
+            grant_entry=grant_entry, root_state_sha=root_state_sha,
+            out_dir=pc_out, cmd_prefix=cmd_prefix,
+            attended_log=attended_log, block_index=block_index,
+            inject_wrongful_reset=True, **_grant_plan_kwargs())
+        pc_receipt = block_runner(pc_plan)
+        blocks.append((POSITIVE_CONTROL_TAG, pc_receipt))
+        pc_check = check_positive_control(pc_receipt)
+        result["positive_control"] = dict(pc_receipt)
+        result["positive_control"]["check"] = pc_check
+        if pc_check["stop_reason"] is not None:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = pc_check["stop_reason"]
+            return _finish()
 
-    # --- positive control: the watchdog, shown working, in THIS cycle --
-    # A dedicated block with its own tag, its own --out directory (so
-    # its own sandboxed root-state copy and its own quarantined
-    # solutions dir), and `inject_wrongful_reset: True`. The runner
-    # corrupts that copy under a live child and the watchdog is meant to
-    # trip on it; the abort IS the expected outcome here, so this block
-    # deliberately skips the aborted/watchdog_trips checks that void the
-    # cycle for every other block, and it does not count against the
-    # grant's block allowance (see `write_cycle_receipt`'s
-    # `blocks_under_grant` and the CLAIMS.md addendum of 2026-09-03).
-    #
-    # It runs FIRST, before the null block, because its whole purpose is
-    # to refuse the cycle when the watchdog is not working: a null block
-    # launched after a dead watchdog is a block running unguarded, and
-    # the point of the control is that no such block starts.
-    #
-    # `prop={"knobs": {}}` is the arm at its off value with no knob
-    # overrides, so the control's command is the caller's own solver
-    # invocation plus `--out`. The control measures the runner, not the
-    # arm, and giving it the arm's knobs would only make it a different
-    # child for no gain.
-    pc_out = _out_dir_for(wall_id, cycle_id, POSITIVE_CONTROL_TAG, out_base)
-    pc_budget = dict(budget)
-    pc_budget["max_secs"] = min(
-        _num(budget.get("max_secs", POSITIVE_CONTROL_MAX_SECS))
-        or POSITIVE_CONTROL_MAX_SECS,
-        POSITIVE_CONTROL_MAX_SECS)
-    pc_plan = _default_block_plan(
-        wall_id=wall_id, cycle_id=cycle_id, tag=POSITIVE_CONTROL_TAG,
-        arm=arm, prop={"knobs": {}}, budget=pc_budget,
-        grant_entry=grant_entry, root_state_sha=root_state_sha,
-        out_dir=pc_out, cmd_prefix=cmd_prefix,
-        attended_log=attended_log, block_index=block_index,
-        inject_wrongful_reset=True, **_grant_plan_kwargs())
-    pc_receipt = block_runner(pc_plan)
-    blocks.append((POSITIVE_CONTROL_TAG, pc_receipt))
-    pc_check = check_positive_control(pc_receipt)
-    result["positive_control"] = dict(pc_receipt)
-    result["positive_control"]["check"] = pc_check
-    if pc_check["stop_reason"] is not None:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = pc_check["stop_reason"]
-        return _finish()
+        # Control-only run, requested by the caller: the watchdog has been
+        # shown firing inside a cycle and the cycle ends here, with nothing
+        # launched under the grant. Read after the control's verdict on
+        # purpose -- see the flag's paragraph in the docstring above.
+        if stop_after_positive_control:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = STOP_CONTROL_ONLY
+            return _finish()
 
-    # Control-only run, requested by the caller: the watchdog has been
-    # shown firing inside a cycle and the cycle ends here, with nothing
-    # launched under the grant. Read after the control's verdict on
-    # purpose -- see the flag's paragraph in the docstring above.
-    if stop_after_positive_control:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = STOP_CONTROL_ONLY
-        return _finish()
-
-    # --- null candidate: in-situ negative control ----------------------
-    # Frozen before its pilot exactly like a designed proposal (spec
-    # Section 4 row (d) PASS: "every proposal frozen before its pilot"
-    # -- null_candidate() returns a kind:"knob" proposal too).
-    null_prop = proposal_mod.null_candidate(arm, wall_id, budget)
-    null_frozen_sha256 = proposal_mod.freeze_proposal(null_prop)
-    _write_proposal_file(cycle_dir, wall_id, cycle_id, "null", null_prop,
-                          null_frozen_sha256)
-    null_out = _out_dir_for(wall_id, cycle_id, "null", out_base)
-    null_plan = _default_block_plan(
-        wall_id=wall_id, cycle_id=cycle_id, tag="null", arm=arm,
-        prop=null_prop, budget=budget, grant_entry=grant_entry,
-        root_state_sha=root_state_sha, out_dir=null_out,
-        cmd_prefix=cmd_prefix,
-        attended_log=attended_log, block_index=block_index,
-        **_grant_plan_kwargs())
-    null_receipt = block_runner(null_plan)
-    blocks.append(("null", null_receipt))
-    if not proposal_mod.verify_frozen(null_prop, null_frozen_sha256):
-        raise proposal_mod.FrozenProposalError(
-            f"null candidate proposal was mutated during its pilot "
-            f"(sha256 no longer matches {null_frozen_sha256})")
-    # The whole block receipt, not four fields of it: everything the
-    # grant fixes -- attended and run-lock hours, the ratio, the
-    # positive control, banked, the root-state digests -- was dropped
-    # here before, so a cycle result could not answer the questions the
-    # grant asks even when the block had answered them.
-    result["null"] = dict(null_receipt)
-    result["null"].update({"receipt_stop": null_receipt.get("stop"),
-                            "frozen_sha256": null_frozen_sha256})
-    if null_receipt.get("aborted") or (null_receipt.get("watchdog_trips") or 0) > 0:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = "null_block_aborted"
-        return _finish()
-
-    null_reading = reading_fn(null_receipt, arm=arm, prop=null_prop,
-                               out_dir=null_out)
-    null_gate = forge_gate(null_prop, null_reading, null_reading,
-                            auditable=auditable)
-    result["null"]["gate"] = null_gate
-    if null_gate["verdict"] != VERDICT_VOID:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = "null_candidate_not_void"
-        return _finish()
-
-    # --- shared matched control (flag at off_value, same seed/budget) --
-    # Pilots the same frozen proposal object as the null candidate (the
-    # control IS the arm held at off_value); frozen and verified again
-    # around its own, separate pilot.
-    control_frozen_sha256 = proposal_mod.freeze_proposal(null_prop)
-    _write_proposal_file(cycle_dir, wall_id, cycle_id, "control", null_prop,
-                          control_frozen_sha256)
-    control_out = _out_dir_for(wall_id, cycle_id, "control", out_base)
-    control_plan = _default_block_plan(
-        wall_id=wall_id, cycle_id=cycle_id, tag="control", arm=arm,
-        prop=null_prop, budget=budget, grant_entry=grant_entry,
-        root_state_sha=root_state_sha, out_dir=control_out,
-        cmd_prefix=cmd_prefix,
-        attended_log=attended_log, block_index=block_index,
-        **_grant_plan_kwargs())
-    control_receipt = block_runner(control_plan)
-    blocks.append(("control", control_receipt))
-    if not proposal_mod.verify_frozen(null_prop, control_frozen_sha256):
-        raise proposal_mod.FrozenProposalError(
-            f"matched control proposal was mutated during its pilot "
-            f"(sha256 no longer matches {control_frozen_sha256})")
-    result["control"] = dict(control_receipt)
-    result["control"].update({"receipt_stop": control_receipt.get("stop"),
-                               "frozen_sha256": control_frozen_sha256})
-    if control_receipt.get("aborted") or (control_receipt.get("watchdog_trips") or 0) > 0:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = "control_block_aborted"
-        return _finish()
-    control_reading = reading_fn(control_receipt, arm=arm, prop=null_prop,
-                                  out_dir=control_out)
-
-    # --- designed proposals ---------------------------------------------
-    proposals = proposal_mod.design_proposals(bundle, arm, arm_index,
-                                               wall_id, k=k, budget=budget)
-
-    # Redundancy is checked against BOTH sources spec Section 3 names:
-    # the bundle's own arms_tried (populated by piece (b)) AND the
-    # registry entry's own `history` (populated at seed time,
-    # independent of any given bundle -- registry.py's
-    # `_redundant_with` already reads both; the refuter previously read
-    # only `arms_tried`, silently missing a real prior trial recorded
-    # solely in `arm.history`, e.g. the seeded ortho `CLAIMS.md:223-242`
-    # entry when a bundle carries no `arms_tried` of its own).
-    history_as_tried = [{"arm": arm.name, "knobs": h.get("knobs", {})}
-                         for h in arm.history]
-    combined_tried = list(arms_tried) + history_as_tried
-
-    for index, prop in enumerate(proposals):
-        rounds = 0
-        while True:
-            refute = proposal_mod.refute_proposal(
-                prop, arms_tried=combined_tried, budget=budget,
-                arm_name=arm.name)
-            if not refute["rejected"]:
-                break
-            rounds += 1
-            if rounds > max_repair_rounds:
-                entry = {"proposal_index": index, "stage": "refuter",
-                         "reason": refute["reasons"], "rounds": rounds,
-                         "t": _now_iso()}
-                _write_discard(discards_path, entry)
-                result["proposals"].append({
-                    "index": index, "frozen_sha256": None,
-                    "repair_rounds": rounds, "gate": None,
-                    "discard_stage": "refuter",
-                    "discard_reason": refute["reasons"],
-                })
-                prop = None
-                break
-            prop = proposal_mod.repair_proposal(prop, refute["reasons"])
-
-        if prop is None:
-            continue  # exhausted repair rounds; next proposal
-
-        # Frozen immediately before the pilot, per spec Section 3.
-        frozen_sha256 = proposal_mod.freeze_proposal(prop)
-        _write_proposal_file(cycle_dir, wall_id, cycle_id, index, prop,
-                              frozen_sha256)
-
-        if prop.get("kind") == "arm":
-            # Presence-only precheck (spec Section 3: "must pass
-            # default-off byte-identity and the inertness mirror before
-            # any pilot" -- schema-supported and fixture-tested
-            # tonight, per Section 3's own "live only if Section 5
-            # finishes early": this never RUNS the named inertness
-            # test or a byte-identity diff, it only refuses to pilot a
-            # kind:"arm" proposal missing any of the three fields that
-            # would make either check meaningful). A missing `patch`
-            # blocks the pilot exactly like a missing mirror or empty
-            # `tests_added` -- an arm proposal with no patch at all has
-            # nothing for either check to run against, so it must not
-            # skip the precheck and reach a pilot by default.
-            missing_mirror = not prop.get("inertness_mirror")
-            no_tests = not prop.get("tests_added")
-            no_patch = not prop.get("patch")
-            if no_patch or missing_mirror or no_tests:
-                entry = {"proposal_index": index, "stage": "arm_precheck",
-                          "reason": ["arm proposal missing patch, inertness "
-                                     "mirror, or tests_added before pilot"],
-                          "rounds": rounds, "t": _now_iso()}
-                _write_discard(discards_path, entry)
-                result["proposals"].append({
-                    "index": index, "frozen_sha256": frozen_sha256,
-                    "repair_rounds": rounds, "gate": None,
-                    "discard_stage": "arm_precheck",
-                    "discard_reason": entry["reason"],
-                })
-                continue
-
-        pilot_out = _out_dir_for(wall_id, cycle_id, f"pilot_{index}", out_base)
-        pilot_plan = _default_block_plan(
-            wall_id=wall_id, cycle_id=cycle_id, tag=f"pilot_{index}",
-            arm=arm, prop=prop, budget=budget, grant_entry=grant_entry,
-            root_state_sha=root_state_sha, out_dir=pilot_out,
+        # --- null candidate: in-situ negative control ----------------------
+        # Frozen before its pilot exactly like a designed proposal (spec
+        # Section 4 row (d) PASS: "every proposal frozen before its pilot"
+        # -- null_candidate() returns a kind:"knob" proposal too).
+        null_prop = proposal_mod.null_candidate(arm, wall_id, budget)
+        null_frozen_sha256 = proposal_mod.freeze_proposal(null_prop)
+        _write_proposal_file(cycle_dir, wall_id, cycle_id, "null", null_prop,
+                              null_frozen_sha256)
+        null_out = _out_dir_for(wall_id, cycle_id, "null", out_base)
+        null_plan = _default_block_plan(
+            wall_id=wall_id, cycle_id=cycle_id, tag="null", arm=arm,
+            prop=null_prop, budget=budget, grant_entry=grant_entry,
+            root_state_sha=root_state_sha, out_dir=null_out,
             cmd_prefix=cmd_prefix,
             attended_log=attended_log, block_index=block_index,
             **_grant_plan_kwargs())
-        pilot_receipt = block_runner(pilot_plan)
-        blocks.append((f"pilot_{index}", pilot_receipt))
-
-        # Defense-in-depth, not (yet) reachable through the default
-        # block_runner/reading_fn pair (block.py's real run_block gets
-        # only `pilot_plan` -- a dict of cmd/paths/budget derived from
-        # `prop`, never `prop` itself -- and nothing re-reads
-        # proposal_<k>.md after this point), per the Section 4 row (d)
-        # FAIL condition ("a proposal edited after pilot start (hash
-        # mismatch)"): a caller-supplied block_runner or reading_fn
-        # that DOES hold a reference into the same object graph
-        # design_proposals returned (see
-        # test_freeze_verify_raises_on_mutation_during_pilot) is caught
-        # here rather than silently gating a proposal that was not the
-        # one piloted.
-        if not proposal_mod.verify_frozen(prop, frozen_sha256):
+        null_receipt = block_runner(null_plan)
+        blocks.append(("null", null_receipt))
+        if not proposal_mod.verify_frozen(null_prop, null_frozen_sha256):
             raise proposal_mod.FrozenProposalError(
-                f"proposal {index} was mutated after freeze "
-                f"(sha256 no longer matches {frozen_sha256})")
-
-        if pilot_receipt.get("aborted") or (pilot_receipt.get("watchdog_trips") or 0) > 0:
+                f"null candidate proposal was mutated during its pilot "
+                f"(sha256 no longer matches {null_frozen_sha256})")
+        # The whole block receipt, not four fields of it: everything the
+        # grant fixes -- attended and run-lock hours, the ratio, the
+        # positive control, banked, the root-state digests -- was dropped
+        # here before, so a cycle result could not answer the questions the
+        # grant asks even when the block had answered them.
+        result["null"] = dict(null_receipt)
+        result["null"].update({"receipt_stop": null_receipt.get("stop"),
+                                "frozen_sha256": null_frozen_sha256})
+        if null_receipt.get("aborted") or (null_receipt.get("watchdog_trips") or 0) > 0:
             result["cycle_verdict"] = CYCLE_VOID
-            result["stop_reason"] = f"proposal_{index}_block_aborted"
-            result["proposals"].append({
+            result["stop_reason"] = "null_block_aborted"
+            return _finish()
+
+        null_reading = reading_fn(null_receipt, arm=arm, prop=null_prop,
+                                   out_dir=null_out)
+        null_gate = forge_gate(null_prop, null_reading, null_reading,
+                                auditable=auditable)
+        result["null"]["gate"] = null_gate
+        if null_gate["verdict"] != VERDICT_VOID:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = "null_candidate_not_void"
+            return _finish()
+
+        # --- shared matched control (flag at off_value, same seed/budget) --
+        # Pilots the same frozen proposal object as the null candidate (the
+        # control IS the arm held at off_value); frozen and verified again
+        # around its own, separate pilot.
+        control_frozen_sha256 = proposal_mod.freeze_proposal(null_prop)
+        _write_proposal_file(cycle_dir, wall_id, cycle_id, "control", null_prop,
+                              control_frozen_sha256)
+        control_out = _out_dir_for(wall_id, cycle_id, "control", out_base)
+        control_plan = _default_block_plan(
+            wall_id=wall_id, cycle_id=cycle_id, tag="control", arm=arm,
+            prop=null_prop, budget=budget, grant_entry=grant_entry,
+            root_state_sha=root_state_sha, out_dir=control_out,
+            cmd_prefix=cmd_prefix,
+            attended_log=attended_log, block_index=block_index,
+            **_grant_plan_kwargs())
+        control_receipt = block_runner(control_plan)
+        blocks.append(("control", control_receipt))
+        if not proposal_mod.verify_frozen(null_prop, control_frozen_sha256):
+            raise proposal_mod.FrozenProposalError(
+                f"matched control proposal was mutated during its pilot "
+                f"(sha256 no longer matches {control_frozen_sha256})")
+        result["control"] = dict(control_receipt)
+        result["control"].update({"receipt_stop": control_receipt.get("stop"),
+                                   "frozen_sha256": control_frozen_sha256})
+        if control_receipt.get("aborted") or (control_receipt.get("watchdog_trips") or 0) > 0:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = "control_block_aborted"
+            return _finish()
+        control_reading = reading_fn(control_receipt, arm=arm, prop=null_prop,
+                                      out_dir=control_out)
+
+        # --- designed proposals ---------------------------------------------
+        proposals = proposal_mod.design_proposals(bundle, arm, arm_index,
+                                                   wall_id, k=k, budget=budget)
+
+        # Redundancy is checked against BOTH sources spec Section 3 names:
+        # the bundle's own arms_tried (populated by piece (b)) AND the
+        # registry entry's own `history` (populated at seed time,
+        # independent of any given bundle -- registry.py's
+        # `_redundant_with` already reads both; the refuter previously read
+        # only `arms_tried`, silently missing a real prior trial recorded
+        # solely in `arm.history`, e.g. the seeded ortho `CLAIMS.md:223-242`
+        # entry when a bundle carries no `arms_tried` of its own).
+        history_as_tried = [{"arm": arm.name, "knobs": h.get("knobs", {})}
+                             for h in arm.history]
+        combined_tried = list(arms_tried) + history_as_tried
+
+        for index, prop in enumerate(proposals):
+            rounds = 0
+            while True:
+                refute = proposal_mod.refute_proposal(
+                    prop, arms_tried=combined_tried, budget=budget,
+                    arm_name=arm.name)
+                if not refute["rejected"]:
+                    break
+                rounds += 1
+                if rounds > max_repair_rounds:
+                    entry = {"proposal_index": index, "stage": "refuter",
+                             "reason": refute["reasons"], "rounds": rounds,
+                             "t": _now_iso()}
+                    _write_discard(discards_path, entry)
+                    result["proposals"].append({
+                        "index": index, "frozen_sha256": None,
+                        "repair_rounds": rounds, "gate": None,
+                        "discard_stage": "refuter",
+                        "discard_reason": refute["reasons"],
+                    })
+                    prop = None
+                    break
+                prop = proposal_mod.repair_proposal(prop, refute["reasons"])
+
+            if prop is None:
+                continue  # exhausted repair rounds; next proposal
+
+            # Frozen immediately before the pilot, per spec Section 3.
+            frozen_sha256 = proposal_mod.freeze_proposal(prop)
+            _write_proposal_file(cycle_dir, wall_id, cycle_id, index, prop,
+                                  frozen_sha256)
+
+            if prop.get("kind") == "arm":
+                # Presence-only precheck (spec Section 3: "must pass
+                # default-off byte-identity and the inertness mirror before
+                # any pilot" -- schema-supported and fixture-tested
+                # tonight, per Section 3's own "live only if Section 5
+                # finishes early": this never RUNS the named inertness
+                # test or a byte-identity diff, it only refuses to pilot a
+                # kind:"arm" proposal missing any of the three fields that
+                # would make either check meaningful). A missing `patch`
+                # blocks the pilot exactly like a missing mirror or empty
+                # `tests_added` -- an arm proposal with no patch at all has
+                # nothing for either check to run against, so it must not
+                # skip the precheck and reach a pilot by default.
+                missing_mirror = not prop.get("inertness_mirror")
+                no_tests = not prop.get("tests_added")
+                no_patch = not prop.get("patch")
+                if no_patch or missing_mirror or no_tests:
+                    entry = {"proposal_index": index, "stage": "arm_precheck",
+                              "reason": ["arm proposal missing patch, inertness "
+                                         "mirror, or tests_added before pilot"],
+                              "rounds": rounds, "t": _now_iso()}
+                    _write_discard(discards_path, entry)
+                    result["proposals"].append({
+                        "index": index, "frozen_sha256": frozen_sha256,
+                        "repair_rounds": rounds, "gate": None,
+                        "discard_stage": "arm_precheck",
+                        "discard_reason": entry["reason"],
+                    })
+                    continue
+
+            pilot_out = _out_dir_for(wall_id, cycle_id, f"pilot_{index}", out_base)
+            pilot_plan = _default_block_plan(
+                wall_id=wall_id, cycle_id=cycle_id, tag=f"pilot_{index}",
+                arm=arm, prop=prop, budget=budget, grant_entry=grant_entry,
+                root_state_sha=root_state_sha, out_dir=pilot_out,
+                cmd_prefix=cmd_prefix,
+                attended_log=attended_log, block_index=block_index,
+                **_grant_plan_kwargs())
+            pilot_receipt = block_runner(pilot_plan)
+            blocks.append((f"pilot_{index}", pilot_receipt))
+
+            # Defense-in-depth, not (yet) reachable through the default
+            # block_runner/reading_fn pair (block.py's real run_block gets
+            # only `pilot_plan` -- a dict of cmd/paths/budget derived from
+            # `prop`, never `prop` itself -- and nothing re-reads
+            # proposal_<k>.md after this point), per the Section 4 row (d)
+            # FAIL condition ("a proposal edited after pilot start (hash
+            # mismatch)"): a caller-supplied block_runner or reading_fn
+            # that DOES hold a reference into the same object graph
+            # design_proposals returned (see
+            # test_freeze_verify_raises_on_mutation_during_pilot) is caught
+            # here rather than silently gating a proposal that was not the
+            # one piloted.
+            if not proposal_mod.verify_frozen(prop, frozen_sha256):
+                raise proposal_mod.FrozenProposalError(
+                    f"proposal {index} was mutated after freeze "
+                    f"(sha256 no longer matches {frozen_sha256})")
+
+            if pilot_receipt.get("aborted") or (pilot_receipt.get("watchdog_trips") or 0) > 0:
+                result["cycle_verdict"] = CYCLE_VOID
+                result["stop_reason"] = f"proposal_{index}_block_aborted"
+                result["proposals"].append({
+                    "index": index, "frozen_sha256": frozen_sha256,
+                    "repair_rounds": rounds, "gate": None,
+                    "discard_stage": "block_abort", "discard_reason": None,
+                    "receipt": dict(pilot_receipt),
+                    "receipt_path": pilot_receipt.get("receipt_path"),
+                })
+                return _finish()
+
+            pilot_reading = reading_fn(pilot_receipt, arm=arm, prop=prop,
+                                        out_dir=pilot_out)
+            gate = forge_gate(prop, pilot_reading, control_reading,
+                               auditable=auditable)
+
+            entry_row = {
                 "index": index, "frozen_sha256": frozen_sha256,
-                "repair_rounds": rounds, "gate": None,
-                "discard_stage": "block_abort", "discard_reason": None,
+                "repair_rounds": rounds, "gate": gate,
+                "discard_stage": None, "discard_reason": None,
                 "receipt": dict(pilot_receipt),
                 "receipt_path": pilot_receipt.get("receipt_path"),
-            })
-            return _finish()
+            }
+            result["proposals"].append(entry_row)
 
-        pilot_reading = reading_fn(pilot_receipt, arm=arm, prop=prop,
-                                    out_dir=pilot_out)
-        gate = forge_gate(prop, pilot_reading, control_reading,
-                           auditable=auditable)
-
-        entry_row = {
-            "index": index, "frozen_sha256": frozen_sha256,
-            "repair_rounds": rounds, "gate": gate,
-            "discard_stage": None, "discard_reason": None,
-            "receipt": dict(pilot_receipt),
-            "receipt_path": pilot_receipt.get("receipt_path"),
-        }
-        result["proposals"].append(entry_row)
-
-        if gate["verdict"] == VERDICT_VALIDATED:
-            # Clause B: a validated proposal in a cycle whose leverage
-            # ratio is unmeasured or under the floor registers nothing.
-            # Checked HERE, before `_register` writes CLAIMS_ENTRY.md and
-            # queues a proposed-claims row, because a VOID cycle that has
-            # already queued a registration has done the thing the
-            # verdict says it may not do.
-            ratio_stop = _leverage_stop()
-            if ratio_stop is not None:
-                result["cycle_verdict"] = CYCLE_VOID
-                result["stop_reason"] = ratio_stop
+            if gate["verdict"] == VERDICT_VALIDATED:
+                # Clause B: a validated proposal in a cycle whose leverage
+                # ratio is unmeasured or under the floor registers nothing.
+                # Checked HERE, before `_register` writes CLAIMS_ENTRY.md and
+                # queues a proposed-claims row, because a VOID cycle that has
+                # already queued a registration has done the thing the
+                # verdict says it may not do.
+                ratio_stop = _leverage_stop()
+                if ratio_stop is not None:
+                    result["cycle_verdict"] = CYCLE_VOID
+                    result["stop_reason"] = ratio_stop
+                    return _finish()
+                registration = _register(
+                    prop, arm, arm_index, gate, wall_id=wall_id,
+                    cycle_id=cycle_id, cycle_dir=cycle_dir, commit=commit,
+                    date=date or time.strftime("%Y-%m-%d"),
+                    frozen_sha256=frozen_sha256,
+                    proposed_claims_path=proposed_claims_path)
+                result["registration"] = registration
+                result["cycle_verdict"] = CYCLE_VALIDATED
+                result["stop_reason"] = f"proposal_{index}_validated"
                 return _finish()
-            registration = _register(
-                prop, arm, arm_index, gate, wall_id=wall_id,
-                cycle_id=cycle_id, cycle_dir=cycle_dir, commit=commit,
-                date=date or time.strftime("%Y-%m-%d"),
-                frozen_sha256=frozen_sha256,
-                proposed_claims_path=proposed_claims_path)
-            result["registration"] = registration
-            result["cycle_verdict"] = CYCLE_VALIDATED
-            result["stop_reason"] = f"proposal_{index}_validated"
+
+            stage = "gate"
+            entry_row["discard_stage"] = stage
+            # A MECHANISM_INDETERMINATE proposal discards here beside VOID
+            # and MECHANISM_FAIL: the cycle registers a MECHANISM_VALIDATED
+            # survivor and nothing else, and "these blocks did not settle
+            # it" is not one. The reason carried into the discards row is
+            # the verdict itself, so the row says which of the three it
+            # was. The cycle-level stop string below still reads
+            # ALL_VOID_OR_FAIL, which is the pre-2026-09-08 vocabulary and
+            # is cited in landed receipts; renaming it is a separate
+            # ruling, not an edit (spec Section 6, one-way doors).
+            entry_row["discard_reason"] = [gate.get("reason") or gate["verdict"]]
+            _write_discard(discards_path, {
+                "proposal_index": index, "stage": stage,
+                "reason": entry_row["discard_reason"],
+                "frozen_sha256": frozen_sha256, "t": _now_iso(),
+            })
+
+        ratio_stop = _leverage_stop()
+        if ratio_stop is not None:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = ratio_stop
             return _finish()
 
-        stage = "gate"
-        entry_row["discard_stage"] = stage
-        # A MECHANISM_INDETERMINATE proposal discards here beside VOID
-        # and MECHANISM_FAIL: the cycle registers a MECHANISM_VALIDATED
-        # survivor and nothing else, and "these blocks did not settle
-        # it" is not one. The reason carried into the discards row is
-        # the verdict itself, so the row says which of the three it
-        # was. The cycle-level stop string below still reads
-        # ALL_VOID_OR_FAIL, which is the pre-2026-09-08 vocabulary and
-        # is cited in landed receipts; renaming it is a separate
-        # ruling, not an edit (spec Section 6, one-way doors).
-        entry_row["discard_reason"] = [gate.get("reason") or gate["verdict"]]
-        _write_discard(discards_path, {
-            "proposal_index": index, "stage": stage,
-            "reason": entry_row["discard_reason"],
-            "frozen_sha256": frozen_sha256, "t": _now_iso(),
-        })
-
-    ratio_stop = _leverage_stop()
-    if ratio_stop is not None:
-        result["cycle_verdict"] = CYCLE_VOID
-        result["stop_reason"] = ratio_stop
+        result["cycle_verdict"] = CYCLE_ALL_VOID_OR_FAIL
+        result["stop_reason"] = "all_proposals_void_or_fail"
         return _finish()
-
-    result["cycle_verdict"] = CYCLE_ALL_VOID_OR_FAIL
-    result["stop_reason"] = "all_proposals_void_or_fail"
-    return _finish()
+    except BaseException as exc:
+        # The grant's spend is counted from cycle receipts:
+        # ``grant.py::blocks_spent_under_grant`` sums
+        # ``blocks_under_grant`` over ``<wall_dir>/*/cycle_receipt.json``,
+        # and every ``return`` above reaches ``_finish``, which writes
+        # one. A ``raise`` did not. The three ``FrozenProposalError``
+        # sites above and the ``VocabularyViolation`` out of
+        # ``_register`` left the blocks that had already run with no
+        # receipt at all, so a grant could overrun its own
+        # pre-registration by one block per crash and still read as
+        # unspent.
+        #
+        # ``BaseException`` rather than ``Exception``: a
+        # KeyboardInterrupt or a SystemExit arriving mid-cycle spends
+        # the same machine time a bug does, and an unattended driver is
+        # exactly where those arrive.
+        #
+        # The receipt is best effort and the exception is not. ``_finish``
+        # runs under its own guard, so a second failure while writing the
+        # receipt cannot replace the exception the caller has to see.
+        # That is also why this is ``except``/``raise`` rather than a
+        # bare ``finally``: a ``finally`` that wrote unconditionally
+        # would overwrite a clean cycle's own stop reason on the way out.
+        # Nothing registers here -- the verdict is VOID, and on every
+        # raising path above ``result["registration"]`` is still None
+        # (``render_entry`` raises before ``_register`` writes anything).
+        result["cycle_verdict"] = CYCLE_VOID
+        result["stop_reason"] = f"{STOP_EXCEPTION_PREFIX}{type(exc).__name__}"
+        try:
+            _finish()
+        except Exception:
+            pass
+        raise
 
 
 def _register(prop: dict, arm, arm_index: int, gate: dict, *,

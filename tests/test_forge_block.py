@@ -56,6 +56,7 @@ sys.path.insert(0, str(ROOT))
 
 import src.forge.block as block_module  # noqa: E402
 from src.forge.block import (  # noqa: E402
+    ABORT_REASON_INCOMPLETE,
     ATTENDED_SOURCE_UNREVIEWED,
     ATTENDED_WRITER_MACHINE,
     BLOCK_INDEX_ROW_FIELDS,
@@ -1350,6 +1351,258 @@ def test_hard_abort_releases_the_childs_run_lock(tmp_path):
     assert not (tmp_path / "out" / ".run.lock").exists(), (
         "the child's .run.lock must be released on the abort path, not "
         "left stale after a SIGKILL that skips its own atexit unlink")
+
+
+# ---------------------------------------------------------------------
+# child_confirmed_dead: what the block records when the hard abort's own
+# answer is No, and what it records when the child was never there.
+#
+# The four tests below launch NOTHING. `_fake_launch` writes the progress
+# rows the runner is meant to read and returns a pid number; `_pid_alive`
+# and `_hard_abort` are both replaced. That is deliberate and it is the
+# only way these cases are reachable: a real child cannot be made to
+# survive its own SIGKILL to order, and sending a real signal to an
+# invented pid would reach whatever the machine has since given that
+# number to. Nothing here consults the real process table and nothing
+# here starts the emulator. The two tests above keep the real-process
+# coverage of the kill itself.
+# ---------------------------------------------------------------------
+
+def _fake_launch(out_dir: Path, rows: tuple = (), pid: int = 987654321):
+    """A `launch_fn` that starts no process. Writes `rows` to the
+    block's own `progress.jsonl` (so the runner has something to read
+    on its first poll, which is what the injection point waits for) and
+    returns `pid`, a number no test ever signals."""
+    def launch(cmd, log_path, cwd):
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        with open(out / "progress.jsonl", "a") as f:
+            for row in rows:
+                f.write(json.dumps(row) + "\n")
+        return pid
+    return launch
+
+
+def _recording_abort(answer: bool):
+    """A `_hard_abort` stand-in that answers `answer` and records every
+    call, so a test can assert both what the runner did with the answer
+    and whether it asked at all."""
+    calls = []
+
+    def hard_abort(pid, **kwargs):
+        calls.append(pid)
+        return answer
+    return hard_abort, calls
+
+
+# ---------------------------------------------------------------------
+# test_a_child_gone_before_its_first_row_reads_complete_and_uncaught
+# ---------------------------------------------------------------------
+
+def test_a_child_gone_before_its_first_row_reads_complete_and_uncaught(
+        tmp_path, monkeypatch):
+    """A child that is gone before it writes its first progress row.
+    The injection point sits behind `prev_row is not None`, so it is
+    never reached: the block reads `stop:"complete"` with
+    `injected_done:false` and `caught:false` while the plan's own
+    `injected` request stays true, and no kill is attempted at all.
+
+    This is the reading behind every persistent cause of a spinning
+    unattended loop -- a root state that moved, a leftover solver
+    holding `runs/.locks/emulator-pool.lock` (the child exits about two
+    seconds after launch), a broken venv. It was asserted nowhere.
+
+    Corruption this catches, two of them, one per direction:
+
+      1. Reporting the plan's REQUEST as the control's verdict
+         (`receipt["positive_control"]["caught"] = injected`). The
+         assertions read `injected` True and `caught` False on the same
+         block, so a verdict copied from the request fails on `caught`.
+      2. Keying the abort on a FALSY test rather than on the answer
+         being False (`if not child_confirmed_dead: receipt["aborted"]
+         = True`). Nothing was killed here, because nothing was alive,
+         so the answer is None; the assertions read
+         `child_confirmed_dead is None` with `aborted` False and
+         `abort_reason` None. A falsy test fires on None and turns
+         every child that exited on its own into an aborted block.
+    """
+    root_path, root_sha = _write_root_state(tmp_path)
+    claims, grant_state = _grant_paths(tmp_path)
+    plan = _make_plan(tmp_path, tmp_path / "unused.py", inject=True,
+                      root_state_path=root_path, root_state_sha=root_sha,
+                      max_secs=30.0)
+    hard_abort, abort_calls = _recording_abort(True)
+    monkeypatch.setattr(block_module, "_pid_alive", lambda pid: False)
+    monkeypatch.setattr(block_module, "_hard_abort", hard_abort)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.001,
+        launch_fn=_fake_launch(tmp_path / "out"))
+
+    assert receipt["stop"] == "complete"
+    assert receipt["watchdog_trips"] == 0
+    assert receipt["aborted"] is False
+    assert receipt["abort_reason"] is None
+    assert abort_calls == [], (
+        "nothing was alive, so nothing may be signalled")
+    assert receipt["child_confirmed_dead"] is None, (
+        "no kill was attempted -- None, not False: 'not needed' and "
+        "'failed' are different facts about the box")
+    control = receipt["positive_control"]
+    assert control["injected"] is True
+    assert control["injected_done"] is False, (
+        "the injection sits behind the first progress row and this "
+        "child never wrote one")
+    assert control["caught"] is False, (
+        "a control whose injection never fired caught nothing -- the "
+        "plan's request is not the verdict")
+
+
+# ---------------------------------------------------------------------
+# test_a_surviving_child_makes_a_budget_stop_an_incomplete_abort
+# ---------------------------------------------------------------------
+
+def test_a_surviving_child_makes_a_budget_stop_an_incomplete_abort(
+        tmp_path, monkeypatch):
+    """`_hard_abort` answers False: the process group outlived
+    `term_grace_s + kill_grace_s`. The survivor still holds the
+    emulator pool lock, so the NEXT block's solver exits on that lock
+    about two seconds after launch and reads `complete` -- an empty
+    block that spends the grant while the real failure is invisible.
+    The failure belongs to THIS block and this block has to say so.
+
+    Corruption this catches: discarding `_hard_abort`'s return value,
+    which is what the call did before this change (a bare statement,
+    the value dropped). The block then reads `stop:"budget"`,
+    `aborted:false`, `abort_reason:null`, nothing voids the cycle
+    (`src/forge/loop.py:1203`, `:1242`, `:1355` read `aborted`) and a
+    driver's consecutive-VOID breaker never counts it. The assertions
+    read `child_confirmed_dead is False`, `aborted is True` and
+    `abort_reason == "abort_incomplete"`; with the value discarded the
+    first is None and the other two stay at the initialized False and
+    None. The receipt on disk is read back too, because a driver reads
+    the file, not this return value.
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    plan = _make_plan(tmp_path, tmp_path / "unused.py", max_secs=0.0)
+    hard_abort, abort_calls = _recording_abort(False)
+    monkeypatch.setattr(block_module, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(block_module, "_hard_abort", hard_abort)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.001,
+        launch_fn=_fake_launch(tmp_path / "out"))
+
+    assert receipt["stop"] == "budget"
+    assert receipt["watchdog_trips"] == 0, (
+        "a kill that did not finish is not a wrongful reset")
+    assert abort_calls == [987654321]
+    assert receipt["child_confirmed_dead"] is False
+    assert receipt["aborted"] is True, (
+        "a block that could not kill its own child is not a clean "
+        "block -- `aborted` is what voids the cycle")
+    assert receipt["abort_reason"] == ABORT_REASON_INCOMPLETE
+
+    on_disk = json.loads(
+        (tmp_path / "out" / "block_receipt.json").read_text())
+    assert on_disk["child_confirmed_dead"] is False
+    assert on_disk["aborted"] is True
+    assert on_disk["abort_reason"] == ABORT_REASON_INCOMPLETE
+
+
+# ---------------------------------------------------------------------
+# test_a_confirmed_kill_leaves_the_same_block_clean
+# ---------------------------------------------------------------------
+
+def test_a_confirmed_kill_leaves_the_same_block_clean(tmp_path, monkeypatch):
+    """The anti-vacuity half of the test above: the identical block,
+    the identical stop, one input changed -- `_hard_abort` answers True
+    -- and the receipt must read clean. Without this, a change that
+    aborted whenever a kill was ATTEMPTED would pass the survivor test
+    and void every budget-stopped block in the grant.
+
+    Corruption this catches: keying the abort on the fact of the call
+    rather than on its answer (`if child_confirmed_dead is not None:
+    receipt["aborted"] = True`). The assertions read `aborted is False`
+    and `abort_reason is None` on a block whose kill was both
+    attempted, asserted here, and confirmed.
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    plan = _make_plan(tmp_path, tmp_path / "unused.py", max_secs=0.0)
+    hard_abort, abort_calls = _recording_abort(True)
+    monkeypatch.setattr(block_module, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(block_module, "_hard_abort", hard_abort)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.001,
+        launch_fn=_fake_launch(tmp_path / "out"))
+
+    assert receipt["stop"] == "budget"
+    assert abort_calls == [987654321], (
+        "the kill has to have been attempted, or this proves nothing")
+    assert receipt["child_confirmed_dead"] is True
+    assert receipt["aborted"] is False
+    assert receipt["abort_reason"] is None
+
+
+# ---------------------------------------------------------------------
+# test_a_trip_whose_kill_failed_keeps_the_tripped_condition
+# ---------------------------------------------------------------------
+
+def test_a_trip_whose_kill_failed_keeps_the_tripped_condition(
+        tmp_path, monkeypatch):
+    """A real positive-control trip whose kill then fails. The block is
+    already `aborted`, so `abort_reason` must stay `root_state_mismatch`
+    and only `child_confirmed_dead` records the failed kill.
+
+    Corruption this catches: overwriting `abort_reason` with
+    `"abort_incomplete"` on every failed kill, the trip path included.
+    `forge_cycle` re-derives the positive control's verdict from
+    `abort_reason` (`src/forge/loop.py:665` feeding
+    `positive_control_caught`'s condition 2, which requires exactly
+    `root_state_mismatch`). Overwrite it and the receipt reports
+    `caught: true` while its own fields re-derive to False, which the
+    cycle refuses as `positive_control_receipt_disagrees` -- a control
+    that caught its own injection read as a fabricated receipt instead
+    of as a kill that did not finish. The last assertion runs that
+    re-derivation over the receipt's own four fields and is the one
+    that fails.
+    """
+    root_path, root_sha = _write_root_state(tmp_path)
+    claims, grant_state = _grant_paths(tmp_path)
+    plan = _make_plan(tmp_path, tmp_path / "unused.py", inject=True,
+                      root_state_path=root_path, root_state_sha=root_sha,
+                      max_secs=30.0)
+    hard_abort, abort_calls = _recording_abort(False)
+    monkeypatch.setattr(block_module, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(block_module, "_hard_abort", hard_abort)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims, grant_state_path=grant_state,
+        poll_interval=0.001,
+        launch_fn=_fake_launch(tmp_path / "out",
+                               rows=({"cells": 100, "steps": 10},)))
+
+    assert receipt["stop"] == "abort"
+    assert receipt["watchdog_trips"] == 1
+    assert abort_calls == [987654321]
+    assert receipt["child_confirmed_dead"] is False
+    assert receipt["aborted"] is True
+    assert receipt["abort_reason"] == "root_state_mismatch", (
+        "the tripped condition is what the cycle re-derives the "
+        "positive control from -- a failed kill may not overwrite it")
+    control = receipt["positive_control"]
+    assert control["caught"] is True
+    assert positive_control_caught(
+        injected_done=control["injected_done"],
+        trip_reason=receipt["abort_reason"],
+        injected_sha=control["injected_sha"],
+        root_sha_at_trip=control["root_sha_at_trip"]) is True, (
+        "the receipt's own fields must still re-derive to the catch it "
+        "reports, which is the check forge_cycle runs on this receipt")
 
 
 # ---------------------------------------------------------------------

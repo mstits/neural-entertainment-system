@@ -49,6 +49,28 @@ EVERY poll, never cached from before launch -- a wrongful reset that
 swaps the root file mid-block, not only a plan whose ``root_state_sha``
 was wrong to begin with, must be reachable.
 
+``_hard_abort`` ANSWERS whether the child was confirmed dead, and that
+answer is the receipt's ``child_confirmed_dead``. False means the process
+group outlived ``term_grace_s + kill_grace_s``, so a solver is still
+holding the emulator pool lock (``scripts/go_explore_solve.py:4081-4088``)
+and the next block's child exits on that lock about two seconds after
+launch -- which this runner reads as ``stop:"complete"``,
+``aborted:false``, ``watchdog_trips:0``, a block that counts under the
+grant and shows nothing. So a False answer sets ``aborted: true`` on the
+block that failed to kill its own child, which is the block the failure
+belongs to, and the cycle voids there
+(``src/forge/loop.py:1203``/``:1242``/``:1355`` read ``aborted``).
+``abort_reason`` becomes ``"abort_incomplete"`` only where the block had
+no abort reason of its own; on the trip path the tripped condition's name
+stays, because ``forge_cycle`` re-derives the positive control's verdict
+from ``abort_reason`` (``src/forge/loop.py:665``, feeding condition 2 of
+``positive_control_caught`` below), and overwriting a
+``root_state_mismatch`` there would turn a control that caught its own
+injection into ``positive_control_receipt_disagrees`` -- a receipt read as
+fabricated rather than as a kill that did not finish. None means no abort
+was attempted at all: the child was already gone, or the block was refused
+before launch.
+
 Before launch, if the plan's ``cmd`` names a ``--root-state``, that file
 is copied once into ``<child_out>/sandbox/`` and the child's own command
 is rewritten to read the copy -- never the path the plan named. For a
@@ -274,6 +296,15 @@ GRANT_MAX_SECS = 1200.0
 GRANT_MAX_STEPS = 2_000_000
 
 _STOP_VALUES = ("budget", "stalled", "abort", "complete")
+
+#: ``abort_reason`` on a block whose child outlived the hard abort.
+#: ``_hard_abort`` returns False when the process group is still alive
+#: after ``term_grace_s + kill_grace_s``, and the survivor still holds
+#: the emulator pool lock. Written only where the block carries no abort
+#: reason of its own: a budget or complete stop whose kill did not
+#: finish. A tripped block keeps the tripped condition's name, which is
+#: the value ``forge_cycle`` re-derives the positive control from.
+ABORT_REASON_INCOMPLETE = "abort_incomplete"
 
 #: The file every block writes its own receipt to, inside the block's
 #: own ``--out`` directory. The grant entries fix the receipt's FIELDS
@@ -1513,6 +1544,14 @@ def run_block(
         },
         "fabricated_clears_unretracted": 0, "banked": [],
         "aborted": False, "abort_reason": None,
+        # What ``_hard_abort`` answered, three-valued on purpose. True:
+        # the child was confirmed dead inside the two graces. False: it
+        # outlived them and is still holding the emulator pool lock, so
+        # the next block launches into a refusal. None: no kill was
+        # attempted, because the child was already gone or the block was
+        # refused before launch. Discarding this answer is what let a
+        # survivor read as a clean block (charter 2.9).
+        "child_confirmed_dead": None,
         # Beyond the grant's fixed field list: the SHARED root state's
         # full digest, read from the file the plan named (never the
         # sandbox copy), before launch and again after the block ends.
@@ -1765,10 +1804,18 @@ def run_block(
 
         sleep_fn(poll_interval)
 
+    # None until a kill is actually attempted; then whatever
+    # `_hard_abort` answered. Not a bool default: "no kill was needed"
+    # and "the kill failed" are different facts about the box, and a
+    # receipt that reported both as False would send a reader looking
+    # for a survivor that never existed.
+    child_confirmed_dead: Optional[bool] = None
+
     if stop == "abort":
-        _hard_abort(child_pid, term_grace_s=term_grace_s,
-                   kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
-                   wall_clock_fn=wall_clock_fn)
+        child_confirmed_dead = _hard_abort(
+            child_pid, term_grace_s=term_grace_s,
+            kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
+            wall_clock_fn=wall_clock_fn)
         run_lock.release(lock_path)
         receipt["aborted"] = True
         receipt["banked"] = []
@@ -1787,9 +1834,10 @@ def run_block(
                              reason="banked_artifact_from_wrongful_reset")
     else:
         if _pid_alive(child_pid):
-            _hard_abort(child_pid, term_grace_s=term_grace_s,
-                       kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
-                       wall_clock_fn=wall_clock_fn)
+            child_confirmed_dead = _hard_abort(
+                child_pid, term_grace_s=term_grace_s,
+                kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
+                wall_clock_fn=wall_clock_fn)
         # A parity refusal is a RESULT of the block, not a crash of it:
         # recorded in this block's own receipt, with the tape sha in the
         # message, so a reader can tell "refused for want of a
@@ -1800,6 +1848,23 @@ def run_block(
         except parity_gate.ParityReceiptError as exc:
             receipt["banked"] = []
             receipt["bank_refused"] = str(exc)
+
+    # The hard abort's own answer, recorded on every path that attempted
+    # one. A child that outlived both graces keeps the emulator pool
+    # lock, so the next block's solver exits on that lock about two
+    # seconds after launch and reads `complete` -- an empty block that
+    # spends the grant. The failure belongs to THIS block, so this block
+    # aborts: `aborted: true` is what the cycle voids on
+    # (`src/forge/loop.py:1203`, `:1242`, `:1355`) and what a driver's
+    # consecutive-VOID breaker counts. `abort_reason` is only filled in
+    # where the block has none of its own; the trip path keeps the
+    # tripped condition's name, which `forge_cycle` re-derives the
+    # positive control's verdict from (`src/forge/loop.py:665`).
+    receipt["child_confirmed_dead"] = child_confirmed_dead
+    if child_confirmed_dead is False:
+        receipt["aborted"] = True
+        if receipt["abort_reason"] is None:
+            receipt["abort_reason"] = ABORT_REASON_INCOMPLETE
 
     # The positive control is settled once, on every exit path, from
     # what the block DID -- never inside the abort branch, where the
