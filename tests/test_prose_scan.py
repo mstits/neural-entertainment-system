@@ -160,6 +160,31 @@ def test_attribution_words_are_whole_words_and_fail_is_not(repo, capsys):
     assert out[0].startswith("notes.md:3: ATTRIB ")
 
 
+def test_the_instruction_files_own_name_is_a_path_not_an_attribution(repo, capsys):
+    """Catches: the CLAUDE.md carve-out dropped, which reports every honest
+    reference to the rules file by name, or widened to the bare word, which
+    lets a real attribution through.
+
+    Both halves are asserted in one range: the line naming the file is not a
+    finding and the line naming the tool as an author is, so a scanner that
+    reports both or neither fails."""
+    _write(repo, "notes.md", "base\n")
+    first = _commit(repo, "base")
+    _write(repo, "notes.md", "base\nthe rule lives in CLAUDE.md hard rule 5\n")
+    second = _commit(repo, "name the rules file")
+    code, out, _ = _range(capsys, repo, first, second, "--no-messages")
+    assert code == 0, out
+    assert out == []
+
+    _write(repo, "notes.md",
+           "base\nthe rule lives in CLAUDE.md hard rule 5\nwritten by Claude\n")
+    third = _commit(repo, "name the tool as an author")
+    code, out, _ = _range(capsys, repo, second, third, "--no-messages")
+    assert code == 1
+    assert len(out) == 1
+    assert out[0].startswith("notes.md:3: ATTRIB ")
+
+
 def test_the_commit_message_is_scanned(repo, capsys):
     """Catches: git log never read, so a trailer carried only by the message,
     with a clean diff, reports nothing."""

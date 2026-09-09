@@ -38,8 +38,15 @@ DASH_NAME = {"\u2013": "U+2013", "\u2014": "U+2014"}
 # The four phrases the global rule lists, as whole words, case insensitive,
 # plus the robot emoji. Word boundaries are what keep "fail" from matching,
 # which is the substring false positive the rule itself calls out.
+#
+# One carve-out, and only one: the instruction file every repo carries is
+# named CLAUDE.md, so that token is a PATH and naming it is not attributing
+# authorship. Without the lookahead no file may refer to the rules file by
+# name, which is a finding on every honest reference and none on a real
+# attribution the reference is usually explaining. The carve-out is the exact
+# filename; "Claude" anywhere else still reports.
 ATTRIB_RE = re.compile(
-    r"\b(?:claude|anthropic|co-authored|generated with)\b|\U0001f916",
+    r"\b(?:claude(?!\.md\b)|anthropic|co-authored|generated with)\b|\U0001f916",
     re.IGNORECASE,
 )
 
