@@ -276,6 +276,8 @@ the attribution above waits on it.
 
 **Forward correction, 2026-09-08, 19:05: the ledger has absorbed it.** The dated addendum landed under CLAIMS.md's *SMB FULL-LENGTH MESEN CROSS-CHECK 2026-09-03* section in commit `2576fa6`, beneath the sentence it corrects; the receipt, this README and the ledger now say the same thing, and the paragraph above is kept as the record that they briefly did not.
 
+**Forward correction, 2026-09-09: the frame length is a named property of every record now.** The env's default step is 29,781 CPU cycles per frame against the hardware's 29,780.5, so every provenance record now carries a `frame_mode` of `fixed_29781` or `hw_anchor` (absence in an older receipt means `fixed_29781`), the parity gate refuses a receipt whose mode differs from its tape's lineage, and every committed tape and baseline was searched under the fixed count and stays valid under it (`3f5d893`, `src/utils/frame_mode.py`, `src/utils/parity_gate.py`).
+
 The core is never claimed byte-identical to Mesen. The honest gap (the full
 public blargg gauntlet is not yet run end-to-end as a gate) is stated in
 *Accuracy status* below.

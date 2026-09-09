@@ -5558,6 +5558,8 @@ fix is prepared and queued, not landed
 `--hw-flags frame_anchor` on its own does not rescue this tape, because its
 31,202 masks were searched against the fixed-cycle frame and are bound to it.
 
+**Forward correction, 2026-09-09: the frame length is a named property of every record now.** The env's default step is 29,781 CPU cycles per frame against the hardware's 29,780.5, so every provenance record now carries a `frame_mode` of `fixed_29781` or `hw_anchor` (absence in an older receipt means `fixed_29781`), the parity gate refuses a receipt whose mode differs from its tape's lineage, and every committed tape and baseline was searched under the fixed count and stays valid under it (`3f5d893`, `src/utils/frame_mode.py`, `src/utils/parity_gate.py`).
+
 This is not the withdrawn 2026-09-01 Bubble Bobble NOT HELD, which was wrong
 because the tape went to Mesen at the wrong input phase and without the
 materialize block. Four things in the receipt rule that class out: the input
