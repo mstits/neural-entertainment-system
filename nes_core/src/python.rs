@@ -1037,8 +1037,23 @@ impl NESEnvironment {
             // of cycles so a wedged PPU can't loop forever.
             let start_frame = self.nes.ppu.frame;
             let cap = self.nes.cycles + 2 * CPU_CYCLES_PER_FRAME + 64;
+            // The frame counter bumps when the pre-render scanline
+            // (261, `ppu.rs` PRE_RENDER_SCANLINE) wraps to 0.
+            // `Nes::step()` runs a whole instruction, and on the ASM
+            // path a whole bulk batch (`asm_bulk_cycles` is 32 for
+            // NROM), so bulk-stepping across that wrap exits 0-31 CPU
+            // cycles PAST the bump: the anchored step is then neither
+            // one frame long (measured 29,731..29,830 on SMB through
+            // the wheel) nor at a fixed position in the frame, which
+            // is the whole point of the flag. Single-tick the
+            // pre-render line (341 dots, ~114 CPU cycles, 0.4% of a
+            // frame) so the loop can only ever exit within one CPU
+            // cycle of the boundary.
+            const PRE_RENDER_SCANLINE: u16 = 261;
             while self.nes.ppu.frame == start_frame && self.nes.cycles < cap {
-                if self.nes.oam_dma.active {
+                if self.nes.oam_dma.active
+                    || self.nes.ppu.scanline >= PRE_RENDER_SCANLINE
+                {
                     self.nes.tick(&mut video, &mut self.audio);
                 } else {
                     self.nes.step(&mut video, &mut self.audio);
@@ -1915,6 +1930,58 @@ mod env_coverage_tests {
             .expect("construct env from synthetic NROM");
         let _ = std::fs::remove_file(&path);
         env
+    }
+
+    // Same contract as `pool::frame_anchor_tests::
+    // anchored_step_lands_on_the_frame_boundary_on_nestest`, on the
+    // single-env path the Mesen parity harness actually drives
+    // (`scripts/mesen_parity.py` -> `NESEnvironment.step`). An
+    // anchored step must be exactly one NTSC frame: 29,780 or 29,781
+    // whole CPU cycles (89,342 / 89,341 dots at the 1:3 ratio, nesdev
+    // wiki "PPU frame timing"), ending on scanline 0 within one CPU
+    // cycle of dot 0. Driven by the tracked nestest.nes.
+    #[test]
+    fn anchored_step_lands_on_the_frame_boundary_on_nestest() {
+        const FRAMES: usize = 300;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../roms/.test_roms/nestest.nes");
+        assert!(
+            path.exists(),
+            "tracked nestest.nes missing at {}",
+            path.display(),
+        );
+        let mut env = NESEnvironment::new(path, 1, None, 44_100)
+            .expect("construct env from nestest.nes");
+        env.set_hw_frame_anchor(true);
+        env.advance_one_frame(); // resync from wherever boot left the PPU
+
+        for k in 1..=FRAMES {
+            let f0 = env.nes.ppu.frame;
+            let c0 = env.nes.cycles;
+            env.advance_one_frame();
+            assert_eq!(
+                env.nes.ppu.frame,
+                f0 + 1,
+                "frame {k}: anchored advance crossed != 1 PPU frame",
+            );
+            let spent = env.nes.cycles - c0;
+            assert!(
+                spent == 29_780 || spent == 29_781,
+                "frame {k}: anchored step spent {spent} CPU cycles; a real \
+                 NTSC frame is 29,780 or 29,781",
+            );
+            assert_eq!(
+                env.nes.ppu.scanline, 0,
+                "frame {k}: anchor stopped on scanline {}, not 0",
+                env.nes.ppu.scanline,
+            );
+            assert!(
+                env.nes.ppu.scanline_cycle() <= 2,
+                "frame {k}: anchor stopped {} dots into the frame, not within \
+                 one CPU cycle of its first dot",
+                env.nes.ppu.scanline_cycle(),
+            );
+        }
     }
 
     // Legacy replay advances exactly one rendered NES frame per action

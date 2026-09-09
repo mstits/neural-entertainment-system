@@ -228,8 +228,23 @@ impl Worker {
             // — keep the two in sync.
             let start_frame = self.nes.ppu.frame;
             let cap = self.nes.cycles + 2 * CPU_CYCLES_PER_FRAME + 64;
+            // The frame counter bumps when the pre-render scanline
+            // (261, `ppu.rs` PRE_RENDER_SCANLINE) wraps to 0.
+            // `Nes::step()` runs a whole instruction, and on the ASM
+            // path a whole bulk batch (`asm_bulk_cycles` is 32 for
+            // NROM), so bulk-stepping across that wrap exits 0-31 CPU
+            // cycles PAST the bump: the anchored step is then neither
+            // one frame long (measured 29,731..29,830 on SMB through
+            // the wheel) nor at a fixed position in the frame, which
+            // is the whole point of the flag. Single-tick the
+            // pre-render line (341 dots, ~114 CPU cycles, 0.4% of a
+            // frame) so the loop can only ever exit within one CPU
+            // cycle of the boundary.
+            const PRE_RENDER_SCANLINE: u16 = 261;
             while self.nes.ppu.frame == start_frame && self.nes.cycles < cap {
-                if self.nes.oam_dma.active {
+                if self.nes.oam_dma.active
+                    || self.nes.ppu.scanline >= PRE_RENDER_SCANLINE
+                {
                     self.nes.tick(&mut video, &mut sink);
                 } else {
                     self.nes.step(&mut video, &mut sink);
@@ -3496,6 +3511,71 @@ mod frame_anchor_tests {
             w.nes.oam_dma.active || w.nes.oam_dma.count > 0,
             "expected OAM DMA activity from the STA $4014 loop",
         );
+    }
+
+    /// The anchored path must land ON the PPU frame boundary, not
+    /// somewhere past it.
+    ///
+    /// `Nes::step()` runs a whole instruction, and on the ASM path a
+    /// whole bulk batch (`asm_bulk_cycles` is 32 for NROM), so a bulk
+    /// step taken while the pre-render scanline is about to wrap
+    /// carries the PPU 0-31 CPU cycles PAST the frame bump. The loop
+    /// then exits somewhere inside the NEXT frame instead of on its
+    /// first dot, and the "hardware-true" anchor is neither exactly
+    /// one frame long nor at a fixed position in the frame.
+    ///
+    /// Hardware: an NTSC frame is 89,342 PPU dots with rendering off
+    /// and 89,342/89,341 alternating with it on (nesdev wiki, "PPU
+    /// frame timing", the odd-frame skipped dot). At the fixed 1:3
+    /// CPU:PPU ratio a frame boundary is therefore always 29,780 or
+    /// 29,781 whole CPU cycles from the previous one, never anything
+    /// else. Cross-checked on this machine against Mesen 2, whose
+    /// `endFrame` fires at scanline 240 dot 0 with CPU-cycle deltas
+    /// only ever 29,780 or 29,781.
+    ///
+    /// Driven by the tracked `roms/.test_roms/nestest.nes` (sha256
+    /// f67d55fd6b3cf0bad1cc85f1df0d739c65b53e79cecb7fea8f77ec0eadab0004)
+    /// rather than a synthetic NOP ROM, so real instruction mixes of
+    /// every length straddle the boundary.
+    #[test]
+    fn anchored_step_lands_on_the_frame_boundary_on_nestest() {
+        const FRAMES: usize = 300;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../roms/.test_roms/nestest.nes");
+        let rom = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!("tracked nestest.nes unreadable at {}: {e}", path.display())
+        });
+        let mut w = worker_from_rom(rom);
+        w.hw_frame_anchor = true;
+        w.advance_one_frame(); // resync from wherever boot left the PPU
+
+        for k in 1..=FRAMES {
+            let f0 = w.nes.ppu.frame;
+            let c0 = w.nes.cycles;
+            w.advance_one_frame();
+            assert_eq!(
+                w.nes.ppu.frame,
+                f0 + 1,
+                "frame {k}: anchored advance crossed != 1 PPU frame",
+            );
+            let spent = w.nes.cycles - c0;
+            assert!(
+                spent == 29_780 || spent == 29_781,
+                "frame {k}: anchored step spent {spent} CPU cycles; a real \
+                 NTSC frame is 29,780 or 29,781",
+            );
+            assert_eq!(
+                w.nes.ppu.scanline, 0,
+                "frame {k}: anchor stopped on scanline {}, not 0",
+                w.nes.ppu.scanline,
+            );
+            assert!(
+                w.nes.ppu.scanline_cycle() <= 2,
+                "frame {k}: anchor stopped {} dots into the frame, not within \
+                 one CPU cycle of its first dot",
+                w.nes.ppu.scanline_cycle(),
+            );
+        }
     }
 
     /// The anchor lives on `Worker`, not on `Nes`, so it is
