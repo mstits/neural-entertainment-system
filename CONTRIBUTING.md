@@ -40,8 +40,10 @@ make test    # pytest, incl. slow real-emulator guards — Python trainer + util
 make parity  # nes_core vs reference oracle, ~110 s — the fidelity gate
 
 # Rust-side CPU gate (nestest, 8,991 instructions). Not --all-features:
-# that turns on the PyO3 `python` feature and the lib test binary aborts
-# in dyld at rc=101 before the gate runs.
+# that turns on the PyO3 `python` feature, which builds the lib test
+# binary against pyo3's `extension-module` (nes_core/Cargo.toml) and so
+# leaves libpython unlinked. The binary will not launch on its own and
+# the gate never runs.
 cd nes_core && cargo test --features asm_cpu --test nestest_validation
 ```
 

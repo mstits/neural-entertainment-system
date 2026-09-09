@@ -13,6 +13,21 @@ World 1-1 is 0.65. Those two sentences describe different achievements, they
 are filed in different ledgers, and every result below carries the label of
 the ledger it belongs to.
 
+**What travels with this repo, and what does not.** The Super Mario Bros.
+clear ships as a committed artifact (tape, per-level receipts, and sha256, in
+`docs/receipts/full_run/`), and so does the library count
+(`docs/receipts/rom_census/full_census_2026-09-08.md`). Two of the claims
+above do not. "Microsecond save-states" was benched into
+`runs/emulator_bench_2026-07-20.json`, and 0.65 is read from
+`checkpoints/mario_1_1_tile_gate_v2_consolidate/eval.jsonl`; `runs/` and
+`checkpoints/` are gitignored, so neither file has ever been committed and
+neither ships here. `scripts/bench_save_restore.py` re-benches the first, but
+its percentiles move with machine load, so a re-run confirms the microsecond
+range rather than the figures quoted under *Performance*. The checkpoint
+behind 0.65 is not published at all, and retraining does not reliably land on
+a given clear rate, as the B4 rows under *Where it stands today* show. Both
+numbers are stated on the record below, not on a receipt you can re-run.
+
 Hereafter, **NES** refers to this project (Neural Entertainment System); the
 original 1985 console is referred to by its full name to disambiguate.
 
@@ -71,7 +86,11 @@ split and 99-0 solved, 99-1 (the boss room) open
 (`docs/receipts/bubble_bobble_chain_census_2026-09-02.md`, from
 `runs/bubble_bobble/chain_day2f/chain.jsonl` and
 `runs/bubble_bobble/chain_day2g/chain.jsonl`); Castlevania is at **blocks
-0-2 of ~18**. Those are the honest counts, not forecasts.
+0-2 of ~18** (`docs/proposals/TOTALITY_BASIS_2026-08-08.md`, wall row 3;
+nothing has banked past block 2 under `CLAIMS.md`'s
+`FORGE-GRANT-cv_hall-2026-09-01`, whose addenda through 2026-09-07 read
+`banked` empty, one granted block of five spent, and the campaign verdict
+STALLED). Those are the honest counts, not forecasts.
 
 ### 2. [LEARNED] World 1-1, cleared at 0.65 under the honest protocol
 
@@ -107,8 +126,14 @@ filename, 2026-07-21, 30 episodes per seed, 0.667 /
 0.633) pools to the same 0.65, which is where the "63–67% per seed" band
 in older write-ups comes from; at the floor-meeting 50 episodes the
 per-seed spread is wider, 56–74%, and that is the honest band. B4's two
-rows are evaluated the same way, from
-`checkpoints/mario_1_1_backward/eval.jsonl`.
+rows were evaluated the same way, but they are **carried forward from
+prose, not from a banked receipt**: no row in
+`checkpoints/mario_1_1_backward/eval.jsonl` names the iter-80 checkpoint
+or carries a 0.02 clear rate today, because that directory was reused by a
+later training run (`run_manifest.json`, `created_at` 2026-08-14, seed 3,
+commit `14889d3`) six days after `docs/research/B5_PREREG_2026-08-08.md`
+recorded the figures. The prereg's own text is the only surviving source
+for the two B4 rows, and it is quoted, not re-derived.
 
 The gap that used to sit in the receipts themselves is closed.
 `eval.jsonl` records the checkpoint, episode count, clear rate, action
@@ -116,8 +141,13 @@ selection, worker count and RNG mode, and the protocol too: the requested
 `sticky_prob`, `start_jitter` and `eval_seed` (2026-08-11, `567a3c0`), and
 the measured `sticky_applied`, `sticky_eligible`, `sticky_measured`,
 `jitter_hist`, `max_steps`, `profile`, `rom`, `rom_sha256` and
-`n_episodes_delivered` (2026-08-27, `5629181`;
-`scripts/eval_game.py:331,374`). Rows banked before those dates still take
+`n_episodes_delivered` (2026-08-27, `5629181`). Two of those nine are
+per-episode fields on `_Lane` (`sticky_applied`, `sticky_eligible`, beside
+`jitter`, at `scripts/eval_game.py:331` and `:373-375`); the other seven
+are written into the run's summary row, at `scripts/eval_game.py:1239`
+(`n_episodes_delivered`), `:1277` (`sticky_measured`), `:1280`
+(`jitter_hist`) and `:1288-1291` (`max_steps`, `profile`, `rom`,
+`rom_sha256`). Rows banked before those dates still take
 their noise settings from the run invocation and the write-ups in
 `docs/research/`, and are readable only next to those.
 
@@ -127,7 +157,7 @@ Two more entries, both carefully qualified:
   pre-registered, externally-reviewed campaign (three concurring seeds)
   showed the CGSA-PPO recipe failing its own pre-registered signposts on
   three seeds (the policy-class generalization was later withdrawn;
-  `CLAIMS.md` §World 1-2, `runs/smodice_1_2/`): local robustness verified at
+  `CLAIMS.md` ADDENDUM N-1, 2026-08-27): local robustness verified at
   1,900+ zones by sequential statistical tests does not compose into
   traversal, and the level's central gauntlet has a measured local noise
   ceiling far below the protocol's 25%. On the literature: **we are aware of no published per-level 1-2 clear rate
@@ -177,8 +207,9 @@ the prereg says in advance what failing looks like.
 Neither ledger means anything on an emulator that drifts. The core is gated by
 **nestest byte-exact** (8,991 instructions, registers *and* cycle count,
 against the Nintendulator golden trace), a **33-ROM Mesen-oracle lockstep**,
-**149 differential parity tests** (`make parity`), and a differential fuzz of
-the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B+ instructions
+**148 differential parity tests** (`make parity`; see the count caveat under
+*What actually works today*), and a differential fuzz of
+the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B instructions
 with zero divergence. 790 of 796 library ROMs boot into a live screen
 (2026-09-08 census: five static screens, one truncated dump; receipt
 `docs/receipts/rom_census/full_census_2026-09-08.md`).
@@ -219,9 +250,27 @@ at the right row alignment (offset +1, 27,714 byte-exact rows against the 2 the
 2026-09-03 run selected) parity through 4-3 is **byte exact** at all fifteen
 agreeing boundaries, not "8 to 10 differing RAM bytes". The divergent region is
 unchanged, the tape still does not hold past 4-3, and `parity_held` is still
-`false`. Receipt: `docs/receipts/mesen/fork_54536_2026-09-08.md`. A fix is
-prepared and queued, not landed
-(`docs/receipts/mesen/fork_54536_2026-09-08.diff.txt`).
+`false`. Receipt: `docs/receipts/mesen/fork_54536_2026-09-08.md`. The fix
+landed the same day in `ac3a96f` (`nes_core/src/pool.rs`,
+`nes_core/src/python.rs`), the prepared diff
+(`docs/receipts/mesen/fork_54536_2026-09-08.diff.txt`) applied verbatim apart
+from comment punctuation: with `hw_frame_anchor` on, an anchored step now
+spends 29,780 or 29,781 CPU cycles and ends on the frame boundary, mean
+29,780.5 over 300 anchored steps on `roms/.test_roms/nestest.nes`. That flag
+stays **off by default**, because the flagship tape's 31,202 button masks were
+searched against the fixed-cycle frame and are bound to it, so the divergence
+described above is unchanged on the default path and on that tape.
+
+**Forward correction, 2026-09-08, the ledger has not absorbed this yet.**
+The receipt above states that it supersedes `CLAIMS.md:4840`, and it has
+not. That line still reads "cause not yet attributed to either emulator"
+word for word, and `CLAIMS.md` carries no entry naming `fork_54536`,
+2026-09-08, `advance_one_frame` or the 29,781-cycle step. So until a dated
+addendum lands under `CLAIMS.md`'s *SMB FULL-LENGTH MESEN CROSS-CHECK
+2026-09-03* section, the paragraph above is ahead of the file this README's
+own preamble calls authoritative, and that section is to be read against
+this correction rather than instead of it. The addendum is owed; nothing in
+the attribution above waits on it.
 
 The core is never claimed byte-identical to Mesen. The honest gap (the full
 public blargg gauntlet is not yet run end-to-end as a gate) is stated in
@@ -241,7 +290,7 @@ documented negatives. This is the summary:
 
 | Ledger | What it covers | What may be said |
 |---|---|---|
-| **EXHIBITION** | *Play.* Search output: Go-Explore and beam solutions, BC "pilot" clones of a single trajectory, routed replay chains. The completed SMB run is here. | "The *search system* solved it." Never "the AI learned it." |
+| **EXHIBITION** | *Play.* Search output: Go-Explore and beam solutions, BC "pilot" clones of a single trajectory, routed replay chains. The completed SMB run is here, receipted at `docs/receipts/full_run/` (see *The complete run*, below). | "The *search system* solved it." Never "the AI learned it." |
 | **LEARNED** | *Play.* A policy trained by RL and evaluated under the honest protocol: cold power-on for 1-1 (whose entrance state is power-on equivalent), a declared entrance state for every other level, zero mid-episode state loads, single-life denominators, sticky-actions 0.25 + start-jitter 16, at least 50 episodes on each of two seeds, greedy **and** sampled both declared, action receipts recorded and self-replay verified. | "The agent learned/plays/beat." Only here. |
 | **FORGE** | *Machinery, not play.* The system diagnosed its own wall from its own self-measured telemetry and forged a new mechanism: agent-authored, shipped default-off and byte-identical, carrying a stated validation gate and an honest record of whether that gate has been met. | Approved verbs: **diagnosed, forged, built, extended itself**. *learn / learned / learns / learning / self-taught* are **banned** for FORGE-class results, whatever the arm goes on to do. |
 
@@ -276,16 +325,31 @@ Three more rules keep the ledgers from leaking into each other:
 *Three moments from the single verified tape (EXHIBITION, search output,
 not a learned policy): the cold boot through the title screen into 1-1; the
 4-4 looping maze that defeated coordinate-keyed search until the cell key
-included direction; and the ending. Full 34:40 video: `runs/full_run/
-smb_complete_run.mp4` (re-render anytime with `python scripts/
-assemble_full_run.py --video out.mp4`).*
+included direction; and the ending.*
+
+What the repo ships is the tape and its receipt, not the video:
+`docs/receipts/full_run/` (`full_tape.npy`, `receipts.json`, `VERIFY.md`),
+34:40 of play (`duration_s: 2080.133333333333` over 124,808 frames in
+`receipts.json`), re-checked by `make verify-full-run`. The rendered video is
+**not committed**: `runs/` is gitignored wholesale (`.gitignore:93`, "never
+committed"), so `runs/full_run/smb_complete_run.mp4` names a local render, not
+a path a clone has. Download it from the
+[smb-complete-v1 release](https://github.com/mstits/neural-entertainment-system/releases/tag/smb-complete-v1),
+the same link given in section 1 above. Re-rendering it with `python
+scripts/assemble_full_run.py --video out.mp4` is a maintainer operation, not a
+clone-and-run one: `level_dirs()` hardcodes the per-level solution chains
+`runs/ge_chain_final_a` and `runs/ge_chain_final_b` with no flag to redirect
+them, `main()` asserts all 32 levels are present, and both chains are untracked
+under that same `runs/` rule.
 
 ## How it gets unstuck: the three tiers
 
 Beating one game is a result; beating *any* game is an architecture. The
 operational form of that architecture is a diagnosis-dispatch loop, and what
 makes it general is that it classifies the wall, not the game. Game-level
-classification is a lookup table that ends at 793 rows. Wall-level
+classification is a lookup table that ends at 790 rows (2026-09-08 census,
+`docs/receipts/rom_census/full_census_2026-09-08.md`; corrected from the 793
+that receipt supersedes). Wall-level
 classification generalizes to games nobody profiled.
 
 Every signal below is **self-measured**: read off the solver's own
@@ -414,8 +478,9 @@ minutes. The interesting failures, and the mechanisms they forced, were:
 
 - **Looping mazes (4-4, 7-4).** Castle mazes silently warp wrong routes
   backward, so coordinate cells alias first-pass and looped states and the
-  frontier saturates (measured: 4-4 pinned at gx≈2064, 1.5M records, zero
-  solutions). Two generic mechanisms crack this class. *Direction-aware
+  frontier saturates (measured: 4-4 pinned at gx 2064, 5,970 cells
+  saturated, zero solutions; `docs/research/MAZE_DOSSIER_2026-07-24.md`).
+  Two generic mechanisms crack this class. *Direction-aware
   cells* append $\mathrm{sgn}(v_x)$ to the cell key so a backtracking
   maneuver re-traversing visited coordinates is a distinct, explorable cell
   rather than a pruned loop. *Saturation-gated heuristic inversion* flips
@@ -432,13 +497,14 @@ minutes. The interesting failures, and the mechanisms they forced, were:
   enterability sweep (settle, hold Down 24 steps, at every reachable 16-px
   bucket) fired transitions at 83 of 320 positions, a behavior stochastic
   play essentially never produces. The solver therefore interleaves a
-  scripted settle-and-hold-Down macro (2% of steps, recorded verbatim in
-  the trace so replays stay exact). The frontier moved from its
-  three-day pin to the ending in 45 minutes.
+  scripted settle-and-hold-Down macro at a small per-step probability,
+  recorded verbatim in the trace so replays stay exact. Within 45 minutes
+  the frontier jumped from the campaign ceiling of gx 2562 to gx 4992,
+  which was the ending (`git show be3db3a`).
 - **The invisible ending.** SMB's victory screen advances no world/level
   byte (there is no next level) and locks input. The winning run sat in
-  the archive for 90 minutes classified as a stall until the frontier state
-  was *rendered* and showed the princess. Finales are now detected by the
+  the archive classified as a stall until the frontier state was
+  *rendered* and showed the princess. Finales are now detected by the
   operating-mode byte (`$0770`: play = 1, victory = 2, verified
   empirically). Lesson, earned twice: never declare a stall without
   rendering the frame.
@@ -480,12 +546,14 @@ action selection, 25% sticky actions, 0–16 frame start jitter, single-life
 scoring, two seeds, and greedy and sampled both declared (`CLAIMS.md` sets
 the episode floor; every run declares the count it used). Under this bar,
 **1-1 is learned at 0.65
-pooled** (0.56 / 0.74 per seed, 50 episodes each) by from-scratch PPO [12, 13]
-on tile observations. **1-2 is a documented negative** with the same
-evidentiary standard: a pre-registered three-seed campaign showed the CGSA-PPO
-recipe failing its own pre-registered signposts (the policy-class claim was
-later withdrawn; see `CLAIMS.md` and `runs/smodice_1_2/`). The machinery is
-documented here:
+pooled** (0.56 / 0.74 per seed, 50 episodes each: the two
+`action_select: greedy` rows dated 2026-08-08 in
+`checkpoints/mario_1_1_tile_gate_v2_consolidate/eval.jsonl`) by
+from-scratch PPO [12, 13] on tile observations. **1-2 is a documented
+negative** with the same evidentiary standard: a pre-registered
+three-seed campaign showed the CGSA-PPO recipe failing its own
+pre-registered signposts (the policy-class claim was later withdrawn;
+see `CLAIMS.md` ADDENDUM N-1). The machinery is documented here:
 
 - **Non-farmable potential shaping.** Reward shaping is potential-based
   [4], with the potential positive-shifted from a search-derived distance
@@ -521,6 +589,33 @@ save-state loads. The assembler verifies every world/level boundary in
 sequence and the finale by operating mode, and emits per-level receipts
 plus the tape's sha256, byte-identical across independent replays on the
 deterministic core. Artifacts: `docs/receipts/full_run/`.
+
+**Forward correction, 2026-09-08: four numbers in this section had no
+receipt and have been corrected or withdrawn.** A release audit checked
+every figure above against the artifacts in the tree. The 4-4 bullet read
+"1.5M records"; no measurement anywhere states it, and the one receipt for
+that pin, `docs/research/MAZE_DOSSIER_2026-07-24.md`, measures 5,970
+saturated cells for the variant that pinned at gx 2064, so that figure and
+that unit are what the bullet now carries. The source comment at
+`scripts/go_explore_solve.py:5536` still owes the same correction. The 8-4
+macro read "2% of steps"; the nearest candidate is the generic
+`hold_macros` default of `p=0.02` (`scripts/go_explore_solve.py:4290`),
+which landed eighteen hours after the solve in `45281fd`, whose own
+message records that the 8-4 pipe-entry macro never made mainline, so the
+rate is stated qualitatively until the run log for it turns up. The 8-4
+frontier read "three-day pin"; the solve commit `be3db3a` records that pin
+only as the campaign ceiling of gx 2562, and the campaign's own commits
+span under fourteen hours. The invisible ending read "90 minutes
+classified as a stall"; nothing states that duration for this run, and the
+only receipted stall of about ninety minutes in the history is the
+unrelated Bubble Bobble dead-screen incident of 2026-08-06 (`16bff8e`).
+The stall is not in doubt, only its length. Separately, the 1-2 negative
+cited `runs/smodice_1_2/`, which records the 2026-08-14 offline-imitation
+closure rather than the policy-class withdrawal; the withdrawal is
+`CLAIMS.md` ADDENDUM N-1 and the citation now points there. That same
+miscitation still stands at two other sites in this file and moves with
+them. The mechanisms and the results are unchanged; these four numbers and
+one citation are.
 
 ### References
 
@@ -568,13 +663,14 @@ deterministic core. Artifacts: `docs/receipts/full_run/`.
   interpreter is the correctness reference** and what gates fidelity:
   **nestest** validates 8,991 CPU instructions byte-for-byte, registers *and*
   cycle count (CYC), against the Nintendulator golden trace, and a **33-ROM
-  Mesen-oracle lockstep** plus the rest of the **149-test parity gate**
-  (`make parity`) diff `nes_core` against Mesen / nes-py frame-by-frame,
+  Mesen-oracle lockstep** plus the rest of the **148-test parity gate**
+  (`make parity`, which collects every `parity`-marked test in
+  `tests/parity/`) diff `nes_core` against Mesen / nes-py frame-by-frame,
   including 17 recorded tapes checked for both golden-diff and determinism.
   A hand-written
   **AArch64-assembly 6502 core** (`nes_core/src/cpu_asm.s`) rides on top as an
   Apple-Silicon *performance* path, enabled in the maturin/Makefile build,
-  differential-fuzzed against the interpreter for 2.8B+ instructions with zero
+  differential-fuzzed against the interpreter for 2.8B instructions with zero
   divergence (`nes_core/SECURITY.md`), and falling back to the interpreter for any unported opcode. (The
   full public blargg CPU/PPU/APU test-ROM gauntlet is **not yet run** end-to-end;
   see *Accuracy status* below.)
@@ -618,17 +714,43 @@ separate reinforcement-learning environment running in parallel through the
 rayon worker pool.*
 
 ![Metrics window](docs/images/metrics_window.png)
-*Per-iteration metrics: best/average fitness, success rate, and the per-step
-timing breakdown (emulation / forward pass / inference / bookkeeping).*
+*Per-iteration metrics: best/average fitness, curriculum stage success rate,
+and the reward-signal breakdown (avg per-genome contribution per generation,
+one curve per reward signal). The window builds exactly these three panels:
+`src/gui/metrics_window.py:63,75,84`.*
 
 ## Requirements
 
-- macOS on Apple Silicon (M1/M2/M3/M4). Portable fallbacks compile but are not
-  the primary target.
+- macOS on Apple Silicon (M1/M2/M3/M4) is the only build-verified target.
+  Portable fallback code paths exist for macOS x86_64 and Linux: per-target
+  sections in `nes_core/.cargo/config.toml`, and real
+  `cfg(not(target_arch = "aarch64"))` branches in `nes_core/src/pool.rs`,
+  `preprocess.rs`, `ppu_neon.rs` and `python.rs`. No build receipt for any
+  non-Apple-Silicon target exists in this repo, and
+  `nes_core/.cargo/config.toml` records the reason: "this repo is built and
+  run on ONE machine".
 - **Python 3.11** (`brew install python@3.11`).
 - Rust toolchain (`rustup`) and the Xcode Command Line Tools; the installer
   checks for both and tells you how to get them.
-- Your own legally-owned NES ROMs. **None are distributed with this project.**
+- Your own legally-owned NES ROMs for every game you train or solve.
+  **No commercial game ROM is distributed with this project.** Two
+  non-commercial CPU diagnostic artifacts do ship, tracked so the CPU gate
+  runs on a fresh clone: `roms/.test_roms/nestest.nes` and its Nintendulator
+  golden trace (`roms/.test_roms/PROVENANCE.md`, *Acknowledgements*).
+
+**Forward correction, 2026-09-08: one ROM does ship with the repo, and it is
+not a game.** The line above used to read "Your own legally-owned NES ROMs.
+**None are distributed with this project.**" It was written 2026-07-06
+(`78c49963`) and had been stale since 2026-09-02, when `a931b1b` vendored
+`roms/.test_roms/nestest.nes` (24,592 bytes, SHA-256
+`f67d55fd6b3cf0bad1cc85f1df0d739c65b53e79cecb7fea8f77ec0eadab0004`, matching
+`roms/.test_roms/PROVENANCE.md`) so the CPU gate runs on a fresh clone.
+`nestest.nes` is kevtris's non-commercial CPU diagnostic ROM and carries no
+commercial game code. What the line still gets right: no commercial game ROM
+is distributed here, and you supply your own. The same commit wrote the
+accurate version into *Acknowledgements* the same day ("These are the only
+third-party ROM artifacts distributed with the project") and never carried it
+back to this section.
 
 ## Install
 
@@ -679,7 +801,7 @@ itself; these are the ones worth knowing:
 | `make eval GAME=mario` | Load the retained winner, run eval episodes, report clear rate + furthest stage. |
 | `make demo GAME=mario` | Play the best checkpoint and record a GIF. |
 | `make gui` | Desktop GUI: pick a ROM and profile, watch training live. |
-| `make show` | **Beat the Game (Live):** the search system plays SMB from power-on through 8-4 in a window. `make show GAME=contra` or `make show PROFILE=configs/castlevania.yaml` for others. |
+| `make show` | **Beat the Game (Live):** the live-solve window. A bare `make show` launches the default profile `configs/smb_4_4_micro.yaml` (Makefile, `PROFILE ?=`), which is a single-level diagnostic: World 1-2 only, started from that profile's saved `start_state_path`, not SMB from power-on through 8-4. `make show GAME=contra` or `make show PROFILE=configs/castlevania.yaml` for others. |
 | `make launcher` (`make control-panel`) | The show control panel: browse every game and its banked wins, edit every knob, save/load profiles, launch in Live Solve or Replay mode. |
 | `make scoreboard` | Mission control: progress across every game trained. |
 | `make test` / `make test-fast` | Full pytest suite / the same minus slow tests. |
@@ -744,13 +866,15 @@ pass `--no-resume` through the script for a fresh run.
 
 Per-game checkpoints land in `checkpoints/<game_slug>/` (for Mario,
 `checkpoints/super_mario_bros/`) as `vanilla_ppo_iter_NNNNN.pt`, written every 10
-iterations. What you will see on stdout, roughly:
+iterations. What you will see on stdout (the two `[launcher]` lines are
+`scripts/train_game.py:728,758`; the two per-iteration lines are the `log.info`
+calls at `src/training/trainer.py:8415,8425`, with illustrative numbers):
 
 ```
 [launcher] profile=mario_vanilla_ppo.yaml game=Super Mario Bros. num_envs=60 iters=10000 resume=True
 [launcher] checkpoint_dir = checkpoints/super_mario_bros
-iter 12 | ppo loss=0.031 policy=-0.004 value=0.048 entropy=1.71 | rnd=0.92
-  max-W-L: 1-1=41  |  end-W-L: 1-1=41  |  curriculum stage=0 (anchor area=0, 0/60 envs past stage)
+[vanilla_ppo] iter 12: completed_eps=6  mean_return=41.2  mean_len=210.0  in_progress=54  ip_return=12.0  ip_len=80.0  clears=0  loss=0.0310  policy=-0.0040  value=0.0480  entropy=1.7100
+[vanilla_ppo] iter 12: max-W-L: 1-1=41  |  end-W-L: 1-1=41  |  curriculum stage=0 (anchor area=0, 0/60 envs past stage this iter)
 ...
 ```
 
@@ -800,10 +924,12 @@ make scoreboard
 make demo GAME=mario
 ```
 
-Plays back the retained winner as a short GIF under `checkpoints/<game_slug>/`,
-so the flagship "watch it win" moment shows a real clear, not whatever the
-latest (possibly self-collapsed) checkpoint happens to be. `--latest` forces the
-freshest checkpoint and `--iter N` pins an exact one.
+Plays back the retained winner as a short GIF under `demos/`, written as
+`demos/<game>_iter<N>.gif` (the `--out` default in `scripts/demo_game.py:197`;
+pass `--out DIR` to send it elsewhere), so the flagship "watch it win" moment
+shows a real clear, not whatever the latest (possibly self-collapsed) checkpoint
+happens to be. `--latest` forces the freshest checkpoint and `--iter N` pins an
+exact one.
 
 For a bit-for-bit reproducible run, pass `--seed` to the launcher
 (`python scripts/train_game.py --game mario --seed 0`); the seed and the ROM's
@@ -826,9 +952,13 @@ above).
   episodes each; 0.667 sampled at 30, declared below the floor) by
   from-scratch PPO on tile observations, the project's first true clear at
   the research-standard bar, and the only one. The reverse-curriculum attempt
-  to extend it has so far scored **0.02 greedy on 1-1 twice** (see the
-  receipt table above). **1-2 is a measured negative**: a pre-registered
-  three-seed campaign showed the CGSA-PPO recipe failing its own
+  to extend it scored **0.02 greedy on 1-1 twice** at its first two attempts
+  (see the receipt table above), and a later run in the same backward lineage
+  did better without passing: **0.36 pooled greedy cold** (0.30 / 0.42 on
+  fresh seeds 0/1), still short of the 0.63 pooled-greedy gate, and the
+  result the lane was closed on (`docs/research/B5_PREREG_2026-08-08.md`,
+  "B6 FINAL VERDICT", 2026-08-11). **1-2 is a measured negative**: a
+  pre-registered three-seed campaign showed the CGSA-PPO recipe failing its own
   pre-registered signposts there. That result has since been superseded as the
   ledger's live 1-2 number (`CLAIMS.md` ADDENDUM C2-1, 2026-08-27): the
   consolidation-round-2 checkpoint clears 1-2 at **31/100 under the canonical
@@ -838,7 +968,7 @@ above).
   from power-on**, which is why 1-1 at 0.65 remains the only power-on-equivalent
   learned clear. (SPRT-verified local robustness at 1,900+
   zones does not compose into traversal; the policy-class claim was withdrawn:
-  `runs/smodice_1_2/`), and we are aware of no published per-level 1-2
+  `CLAIMS.md` ADDENDUM N-1), and we are aware of no published per-level 1-2
   clear rate under Machado sticky-0.25, in either direction under this
   protocol. The full falsification record and the measured robustness
   profile across noise levels live in
@@ -866,8 +996,12 @@ above).
   open (`docs/receipts/bubble_bobble_chain_census_2026-09-02.md`, from
   `runs/bubble_bobble/chain_day2f/chain.jsonl` and
   `runs/bubble_bobble/chain_day2g/chain.jsonl`). **Castlevania** stands at
-  **blocks 0-2 of ~18**, the block-3 hall is a genuine open wall, not a
-  formality, and the honest statement is the block count, not a percentage.
+  **blocks 0-2**, banked as a power-on chain that walks 0 -> 1 -> 2
+  (`docs/research/CLEAR_GAP_CLOSURE_2026-08-26.md`); the block-3 hall is a
+  genuine open wall, not a formality, and the honest statement is that block
+  count on its own. The "of ~18" denominator this line used to carry is
+  dropped: no total block count for the game is derived anywhere in this
+  repo, so it was an assertion, not a measurement.
   **Contra** has ten campaigns with empty `solutions/` directories
   (`runs/breadth_contra/`); its stage-1 base wall is characterized in
   `docs/receipts/contra_wall_dossier_2026-07-31.md` and it is a research
@@ -879,11 +1013,21 @@ above).
   Icarus, Double Dragon. Every reward's RAM addresses are validated against the
   live emulator (drive the game, diff RAM); `episode_success()` is a genuine
   win (stage/match/floor/round clear or game beaten), never a "positive
-  cumulative reward" proxy. **Win RAM verified live** (reached the event on the
-  emulator) for SMB, Punch-Out, and Kung Fu; the rest key on reachable RAM with
-  the final-boss values cross-sourced (labeled in-code) until an agent or a
-  near-boss save-state reaches those endgames. **These make the games trainable
-  and measurable. SMB 1-1 is the first LEARNED cold-start clear under the
+  cumulative reward" proxy. **Win RAM verified live** (reached the event on
+  the emulator) for SMB. **Punch-Out and Kung Fu are not**: both carry
+  `WinWitness::Unwitnessed` in `WIN_WITNESS_LEDGER`
+  (`nes_core/src/rewards.rs`, established by
+  `docs/research/UNWITNESSED_SEMANTICS_2026-08-27.md`), and both have been
+  falsified in live play rather than merely left unreached. Punch-Out's win
+  latch ($0001) holds at 0 while a pure-NOOP continuation from the archived
+  knockdown state refills opponent HP from 0 back to 96; Kung Fu's floor byte
+  ($0058) reads 0 in 32 of 32 banked cells across about 719,500 steps. Other
+  games do carry witnessed clears of their own (Bubble Bobble's round clear,
+  Excitebike's finish); the ledger, not this paragraph, is the roster. The
+  rest key on reachable RAM with the final-boss values cross-sourced (labeled
+  in-code) until an agent or a near-boss save-state reaches those endgames.
+  **These make the games trainable and measurable. SMB 1-1 is the first
+  LEARNED cold-start clear under the
   honest protocol; no other game has one yet: winning them for real is a
   matter of training compute plus the sticky-robustness research, not
   missing code.**
@@ -892,9 +1036,11 @@ above).
   not a shipping result.
 
 The emulator itself is the mature layer: byte-exact CPU (nestest, registers +
-CYC), the 149-test parity gate green, a 33-ROM Mesen-oracle lockstep, 790 of
+CYC), the **148-test parity gate** green (`make parity`; see the count caveat
+below), a 33-ROM
+Mesen-oracle lockstep, 790 of
 796 library ROMs (99.2%) booting into a live screen, and a differential fuzz of
-the ASM core against the pure-Rust reference with zero divergence over 2.8B+
+the ASM core against the pure-Rust reference with zero divergence over 2.8B
 instructions. Recent
 fidelity fixes (MMC5/MMC1-SUROM/MMC3 banking, PPU forced-blank backdrop +
 color-emphasis, OAM-DMA bus routing) were validated against Mesen as the
@@ -903,29 +1049,52 @@ regression review.
 
 **Accuracy status (the honest gap).** What *passes today*: nestest byte-exact
 including cycle count (CYC), the 33-ROM Mesen-oracle lockstep
-(`tests/parity/test_mesen_lockstep.py`), and the 149-test parity gate (`make
+(`tests/parity/test_mesen_lockstep.py`), and the 148-test parity gate (`make
 parity`). What is **not** yet done: the full public **blargg CPU/PPU/APU
 test-ROM gauntlet** has not been run end-to-end as a gate. Individual blargg
 ROMs have been read during fidelity work, but "passes the blargg suite" is not
 a claim this project has earned suite-wide; running that gauntlet is open work,
 not a shipped result.
 
+**The parity count is machine-dependent, and it is the one figure in this
+section with no committed receipt.** 148 is what a fresh clone collects, and
+it is the number this README now states everywhere. It is countable from the
+test sources: 17 recorded tapes × 2 checks (golden diff + determinism), the
+33-ROM Mesen-oracle lockstep, an 18-case byte-exact ROM fleet, and the
+harness's own units. A machine that has run `scripts/parity_sweep.py` collects
+149, because the bucket-ceiling case in
+`tests/parity/test_library_buckets.py` is parametrized over
+`parity_sweep.json`, which is gitignored (`.gitignore:82`), has never been
+committed, and is regenerated per machine. Earlier revisions of this file said
+149 throughout; read that as the local count, not one a clone can re-derive.
+
 ### Game readiness
 
 | Game | Reward + win predicate | Start state | Win RAM |
 |---|---|---|---|
 | Super Mario Bros. | ✅ flagpole + castle (world-byte) | ✅ | **verified-live** |
-| Punch-Out!! | ✅ match-id KO/TKO latch | ✅ | **verified-live** |
-| Kung Fu | ✅ floor-clear + Sylvia | ✅ | **verified-live** |
+| Punch-Out!! | ✅ match-id KO/TKO latch | ✅ | unwitnessed (win latch falsified live) |
+| Kung Fu | ✅ floor-clear + Sylvia | ✅ | unwitnessed (measured null, 32/32 cells) |
 | Contra | ✅ per-stage clear ($0030/$003B) | ✅ | cross-sourced |
 | Castlevania | ✅ Dracula (final block) | ✅ | cross-sourced |
 | Metroid | ✅ Mother Brain + escape | ✅ | reachable RAM |
 | Zelda | ✅ Ganon / ending song | ✅ | reachable RAM |
 | Mega Man (2) | ✅ shaping (no all-Masters flag) | ✅ | n/a (no game-win flag) |
 | Bubble Bobble | ✅ round-clear | ✅ | round-clear observed live (solver chained to round 98; 99-0 solved, 99-1 open) |
-| Tetris | ✅ line-goal | ⚠ capture | cross-sourced |
-| Gradius / Excitebike / Ghosts'n Goblins / DuckTales / Kid Icarus | ✅ stage/track/level clear | ✅ | live-validated addrs |
+| Tetris | ✅ line-goal | ⚠ capture | **verified-live** (line goal, rendered SUCCESS frame) |
+| Excitebike | ✅ track-section finish | ✅ | **verified-live** (power-on tape, FINISH frame) |
+| Ghosts'n Goblins / DuckTales / Kid Icarus | ✅ stage/level clear | ✅ | unwitnessed (cross-sourced addrs, measured null) |
+| Gradius | ⚠ stage clear, disarmed in code | ✅ | none yet: no byte is trustworthy as the stage index |
 | Double Dragon | ✅ mission-clear | ✅ | cross-sourced |
+
+The **Win RAM** column defers to `WIN_WITNESS_LEDGER` in
+`nes_core/src/rewards.rs`. That ledger is the source of truth for what has
+been witnessed here, not this table. Its four `Witnessed` rows are SMB,
+Excitebike, Bubble Bobble and Tetris, and those are exactly the four rows
+marked **verified-live** above. The remaining labels in this column
+(`cross-sourced`, `reachable RAM`, `n/a`) describe where the addresses came
+from and predate the ledger's vocabulary; read the ledger's own status, not
+this wording, for whether a win has been witnessed.
 
 ## Architecture
 
@@ -959,7 +1128,7 @@ flowchart TB
             APU["APU<br/>5-channel"]
             Mappers["Mappers (37)<br/>NROM, MMC1, MMC3, MMC5, VRC..."]
         end
-        State["Save-state<br/>21,164-byte versioned blob<br/>~1.8us save / ~1.0us restore (median)"]
+        State["Save-state<br/>21,164-byte versioned blob"]
         Rewards["Reward functions (16 games)<br/>dense progress + real win predicate<br/>RAM validated live"]
         FrameSink["Frame sink<br/>NEON XRGB->gray->84x84->f16"]
         AudioSink["Audio sink<br/>cpal stereo + pan matrix"]
@@ -992,6 +1161,22 @@ flowchart TB
     Trainer -->|metrics.jsonl| GUI
     Solver -->|"tapes + receipts"| Eval
 ```
+
+**Forward correction, 2026-09-08: the save-state timings leave the diagram,
+the byte count stays.** The 21,164-byte blob size is corroborated by a
+tracked file, `docs/proposals/archive_engine_v2_2026-08-01.md`, which
+measures a uniform 21,164 B stride across three separate archives. The
+`~1.8us save / ~1.0us restore` medians the box used to carry are not
+checkable from a clean clone. Their only citation, the one under
+Performance below, is `runs/emulator_bench_2026-07-20.json`: all of `runs/`
+is gitignored (`.gitignore:93`), that file has never been in git history on
+any branch (`git log --all -- runs/emulator_bench_2026-07-20.json` returns
+nothing), and its own `git_commit` stamp `14b5739` is not an ancestor of
+HEAD (`git merge-base --is-ancestor 14b5739 HEAD` is false). `MISTAKES.md`
+line 138 withdrew a different figure read off this same file for this same
+reason on 2026-09-03. The medians may well be right; until the receipt is
+committed under a tracked path, or the measurement is repeated on a commit
+in `main`'s ancestry and that run is cited, the diagram does not state them.
 
 **Trainer modes.** `vanilla_ppo` is the default and the recommended recipe: one
 shared policy, N parallel envs as rollout collectors, batched GAE, K-epoch PPO.
@@ -1090,9 +1275,21 @@ feeds curriculum promotion, winner retention, and the eval/demo "did it win?"
 verdict, so a wrong predicate silently corrupts all three (the bug class this
 project hunts).
 
+Which reward a profile gets is decided by its declared `reward_id`, matched
+exactly after normalisation, never by its display name:
+`build_reward(reward_id: &str, weights: &HashMap<String, f64>)`
+(`nes_core/src/rewards.rs:5247`) is never handed the name, so selecting on it
+is impossible rather than discouraged. The older substring dispatch went out
+in `2a15dfb` (2026-08-26), after it handed Zelda's quarantined win predicate
+to any profile whose title contained "Zelda" while withholding Mario's
+reward from `configs/smb_4_4_micro.yaml`, whose title contains no "mario".
+The committed test `build_reward_dispatches_on_the_declared_id_only`
+(`nes_core/src/rewards.rs:6348`) asserts both of those display names now
+select nothing.
+
 ```mermaid
 flowchart TB
-    RAM["2 KB RAM snapshot<br/>(per step)"] --> Build{"build_reward<br/>name.contains(...)"}
+    RAM["2 KB RAM snapshot<br/>(per step)"] --> Build{"build_reward<br/>reward_id (exact match)"}
     Build -->|"16 games"| Bespoke["Bespoke reward<br/>(Mario, Contra, Zelda,<br/>Punch-Out, Kung Fu, …)"]
     Build -->|"else"| Generic["GenericReward<br/>(motion/survival/score-hunt)"]
     Bespoke --> Shape["Dense shaping<br/>forward progress · items ·<br/>health/death · milestones"]
@@ -1100,8 +1297,9 @@ flowchart TB
     Generic --> Shape
     Generic --> NoWin["episode_success() = false<br/>(no game-specific win)"]
     Win --> Verify{"RAM verified?"}
-    Verify -->|"reached the event live"| VL["verified-live<br/>(SMB, Punch-Out, Kung Fu)"]
+    Verify -->|"reached the event live"| VL["verified-live<br/>(SMB, Excitebike, Bubble Bobble round,<br/>Tetris line goal)"]
     Verify -->|"boss unreachable"| XS["cross-sourced<br/>(disasm + Data Crystal, labeled)"]
+    Verify -->|"falsified or never reached"| UW["unwitnessed<br/>(Punch-Out, Kung Fu, and the rest;<br/>WIN_WITNESS_LEDGER is the roster)"]
     Shape --> Trainer["Trainer"]
     Win --> Curriculum["curriculum promotion"]
     Win --> WinnerRet["winner retention"]
@@ -1117,7 +1315,7 @@ numbers will vary with chip, macOS version, and background load.
   workload; the per-pixel bandwidth gap is the last open lever.
 - `fs=4` single-env: **1.23–1.25×** nes-py. Beats parity.
 - `fs=4` 12-parallel (training workload): **0.56×** nes-py (mean of 7 reps,
-  2000 steps/worker; nes-py 14,779 fps, nes_core 8,256 fps).
+  2000 steps/worker; nes-py 14,779 fps, nes_core 8,255 fps).
 - `fs=16` 12-parallel (aggressive RL cadence): **0.63×** nes-py (mean of 7
   reps, 2000 steps/worker; nes-py 14,392 fps, nes_core 9,027 fps).
 
@@ -1130,12 +1328,16 @@ and signalled ready, matching nes_core's post-warm-up start. Under that correcte
 harness, nes_core's 12-worker Pool measures slower than 12 nes-py subprocesses at
 both frame_skip settings, not faster. See `docs/receipts/bench/nes_py_2026-09-08.md`
 for the 56 raw reps (7 per condition, 4 conditions, asymmetric vs. barrier) and the
-superseded historical figures in `CHANGELOG.md:704-705` and
-`docs/session_recap_2026-04-21.md:21,138`.
+superseded historical figures in `CHANGELOG.md:704-705`.
 
 Parallel throughput is the workload the trainer actually runs, and today nes_core
 loses there; the single-env numbers above are its real edge over nes-py. Reproduce
-with `.venv/bin/python scripts/bench_vs_nes_py.py`.
+with `.venv/bin/python scripts/bench_vs_nes_py.py`. Read those two single-env
+figures as unbanked: the script's single-env path prints to stdout and writes no
+JSON, so nothing under `docs/receipts/bench/` carries reps for them, and
+`docs/receipts/bench/nes_py_2026-09-08.md` states that the 2026-09-08
+re-measurement left them untouched. Only the two 12-parallel figures above stand
+on committed reps.
 
 **Save/restore latency** (full 21,164-byte `nes::State` blob; benched in
 `runs/emulator_bench_2026-07-20.json` via `scripts/bench_save_restore.py`):
@@ -1145,6 +1347,11 @@ one worker, and it holds at 16-worker scale (**p99 save ~4.7 µs, restore
 asserted. Honest caveat: that run was under a concurrent ~11-core training load,
 and the *mean* is inflated by rare OS-preemption outliers (a few multi-ms tail
 events), so the median/p99 above, not the mean, describe the common case.
+Receipt caveat: `runs/emulator_bench_2026-07-20.json` is a local run artifact,
+matched by the `runs/` ignore rule and never committed on any branch, so a clean
+checkout cannot recheck these six latency numbers. Re-running
+`scripts/bench_save_restore.py` and banking its output under `docs/receipts/`,
+the way the nes-py bench reps are banked, is what closes that.
 
 ## Compatibility
 
@@ -1172,8 +1379,15 @@ The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
 **Emulator core**
 - Full Rust NES core: 6502 CPU, PPU, APU, 37 mappers, versioned save state
   (`NCST\x01` magic).
-- AArch64 assembly 6502 core behind `asm_cpu`. 99.97% hit rate on real ROMs;
-  falls back to the pure-Rust core for unported opcodes.
+- AArch64 assembly 6502 core behind `asm_cpu`; falls back to the pure-Rust
+  core for unported opcodes. Hit rate 99.97% on one ROM (Mario Bros, 305
+  fallbacks in 1,000,000 `Nes::step` calls), recorded 2026-04-20 in the
+  archived `docs/proposals/archive/unified_rust_plan_v2.md`. That figure is
+  historical, not a current measurement: the ASM dispatch path changed in
+  `77edddb` (2026-07-06), `a11d8cb` (2026-07-11) and `e9f3164` (2026-08-14,
+  DMC DMA stall accounting), and nothing has re-measured it since. The hit
+  counter is off in a default build; re-derive with `cargo run --release
+  --features asm_cpu,asm_hit_counter --example asm_cpu_demo`.
 - Batched PPU via NEON SIMD with mid-scanline fallback for state changes the
   batched path cannot capture.
 - Rayon-based in-process worker pool. No IPC, no shared memory, no pickling.
@@ -1189,7 +1403,12 @@ The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
   level and warm-starts every env from it, advancing stage by stage.
 - **Two policy architectures** dispatched by `reinforce.encoder`:
   - **Nature-DQN CNN** or **IMPALA ResNet** on stacked pixels. Universal: works
-    on any ROM with no per-game code. ~1.7M–3.4M params.
+    on any ROM with no per-game code. ~1.7M to 2.1M params: 1,689,769
+    (Nature-DQN) and 2,086,361 (IMPALA), counted from the layer widths in
+    `src/models/policy_network.py` at a 4-frame stack, 84×84 input and 8
+    actions. Corrected 2026-09-08 from a claimed 3.4M upper bound that no
+    committed revision of that file has ever produced: IMPALA's
+    `CHANNELS = (16, 32, 32)` has never widened.
   - **Tile-based MLP** (SMB): reads RAM directly into a 13×13 semantic tile
     grid + scalars. ~14k params. Shrinks the search space ~120× so PPO
     gradients can actually steer the policy.
@@ -1226,13 +1445,14 @@ depends on a hosted runner.
 make test        # ~6,410 pytest tests (tests/, 120s timeout) — no ROM needed
 make test-fast   # the same minus 43 slow-marked tests — the inner loop
 make selftest    # GUI widget construction, headless (offscreen Qt)
-make parity      # 149 nes_core-vs-nes-py/Mesen differential tests (< 2 min)
+make parity      # 148 nes_core-vs-nes-py/Mesen differential tests (< 2 min)
 make pool-test   # Rust pool/spectator tests behind --features python
 
 # Rust CPU gate: nestest, 8,991 instructions byte-exact. Not
-# --all-features, which turns on the PyO3 `python` feature and aborts the
-# lib test binary in dyld ('_PyExc_BaseException') at rc=101 before this
-# gate is reached.
+# --all-features, which turns on the PyO3 `python` feature: that builds
+# the lib test binary against pyo3's `extension-module`
+# (`nes_core/Cargo.toml`), which leaves libpython unlinked, so the binary
+# will not launch on its own and this gate never runs.
 cd nes_core && cargo test --features asm_cpu --test nestest_validation
 
 # Library-wide sweeps (~3 min each; require ROMs in roms/)
@@ -1245,10 +1465,10 @@ What the numbers are, as of this writing:
 | Gate | Size | What it catches |
 |---|---|---|
 | `make test` | 6,412 pytest tests, 6,369 in the fast lane (`pytest --collect-only`, 2026-09-03) | Trainer, solver, eval-harness, reward, GUI-adjacent logic |
-| `make parity` | 149 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **33-ROM Mesen-oracle lockstep**, an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
+| `make parity` | 148 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **33-ROM Mesen-oracle lockstep**, an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
 | nestest | **8,991 instructions byte-exact**: PC, opcode, A/X/Y/P/SP **and CYC** vs the Nintendulator golden trace | The CPU spec itself; every official and undocumented opcode |
 | Rust crate | 778 in-crate `#[test]` functions (`--features asm_cpu`; 670 with default features) + 82 integration tests | Mappers, PPU/APU state machines, save-state round-trips, pool behavior |
-| ASM differential fuzz | 2.8B+ randomized instructions (`nes_core/SECURITY.md`), **0 divergences** in A/X/Y/SP/P/PC or the 2 KB RAM FNV-1a hash | The AArch64 performance path drifting from the pure-Rust reference |
+| ASM differential fuzz | 2.8B randomized instructions (`nes_core/SECURITY.md`), **0 divergences** in A/X/Y/SP/P/PC or the 2 KB RAM FNV-1a hash | The AArch64 performance path drifting from the pure-Rust reference |
 | `make provenance-check` | allowlist + quarantine + profile scan | Tier-3-contaminated artifacts leaking into a Learned-ledger run |
 
 Five validation layers, each catching a different class of bug, see
@@ -1274,13 +1494,13 @@ What this release **does** ship:
   screen), byte-exact CPU validation via nestest (8,991 instructions,
   registers + cycle count) and a 33-ROM Mesen-oracle lockstep, plus an
   AArch64 ASM 6502 core (differential-fuzzed against the pure-Rust
-  interpreter for 2.8B+ instructions, zero divergence).
+  interpreter for 2.8B instructions, zero divergence).
 - The training stack: rayon worker pool, vanilla-PPO trainer (default) with
   save-state and backward curricula, tile and pixel-CNN encoders, RND
   exploration, a DreamerV3 scaffold, and Core ML export.
 - The generic Go-Explore solver, its wall-class arms, the state-ladder minting
   pipeline, and the live show + control panel.
-- Validation gated by `make parity` (149 tests) and the nestest CPU harness;
+- Validation gated by `make parity` (148 tests) and the nestest CPU harness;
   claims gated by `make provenance-check` and the honest-eval harness.
 
 What this release **does not** ship:
@@ -1288,12 +1508,19 @@ What this release **does not** ship:
 - **Pre-trained checkpoints.** Checkpoints are gitignored; train them yourself
   with the flow above. On SMB, the honest learned result to date is **1-1 at
   0.65 pooled** (0.56 / 0.74 per seed) under the full sticky protocol (1-2 is
-  31/100 at-entrance under the canonical protocol, and a documented negative
-  from power-on); the 32-level traversal that exists is EXHIBITION (search
-  output), not a learned policy,
+  31/100 at-entrance under the canonical protocol, superseding the
+  pre-registered three-seed negative; 1-2 has never been evaluated from true
+  power-on, and only 1-1's entrance state is power-on equivalent, which is why
+  1-1 at 0.65 remains the only power-on-equivalent learned clear: `CLAIMS.md`
+  ADDENDUM C2-1 and ADDENDUM HP-1, both 2026-08-27); the 32-level traversal
+  that exists is EXHIBITION (search output), not a learned policy,
   see *What actually works today*.
 - **A clearing Contra policy.** Contra learns under the pixel-CNN + RND recipe
-  but does not yet clear stage 1; value-loss tuning is the open lever.
+  but does not yet clear stage 1: across `checkpoints/contra*`, 772 rows of PPO
+  metrics read `vanilla_ppo_clears` max 0, with `max_screen` topping out at 10
+  of 12 (`docs/research/CONTRA_WALL_2026-08-27.md` §7). No lever is diagnosed
+  yet; the camera-lock wall that document characterises is on the EXHIBITION
+  search arm, not this learned one.
 - **Tile encoders for games other than SMB.** The framework
   (`src/emulation/tile_observations/`) is generic; each new game needs a per-game
   RAM decoder (~1 day of NESdev-wiki reading). The other games train on the
@@ -1306,7 +1533,7 @@ What this release **does not** ship:
   Mario Bros, mapper 0; Death Race, mapper 11) load but freeze on a static
   screen and are open emulator issues.
 - **A completed public accuracy gauntlet.** nestest (registers + CYC), the
-  33-ROM Mesen-oracle lockstep, and the 149-test parity gate pass; the full
+  33-ROM Mesen-oracle lockstep, and the 148-test parity gate pass; the full
   public **blargg CPU/PPU/APU test-ROM suite** has not yet been run end-to-end
   as a gate (see *Accuracy status*).
 - **A second game beaten.** SMB is the one completed game. Bubble Bobble is
@@ -1384,7 +1611,10 @@ each batch lands.
 │   │                    WorldModel (Dreamer), DreamerActor/Critic, RND,
 │   │                    Core ML export
 │   ├── audio/           Thin façade over nes_core.AudioMixer
-│   └── utils/           Reward factory (dispatches to nes_core)
+│   ├── utils/           Reward factory (dispatches to nes_core)
+│   ├── diagnostics/     Opt-in worker instrumentation (worker_debug.py)
+│   └── forge/           Wall-stall detection, diagnosis, mechanism proposal
+│                        and gating (docs/proposals/FORGE_SPEC_2026-09-01.md)
 ├── configs/           Per-game profiles. mario_vanilla_ppo.yaml is the
 │                      launcher default for Mario; mario_tiles.yaml and
 │                      mario.yaml are alternate profiles.
@@ -1402,14 +1632,28 @@ each batch lands.
 └── roms/              User-supplied .nes files (gitignored)
 ```
 
+**Forward correction, 2026-09-08: the `src/` tree above now lists all eight
+of its subdirectories.** Until today it listed six. `src/forge/` (nine modules
+plus `__init__.py`, eleven `tests/test_forge_*.py` suites, spec in
+`docs/proposals/FORGE_SPEC_2026-09-01.md`) landed 2026-09-01 in `0a1b2f5`,
+after this section's previous edit on 2026-08-08 in `2f480db`, so it was never
+added here. `src/diagnostics/` has been tracked since the initial commit
+`55e5333` on 2026-04-27 and had never appeared in this README at all. Only
+those two rows changed; the rest of the listing is as it was. Re-derive the
+set with `git ls-files src | sed -E 's#^src/([^/]*).*#\1#' | sort -u`, which
+returns `__init__.py` plus exactly the eight directories above.
+
 ## License
 
 MIT: see `LICENSE`. The Rust crate is dual-licensed under MIT or Apache-2.0
 (`nes_core/LICENSE-MIT`, `nes_core/LICENSE-APACHE`) because upstream mapper code
 was forked under that scheme.
 
-You must supply your own NES ROMs. None are distributed with this project. Use
-only ROMs you legally own.
+You must supply your own NES ROMs, and use only ROMs you legally own. No
+commercial game ROM is distributed with this project; the only ROM artifacts
+that ship are the non-commercial CPU diagnostics under `roms/.test_roms/`,
+named in *Acknowledgements* with their redistribution basis in
+`roms/.test_roms/PROVENANCE.md`.
 
 ## Acknowledgements
 
