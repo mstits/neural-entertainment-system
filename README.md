@@ -264,7 +264,8 @@ searched against the fixed-cycle frame and are bound to it, so the divergence
 described above is unchanged on the default path and on that tape.
 
 **Forward correction, 2026-09-08, the ledger has not absorbed this yet.**
-The receipt above states that it supersedes `CLAIMS.md:4840`, and it has
+The receipt above states that it supersedes `CLAIMS.md`'s "cause not yet
+attributed" line, and it has
 not. That line still reads "cause not yet attributed to either emulator"
 word for word, and `CLAIMS.md` carries no entry naming `fork_54536`,
 2026-09-08, `advance_one_frame` or the 29,781-cycle step. So until a dated

@@ -1281,6 +1281,8 @@ Blocks 2, 3, 4 and 5 ran byte-identical code, so this grant produced four sample
 
 **Forward correction, 2026-09-08, what that declaration does not do.** The receipt `docs/receipts/forge/cv_hall/batch_2_to_5_review.md` records that the 2.85 minutes are a machine's own reading clock and not a person's review minutes, and it takes no verdict from the 24.877728: all four cycles stay VOID, nothing registered and nothing banked, and this correction reopens none of them. What the later commit made stale is this grant's description of the live tree, not any cycle's reading. Against HEAD `52a4e23`, the `unreviewed`, `no covering declaration` and N of N OK sentences in this grant's addenda, at lines 1083, 1091, 1095, 1101, 1106, 1114, 1118 and 1126 of this file as it stood at that commit, describe the tree as each was written and not as it stands now; each stays the record of what its own cycle read at the moment it ran, and this note is where the difference is recorded.
 
+**Forward correction, 2026-09-09, block 5's `shasum -c` figure has drifted again.** The 2026-09-08 correction two paragraphs above pins block 5 at 36 of 37 OK against HEAD `52a4e23`, with `runs/forge/attended.jsonl` alone FAILED and `runs/forge/blocks.jsonl` still OK for this cycle. At HEAD `bc3cdbe`, `shasum -c docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/SHA256SUMS` reads 35 of 37 OK, with both `runs/forge/attended.jsonl` and `runs/forge/blocks.jsonl` FAILED (`shasum: WARNING: 2 computed checksums did NOT match`). The cause is the second cv_hall grant, not this one: `git show 52a4e23:runs/forge/blocks.jsonl | wc -l` gives 8 and `wc -l runs/forge/blocks.jsonl` at HEAD gives 48, and `git log --oneline 52a4e23..HEAD -- runs/forge/blocks.jsonl` names exactly one commit in that range, `b61b187`, the twenty blocks of `FORGE-GRANT-cv_hall-2026-09-08`. The `SHA256SUMS` pins the live path at `6602027b6e7b8c2b...` and `shasum -a 256 runs/forge/blocks.jsonl` now gives `9a03d112bcd5b5...`. Block 5's own frozen copies, `docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/blocks.jsonl` and `.../attended.jsonl`, both still read OK, so what moved is the live log and not the receipt, and no figure this cycle reported changes. Blocks 2, 3 and 4's corrections above are unaffected and reproduce unchanged at HEAD, 34 of 36 OK, 34 of 36 OK and 35 of 37 OK with both live logs FAILED in each, because those two files had already diverged from those three cycles' pins before `52a4e23`. Both 2026-09-08 corrections above stay standing as the record of what each read when it was written.
+
 #### FORGE-GRANT-contra_wall-2026-09-01
 
 **FORGE-GRANT, contra_wall (the Contra gx-3072 screen lock), granted
@@ -1717,7 +1719,11 @@ entry carries no result and never will.
 
 **One thing this entry required before block 1 did not land, and it is recorded rather than backdated.** This entry states that the k = 2 fallback "is landed as a dated addendum to this entry before block 1 rather than run at a pool the entry does not describe." No such addendum exists: `grep -n "gate_opener" CLAIMS.md` returns four lines, all inside this entry's original text at `:1400`, `:1407`, `:1662` and `:1691`, and `grep -c "gate_opener_2026-09-08" CLAIMS.md` returns 0. The twenty blocks ran at k = 2 anyway. What that does not cost: the pool is described by this entry in full, the smoke receipt is committed and dated 2026-09-08, the ceiling the block runner enforced reads `allowed` 20 in every block plan and every cycle receipt, and no threshold used in the reading above was chosen after the fact. What it does cost is the ledger's own record that the fallback was taken, and this sentence is that record, landed at closeout instead of before block 1, which is later than the entry asked for and is stated as such.
 
+**Forward correction, 2026-09-09, the two grep results quoted above no longer reproduce, and the sentence's own landing is part of why.** The sentence above quotes `grep -n "gate_opener" CLAIMS.md` returning four lines at `:1400`, `:1407`, `:1662` and `:1691`, and `grep -c "gate_opener_2026-09-08" CLAIMS.md` returning 0. Those are the reading at `b61b187`, the immediate parent of the closeout commit `7091eb4` that landed the sentence, and `git show b61b187:CLAIMS.md` reproduces both exactly. At HEAD `bc3cdbe` the same two commands return six lines, at `:1410`, `:1417`, `:1672`, `:1701`, `:1708` and `:1718`, and 2. Two of the new hits are the closeout's own text, the smoke receipt path and this sentence's quoted argument; at `7091eb4` they read `:1698` and `:1708`, and the four originals still read `:1400`, `:1407`, `:1662` and `:1691` there, because the closeout's fourteen lines landed below them. The shift of ten came one commit later, from `bc3cdbe`, whose five provenance addenda to FORGE entries 7 to 11 sit at `:723`, `:775`, `:853`, `:1022` and `:1124`, all above this entry. After this note lands the same two commands return seven lines and 3, because this note names both strings. What the sentence asserts is untouched by any of that, and no later addendum supplies what it says is missing: no dated addendum recording the k = 2 fallback landed before block 1. The counts move because the ledger's record of that gap is itself text in this file, and because the file grows above it.
+
 **What nothing here does.** Nothing banks. No proposal registered, no mechanism is validated, no claim moves in `README.md`, and `runs/forge/grant_state.json` is still absent because no wrongful reset ever banked an artifact: the root state hash reads `00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11` before and after all twenty blocks, none aborted, pilot watchdog trips 0 in all twenty, and the positive control caught its injection and tripped its watchdog exactly once in all twenty cycles. Each block carries one frozen proposal sha per arm across all ten of its blocks (`baseline` `3e9a6c45...`, `ortho` `0b0ae4e2...`), which is the redundancy waiver of 2026-09-08 producing replicates rather than four configurations under one arm's name. The per-block `README.md` line `control caught: None` renders the cycle-level `control_stop` field and not the catch; the catch is `positive_control_block.positive_control.caught` true in all twenty `cycle_receipt.json`, and that rendering defect is recorded here rather than repaired in a landed receipt. Full working, the per-block re-derivation of `S` from each block's own `pilot_0/progress.jsonl` by a path independent of the receipts (all twenty agree to four decimals), and the batch review itself: `docs/receipts/forge/cv_hall_g2/GRANT_VERDICT_2026-09-08.md`, pinned by `docs/receipts/forge/cv_hall_g2/GRANT_VERDICT_2026-09-08.SHA256SUMS`, re-derivable from `docs/receipts/forge/cv_hall_g2/verdict_analysis/analyse.py`.
+
+**Forward correction, 2026-09-09, the README rendering defect was repaired 71 seconds after the sentence above was written.** The closeout above records the per-block `README.md` line `control caught: None` as a rendering defect left in the tree rather than repaired in a landed receipt. Commit `e580634`, 2026-09-09T02:47:38-07:00, subject `forge grant 2 receipts: the block readmes now print the control catch the receipts record, not a cycle field`, repaired it: 40 files changed, the twenty `docs/receipts/forge/cv_hall_g2/*/README.md` and their twenty `SHA256SUMS`, each README line moving from `- control caught: None` to `- control caught: True  (from cycle_receipt.json at /positive_control_block/positive_control/caught)` and each digest re-pinned in the same commit. The closeout itself landed at `7091eb4`, 2026-09-09T02:46:27-07:00, so the sentence held for 71 seconds by the two commits' own timestamps and has been false since. At HEAD `bc3cdbe`, `grep -l "control caught: None" docs/receipts/forge/cv_hall_g2/*/README.md` matches none of the twenty files and `grep -l "control caught: True"` matches all twenty. The sentence is left standing as the record of what the tree held when the closeout was written. Nothing else in this paragraph moves, and the catch itself was never in question either way: `positive_control_block.positive_control.caught` is true in all twenty `cycle_receipt.json` both before and after `e580634`, which is what the repaired README line now prints.
 
 
 ## Quarantine (Tier-3-contaminated artifacts)
@@ -2723,6 +2729,46 @@ the strength the data supports: peak instability looks like a property
 of this architecture/recipe class broadly; preserve-on-peak stays
 mandatory in every future arm of this line.
 
+**Forward correction, 2026-09-08.** The referent of "this experiment"
+in the sentence above is v27 FRESH-RECOVERY's four seeds, and "~0.01"
+is the mean of their four final-checkpoint honest figures, not any one
+seed's own. Commit order fixes that, and it is worth fixing because a
+reader meeting this paragraph today also meets an eight-run version of
+the same number twice in this file. Line numbers here are against the
+CLAIMS.md blob `cbc97c18` this correction was written on. `git blame
+-L 2709,2711 CLAIMS.md` puts the sentence in `0909e8fb`, 2026-08-25
+14:42:32 -0700. The v27 final receipts
+`runs/v27_fresh_recovery/gate/seed{0,1,2,3}_vanilla_ppo_iter_00240_es{0,1}.json`
+had landed 39 minutes before it, in `2ec0d58e`, 14:03:06. The v28 gate
+receipts did not exist until `ec520fe0`, 22:16:11 the same day, which
+is also the commit that wrote the V28 CAPACITY VERDICT paragraph
+further down this entry. No v28 number was in view when the sentence
+was written, so "this experiment" can only be v27.
+
+Recomputed at HEAD `97ca7b29` straight from those eight committed v27
+receipts, pooled over both eval seeds: 0.02, 0.02, 0.00, 0.01, summing
+to 0.05, mean 0.0125. The ambiguity has never printed a wrong figure,
+because two other pools land on the same 0.0125 by arithmetic
+coincidence. The four v28 finals are 0.00, 0.05, 0.00, 0.00 and sum to
+0.05 as well, so the eight-run mean is 0.10 over 8, again 0.0125.
+`docs/research/PEAK_INSTABILITY_FORENSICS_2026-08-25.md:62` (blob
+`4d920033`) prints that eight-run form as "without it all 8 report
+~0.01", and its own table at lines 44 to 51 carries the honest@final
+column this recomputation reproduces. That document is not this
+sentence's source: the line first landed in `f0cca969`, 2026-08-26
+00:19:08 -0700, nine and a half hours after the sentence it appears to
+feed.
+
+One asymmetry survives the trace and is left on the record rather than
+argued away. The 0.53 this sentence contrasts against is a
+best-of-four over the peak checkpoints, while "~0.01" is a mean over
+the final ones, so the two sides of "would have been X, not Y" are not
+selected the same way. The like-for-like counterfactual, best-of-four
+over those same four final checkpoints, is 0.02. The finding itself is
+untouched under either reading: 0.02 against 0.53 carries
+"load-bearing, not a convenience" exactly as well as 0.0125 does, and
+nothing downstream of this paragraph moves.
+
 SECONDARY FINDING, process/methodology class — binding, not a LEARNED,
 EXHIBITION, or FORGE result (2026-08-25, same receipts as above) —
 training telemetry massively overestimates the honest rate but still
@@ -3177,6 +3223,29 @@ telemetry and needs no such qualifier. The item's conclusion does not
 move: the log-derived peak is still a LOWER BOUND on the selection
 metric, and the warning to any future read still holds.
 
+**Forward correction, 2026-09-08: `MISTAKES.md:1411` has aged to
+`MISTAKES.md:1429`, and it was right when written.** The paragraph above
+landed in `2576fa6f` (2026-09-08 18:57:13 -0700), and at that commit, as
+at `a63f1f0` and `b105f5d` before it, `git show <rev>:MISTAKES.md`
+carries the sentence "`entrance_trailing_rate=0.8667`, because a
+force-completion pass runs after the telemetry print and before the
+winner block reads the window" at line 1411. `MISTAKES.md` is
+newest-first, and three entries landed above that sentence afterwards:
+`2370f97` (2026-09-08 19:47), `ac7761e` (2026-09-09 00:21) and
+`2d1b29f` (2026-09-09 02:48), moving it to 1423 and then to 1429, where
+it sits at HEAD `c77c477` (blob `d2a52dac`). At that blob, line 1411
+reads "it could not have failed whatever tau the experiment actually
+used", from the ReDo pre-registration entry, and `grep -c "0\.8667"
+MISTAKES.md` returns 1, so the sentence has one home. The other two
+citations in the same sentence hold at the lines named:
+`docs/research/LEARNING_TRACK_AUDIT_2026-08-27.md:472` and
+`docs/proposals/V28_CAPACITY_2026-08-25.md:638`. Nothing else in the
+corrected paragraph moves: the count of tracked, separately dated
+statements is still three, and the 0.8667 half still rests on a
+committed transcription rather than on the path the item names. Any
+`MISTAKES.md:<line>` pointer ages this way as that file grows at the
+top; the sentence quoted here is the durable anchor.
+
 ## RYGAR R1 CAMPAIGN 2026-08-26 — EXHIBITION, verdict FAIL
 
 Full write-up: `docs/research/RYGAR_CAMPAIGN_2026-08-26.md`. Tape and
@@ -3191,6 +3260,26 @@ campaign may be described with "the AI learned", "the AI plays", or
 "the AI beat". Not one of the fourteen items overclaimed on this axis:
 all fourteen returned `beat_prior_best: false` or had it corrected in
 adjudication.
+
+**Forward correction, 2026-09-08: the enumerated count is thirteen items,
+not fourteen, and the over-count is inherited from the source write-up
+rather than introduced here.**
+`docs/research/RYGAR_CAMPAIGN_2026-08-26.md` (blob
+`3a2c178f90582b196efa785c0c18fd68ea6d80e4`) heads its section 7 "The
+fourteen items: what was tested and what came back" and then tabulates
+exactly thirteen rows, reparsed from the committed file with a standalone
+stdlib script: R1-01 through R1-08 and R1-10 through R1-14. R1-09 is
+absent from the table, `git grep -c "R1-09" HEAD` exits 1 with no match
+anywhere in the tree, and `git log --all -S"R1-09"` returns no commit in
+any revision of the repo. The identifier was therefore never assigned and
+never retired, so this is not attrition against a longer original list:
+the section header and its summary line over-count their own table, and
+CLAIMS.md transcribes that number faithfully. The substance of the
+corrected sentence survives intact against the smaller denominator: not
+one item on that table overclaimed on this axis, and every one of the
+thirteen returned `beat_prior_best: false` or had it corrected in
+adjudication. The EXHIBITION ledger, the R1 FAIL verdict, and every
+measured figure below are untouched.
 
 **Verdict: R1 FAIL** against a bar fixed before compute and not moved
 afterwards. All four conditions were required.
@@ -3277,6 +3366,60 @@ own A/B and it broke 72 tests in the shared checkout by reading
 stub has no such attribute). The diff is preserved, tracked, at
 `docs/receipts/rygar/vsign_key_REFUTED.patch` — not under gitignored
 `runs/`, for the same reason the tape is not.
+
+**Forward correction, 2026-09-08, the figure 72 has no receipt.** The
+patch and its non-landing stand; the count does not. Every grep, hash
+and line number in this correction is against the tree at commit
+`97ca7b2`, the CLAIMS.md blob `cbc97c1`, and this file as it stood
+before the correction was appended. `git grep -n "72 test"` over every
+tracked file returns exactly one hit, the sentence above itself.
+`git grep -n "vsign_key"` returns that sentence, the campaign index
+line `docs/research/RYGAR_CAMPAIGN_2026-08-26.md:460` (which cites the
+diff by path and carries no count), and the diff file. The sentence
+entered the ledger in `3a36e60` (2026-08-26 21:50:44, the original R1
+landing, identical to its off-ancestry twin `3b54f1b`), already reading
+"broke 72 tests". That commit added seven files, none of them a test
+log or a count file, and the diff itself was not yet tracked; it
+arrives a minute later in `2466c88`. Thirty-nine revisions of this file
+later, nothing behind the number has been added. Take 72 as a figure
+the ledger has carried on its own word since the day it was written,
+not as one this repo can produce.
+
+**Forward correction, 2026-09-08, what the receipts do support.** The
+diff is where the sentence says it is,
+`docs/receipts/rygar/vsign_key_REFUTED.patch`, 104 lines, sha256
+`7c0d37641d69dfe17371733e120ca768162a61610b0d75bd2b316bfa7ab8066c`.
+Its second-to-last hunk adds `line["vsign_hist"] = dict(self._vsign_hist)`
+under `if self.vsign_key:` inside the method that emits the progress
+line, `Solver.progress_line` (`scripts/go_explore_solve.py:8944`; the
+`"sps"` field the hunk sits beside is at :8980), so the site the
+sentence names is the site the diff touches. The failure class is real
+and receipted in this repo for a different attribute:
+`docs/research/RYGAR_TRANSITIONS_2026-08-27.md:265-277` records a bare
+`self.transit_deep_relax` producing 7 new `AttributeError` failures in
+three named test files, because four test files carry duck-typed
+`SimpleNamespace` Solver stand-ins, and it was fixed by reading the
+attribute through `getattr(self, "transit_deep_relax", 0)`. The tree
+still carries that hazard in code at
+`scripts/go_explore_solve.py:8965-8974`, where a neighboring field is
+read through `getattr` for "the duck-typed progress_line stand-ins in
+the tests, which predate this attribute entirely". None of this yields
+72: different attribute, different count, different R1 item. The
+2026-08-26 shared checkout is not reconstructible from what is
+committed, and no pytest run was made for this audit, so nothing here
+recomputes the number.
+
+**Forward correction, 2026-09-08, one term in the sentence above is
+misplaced.** The object missing the attribute is a stand-in for the
+solver, not for `args`. The diff sets `self.vsign_key =
+bool(getattr(args, "vsign_key", False))` in `Solver.__init__`,
+defaulted, so an args stub cannot raise there; the read that raises is
+the bare `self.vsign_key` in `progress_line`, reached on a
+`SimpleNamespace` that never ran `Solver.__init__`, the same shape as
+the `transit_deep_relax` incident cited above. Read the parenthetical
+as "a `SimpleNamespace` Solver stand-in has no such attribute". The
+verdict is untouched: the patch is refuted by its own A/B, it was not
+landed, and the diff stays tracked at the path the sentence gives.
 
 **Why Rygar and not the other three**, re-measured at HEAD:
 
@@ -3591,6 +3734,29 @@ eight returned `beat_3072: false`.
 **Start state** `roms/Contra (USA)_start.state.bin` sha256
 `b99f9be8e0266f6dbe8ac71bc591b0deec08e66e7925707d265965a4aab922c3`.
 
+**Forward correction, 2026-09-08, the emulator digest is build output
+and nothing committed reproduces it.**
+`src/training/run_manifest.py:92-97` computes `sha256_16` over the bytes
+of the loaded extension module `nes_core.abi3.so`, so the value
+identifies a binary this repo has never carried: `git ls-files` returns
+no `.so` at any path, and no source-side pin, a hash of the `nes_core/`
+crate or the commit it was built from, sits beside it to stand in for
+one. Under a read-only, no-build check `54366c20d32f71cc` is therefore
+not recomputable, and it stays UNCITED rather than wrong: `git grep
+54366c20d32f71cc` at HEAD returns 17 matching lines across 12 tracked
+files, four of them in this ledger and the rest under `docs/research/`
+and `docs/receipts/`, including the committed receipt
+`docs/receipts/rygar/r1_tape_gx6242.json`, with no variant anywhere. The
+two hashes beside it are a different kind of claim and both reproduce.
+Running `shasum -a 256` over the two files named above returns
+`26541a5550ee22deeb3d5484e4a96130219b58cff74d068fb1eb6567fa5e5519` and
+`b99f9be8e0266f6dbe8ac71bc591b0deec08e66e7925707d265965a4aab922c3`,
+matching this paragraph's ROM and start-state lines exactly. Those two
+files are excluded from the repo as well (`.gitignore:71`, `roms/*`),
+but any holder of the same cartridge dump and start state can check
+them, which is not true of a locally built shared object. What is owed
+here is the source-side pin, recorded next to the binary digest.
+
 ### The verdict
 
 **The wall HELD. Best verified gx 3072, against a prior of 3072.** Eight
@@ -3620,6 +3786,29 @@ corpse, not a timer.
 - **The archive is an absorbing boundary.** Buckets 187–191 hold
   37/47/49/60/115 cells; bucket 192 holds **1,331** (8.2% of the
   archive), and nothing lies above it.
+
+  **Forward correction, 2026-09-08, the record behind this histogram is
+  prose, not data.** The counts come from
+  `runs/play_one_well/contra/solve20/archive.pkl`, which no commit
+  carries: `git check-ignore -v` resolves that path to `.gitignore:93`
+  (`runs/`), and `git ls-files runs/play_one_well` returns zero rows. The
+  only committed record of the six numbers is the write-up's own
+  transcription at `docs/research/CONTRA_WALL_2026-08-27.md:69-79`, which
+  prints the identical table (187: 37, 188: 47, 189: 49, 190: 60, 191:
+  115, 192: 1331, against 16,298 cells) and names the same excluded pickle
+  as its source, so this is one lineage restated rather than a second
+  measurement. `CONTRA_LOCK2_2026-08-27.md:35,225,250,341` repeats 1,331
+  from that same archive and adds nothing independent. Nothing under
+  `docs/receipts/` holds the histogram: the only committed file whose name
+  pairs this game with this wall,
+  `docs/receipts/contra_wall_dossier_2026-07-31.md`, predates the campaign
+  by 27 days and carries none of these numbers. What does check, from the
+  numbers as printed: 1331/16298 is 8.1666 percent, which rounds to the
+  8.2 percent above, and the five lower buckets sum to 308, so the
+  terminal bucket holds more cells than all five beneath it together. That
+  is arithmetic on the two counts, not evidence for either. Owed: a small
+  JSON histogram under `docs/receipts/`.
+
 - **The agent is ALIVE and IN CONTROL inside the lock.** 300/300 cells
   restore with `lives ≥ 1`. On an alive-only window the wall's input
   reach **equals or exceeds ordinary open-field play**: 93–317
@@ -3628,16 +3817,57 @@ corpse, not a timer.
   control of 8 / 0 / 0. **20–74 bytes per state are agent-LATCHED** —
   irreversible under some mask, never under NOOP (open-field 39, dead
   control 1).
+
+  **Forward correction, 2026-09-08, committed prose only, and it is
+  narrower there than here.** The per-state byte, OAM and sprite counts
+  trace to `runs/contra_wall/A1` through `A8`, and `git ls-files
+  runs/contra_wall` returns zero rows, so no commit carries the underlying
+  measurement. The committed restatement is
+  `docs/research/CONTRA_WALL_2026-08-27.md:88-100`, matching every figure
+  in this bullet (300/300 restored alive, 93 to 317 RAM bytes, 4 to 95
+  OAM, 4 to 17 sprite slots, controls 185 / 88 / 9 and 8 / 0 / 0, 20 to 74
+  agent-latched bytes against open-field 39 and dead control 1) and adding
+  one qualifier this sentence drops: that document scopes the input-reach
+  range to 6 of 8 sampled wall states, not to all of them. Read with the
+  qualifier, the differential stands as written. That document's own
+  Receipts section is where the gap is plainest. Its line 582 lists the
+  eight attacks' receipts as living under excluded `runs/`, and the one
+  file it names as tracked in-repo,
+  `runs/contra_wall/A4/probe_release_report.json`, is not tracked at HEAD
+  and was never added in any commit (`git log --all --diff-filter=A` on
+  that path returns nothing). Owed: the per-state measurement JSON,
+  committed.
+
 - **The two progress bytes are the exception: not input-dependent under
   any mask.**
 - **Not a timer:** 486 consecutive alive steps (~32 s on one life) and
   524,784 cumulative alive steps moved nothing.
+
+  **Forward correction, 2026-09-08.** Both step counts stand exactly as
+  the counts in the bullet above stand.
+  `docs/research/CONTRA_WALL_2026-08-27.md:106-108` carries 486
+  consecutive alive steps, there stated as 1,944 frames, and 524,784
+  cumulative alive steps, and `:202` repeats the cumulative figure. The
+  search output behind both sits under excluded `runs/`, so the committed
+  tree holds the assertion and not the measurement. Owed: a committed
+  receipt.
+
 - **Survival is the co-constraint.** Random play survives a median
   26–51 steps. A long safe window exists **only via a searched action
   sequence, never a fixed hold**. **2 of 8 hand-banked wall states are
   input-DEAD** (all 14 masks die at the identical step, 10 and 12) —
   already-committed fatal windows, reproduced independently by A6 at
   steps 9 and 11. Screen wall states for input-liveness before rooting.
+
+  **Forward correction, 2026-09-08.** The median survival window and the
+  two fatal-window step numbers are committed as prose and nowhere as
+  data. `docs/research/CONTRA_WALL_2026-08-27.md:151-154` carries the 26
+  to 51 step median, `:156-158` the 2 of 8 hand-banked states dying at the
+  identical step under all 14 masks at steps 10 and 12, and `:160-161`
+  A6's independent reproduction at steps 9 and 11. `git ls-files
+  runs/contra_wall/A6` returns zero rows, so `A6_RECEIPT.json` and the two
+  phase traces that document's Receipts list names are in no commit.
+  Owed: a committed receipt.
 
 **The caution that is the whole point: the dead negative control —
 `lives == 0`, game-over animation — moves 766 RAM bytes, MORE than the
@@ -3653,6 +3883,18 @@ earlier (gx 2800): identical code and budget, it reports **238 distinct
 camera states while alive**, sweeping (10,243) → (11,255) → (12,0) and
 stopping there — independently re-deriving the stop point from the
 other side. At the wall the same call returns a single state.
+
+**Forward correction, 2026-09-08.** The 766-byte dead-control figure and
+all three revert figures are committed only as the write-up's prose:
+`docs/research/CONTRA_WALL_2026-08-27.md:128-132` for the 766 bytes,
+`:138-140` for the player-control revert, `:141-142` for the `$0065` sweep
+and the roughly 1,000 states, and `:143-147` for the 238 distinct camera
+states and the (10,243) to (11,255) to (12,0) walk. The 238 recurs twice
+further on in this ledger, in this section's 2026-08-27 amendment and
+again in the CONTRA LOCK ROUTE A+B section, but both restate this same
+seeded re-run rather than measuring it again, so that agreement is this
+document with itself. The producing search output is under excluded
+`runs/`. Owed: a committed receipt for the three revert arms.
 
 ### What was ruled out — the campaign's real contribution
 
@@ -3678,6 +3920,19 @@ From banked wall roots, at ~0.5–1 core-hour per arm:
   augmented cells, **8.8× the un-augmented key**, so the axes are live),
   not entity-slot counters (A7), not raw boss HP (A2), not latch
   popcount (A8).
+
+  **Forward correction, 2026-09-08.** A5's two numbers are committed only
+  in the attack table at
+  `docs/research/CONTRA_WALL_2026-08-27.md:178`, which carries the same A5
+  label with 11,669 distinct augmented cells and the 8.8 multiple over the
+  un-augmented key, against 23 roots and 168,768 steps. The file that
+  table draws on, `runs/contra_wall/A5/SUMMARY.json`, is in no commit
+  (`git ls-files runs/contra_wall/A5` returns zero rows). One naming
+  point, so it is not read later as a contradiction:
+  `CONTRA_LOCK2_2026-08-27.md:185` calls this same result Attack 6 under
+  that document's own roster numbering, which is a different label for the
+  same figures and not a different result. Owed: a committed receipt.
+
 - **It cannot be waited out** — 524,784 cumulative alive steps.
 
 **The limit of that claim, stated as plainly as the claim.** Five
@@ -3725,6 +3980,29 @@ scroll can't fake it" — is **vacuous for this profile**. **Any Contra
 null from this hook is VOID, never a miss**: it must not enter a
 hit-rate denominator and must never be cited as "searched and found
 none".
+
+**Forward correction, 2026-09-08, the measurement has one source and the
+machinery it feeds has two.** The 58 of 58 count is committed only at
+`docs/research/CONTRA_WALL_2026-08-27.md:413-416`, whose wording and
+figures match this paragraph exactly. The second document carrying 58/58,
+`docs/research/DR_NEVER_EXECUTED_2026-08-27.md:261-262`, names
+`CONTRA_WALL_2026-08-27.md:415` as its own source inside the sentence that
+states it, so the two are one lineage and not two. Nothing under
+`docs/receipts/` holds the measurement: `git grep -l null_rate HEAD --
+docs/receipts` returns three files, all under
+`docs/receipts/clear_control/` and dated 2026-08-26, and in all three
+every field of that name is `null`, unmeasured, with no mention of this
+game anywhere in them. What is independently checkable, and checks, is the
+machinery the number is fed to rather than the number itself.
+`MAX_NULL_RATE = 0.05` is exact at `scripts/clear_reachability.py:403`;
+the branch that turns a wired signal DEGENERATE at or above it, carrying
+the reason string the write-up quotes, is at `:769-775`, with the
+shelf-signal copy of the same test at `:747-754`; and the UNREACHABLE
+return that reads the resulting ceiling against the bar, ending in the
+VOID-not-a-miss sentence this paragraph restates, is at `:834-843`. That
+confirms the flip follows from the measurement. It is not a receipt for
+the five random-play runs that produced it. Owed: that measurement
+receipt, committed.
 
 **Correction to the recorded mechanism.**
 `DETECTOR_REPAIR_2026-08-26.md` line 141 — "`tally` has no referent in
@@ -3933,6 +4211,20 @@ campaign's own predecessor had to deflate out of the prior "3,030
 occurrences" figure. `progress_glitches: 0` everywhere, so the hampel
 torn-read screen never dropped a sample and cannot be hiding an advance.
 
+**Forward correction, 2026-09-08: the naive grep total is 173, not 174,
+because one of the six runs has no `.log` twin.** Read on 2026-09-08 from
+`runs/contra_lock2`, the same unversioned run tree this sentence counts,
+`grep -rl max_gx_in_max_area runs/contra_lock2/` lists eleven files, not
+the twelve a twin for every run would give: six `progress.jsonl` files
+(14 + 22 + 28 + 12 + 10 + 1 = 87 occurrences) and five `.log` twins,
+`B-O1/run1.log`, `B-O2/run.log`, `B-O3/run1.log`,
+`B-O3/control_off/run1.log` and `B-O4/run1.log` (86 occurrences).
+`B-O4/smoke` emitted a `progress.jsonl` and no twin, so its single line
+is counted once rather than twice, and `grep -rIh max_gx_in_max_area
+runs/contra_lock2/ | wc -l` over the whole tree returns 173. The 87 the
+sentence rests on recomputes exactly, and the double-count it warns
+about is real; only the doubled figure is off by one.
+
 **Both branches the predecessor left explicitly open are now CLOSED.**
 
 - **ROUTE A (approach) — CLOSED, by a third outcome its own decision rule
@@ -4127,6 +4419,27 @@ purity.
    `lock_clocks()` returning both `lock_pinned_secs` and a true
    `lock_armed_secs`, cross-checked in test against `lock_armed()`, the
    predicate the arms actually gate on. Mutation-verified.
+
+   **Forward correction, 2026-09-08.** The "2.4-2.5x" band above holds for
+   the B-O4 example only. Both runs carry the same 300-second
+   `--lock-pin-secs` offset, so the overstatement is `raw / (raw - 300)`,
+   which shrinks toward 1 as the raw figure grows. B-O4 is
+   `512 / 212 = 2.415`, inside the band. B-O3 is `1590 / 1290 = 1.233`,
+   which is exactly the "26.5 min armed" against "~21.5" this sentence
+   already names, and it is not inside the band. Receipts: the raw pre-fix
+   `lock_armed_secs` values are on the last line of
+   `runs/contra_lock2/B-O3/run1/progress.jsonl` (`"elapsed_s": 1629,
+   "lock_armed_secs": 1590`) and of
+   `runs/contra_lock2/B-O4/run1/progress.jsonl` (`"elapsed_s": 557,
+   "lock_armed_secs": 512`). `runs/` is gitignored (`.gitignore:93`), so the
+   corrected figures are carried in committed prose instead, in the run
+   table at `docs/research/CONTRA_LOCK2_2026-08-27.md:201,204`, which gives
+   B-O3 as 1,629 s with about 1,290 s armed and B-O4 as 557 s with about
+   212 s armed. The same band is inherited verbatim at
+   `docs/research/CONTRA_LOCK2_2026-08-27.md:417`, `MISTAKES.md:1555` and
+   the `lock_clocks()` docstring at `scripts/go_explore_solve.py:3531`; this
+   correction covers the ledger's copy. The defect, the fix and the
+   mutation-verification in this item all stand.
 3. **`--lock-weight`'s help text was wrong** — it claimed the deep arm
    ignores the value. That arm accepts with probability
    `(1 + W·merit)/(1 + W)`, so `W` sets its preference strength too.
@@ -4233,6 +4546,24 @@ honest-protocol evaluation was run. Nothing here may be described with
 **Start state** `roms/Rygar (USA)_start.state.bin` sha256
 `9befb1cefd597130b1b3d80fbd77e9363cf8336b53da1542c2e6846b628f0971`.
 
+**Forward correction, 2026-09-08, the emulator hash is not re-checkable from
+this tree.** `sha256_16` is the first 16 hex characters of the sha256 of the
+compiled `nes_core` extension module (`src/training/run_manifest.py:97`,
+`scripts/go_explore_solve.py:200`), a build artifact rather than a committed
+file. No `.so`, wheel or cached build from 2026-08-27 is archived anywhere in
+the repo, so `54366c20d32f71cc` cannot be reproduced here without a pinned
+rebuild at the build commit, which this audit did not run. Hashing the
+extension currently present under `.venv` gives `83eae02ca5152764`; that
+mismatch is expected and is not evidence against the figure, because `git log
+f58b7ce..HEAD -- nes_core/` shows 15 further commits to `nes_core/` since the
+build this campaign cites. What the receipts do support is that
+`54366c20d32f71cc` is the identifier this campaign wrote at every site it
+wrote one: `git grep -o 54366c20d32f71cc HEAD` returns 17 occurrences across
+12 committed files under `CLAIMS.md`, `docs/research/` and `docs/receipts/`,
+all internally consistent. The ROM and start-state hashes in the sentence
+above were recomputed with `shasum -a 256` against the two files at the paths
+given, and both match exactly.
+
 ### The verdict
 
 **The wall HELD. Best verified 4,608 px, against a prior of 4,608 px.** No
@@ -4263,6 +4594,23 @@ the calibrated blank-fold witness, and `sect` is a live variable.
   structural tests. **Named limit:** at the default weight the reverted
   score literal computes an identical score, so the real-emulator score
   replay does **not** catch it — only the AST checks do.
+
+  **Forward correction, 2026-09-08.** "8/8" is wrong. The write-up this
+  section cites, `docs/research/RYGAR_TRANSITIONS_2026-08-27.md:142-143`,
+  records `tests/test_transit_wiring.py` failing 15 of 15 with the ROM
+  available and 14 of 15 without it, the single skip being the real-emulator
+  replay; no "8/8" or "8 of 8" appears in that write-up or in either named
+  predecessor. Recounted from the committed file rather than from that prose:
+  `tests/test_transit_wiring.py` carries 14 `test_` functions, one of which,
+  `test_a_pre_axis_archive_is_refused_and_says_how_many`, is parametrized
+  `@pytest.mark.parametrize("arity", [7, 8])` and so is collected twice,
+  giving 15 collected items, of which `class TestRealReplay` holds exactly
+  one, leaving 14 collectible without the ROM. The file has not moved since
+  it was written: `git log --oneline -- tests/test_transit_wiring.py` returns
+  one commit, `c839e62`, dated 2026-08-27. Read this sentence as 14 of
+  15 ROM-free, 15 of 15 with the ROM. The "2 structural tests" half of the
+  sentence, and the named limit that follows it, are correct as written and
+  match the same source lines.
 - **Its absence is measured on the same steps.** On the banked R1 tape the
   blank-run witness banks **2** novel arrivals where the `room_id()`
   inequality it replaces banks **0**.
@@ -4335,6 +4683,15 @@ never left 1.
   `check_transit_resume` now refuses such a resume outright, no override.
   Anti-vacuity verified by revert; one test replays the real D2 archive and
   asserts `493 of 1647`.
+
+  **Forward correction, 2026-09-08.** The source writes this as an exact
+  equality, `sect = 1`, not `sect >= 1`
+  (`docs/research/RYGAR_TRANSITIONS_2026-08-27.md:245-246`, which also gives
+  the arriving area key as `(0,14)`). The two phrasings pick out the same 9
+  cells on this dataset, because D2's `max_sect` never left 1 (same source at
+  lines 249 and 370, and the paragraph closing the section above), so `sect`
+  could take only 0 or 1 here. Nothing about the defect, its direction or its
+  fix changes; `sect = 1` is the figure to quote.
 - **A bare attribute broke seven pre-existing tests — FIXED.** The deep-arm
   filter's `self.transit_deep_relax` raised `AttributeError` against the
   duck-typed Solver stand-ins in **four** test files; only one had been
@@ -4371,6 +4728,31 @@ unchanged: **one trajectory that crosses a stage boundary.**
 - **R1, R2 and X1 banked no replayable tape.** Recorded as a receipt gap.
 - `docs/research/ROOM_GRAPH_LEVERAGE_2026-08-27.md` never existed; four
   source files referenced it and now point at this campaign's write-up.
+
+  **Forward correction, 2026-09-08: the four files are never itemized, and
+  four is the count of files pointing at the write-up today, not a count git
+  can confirm ever pointed at the name that never existed.** At HEAD
+  `97ca7b2`, `grep -rl ROOM_GRAPH_LEVERAGE .` over the whole working tree,
+  untracked files included, returns two paths: this ledger and
+  `docs/research/RYGAR_TRANSITIONS_2026-08-27.md`, whose own line 392 repeats
+  the same unitemized count. `git log --all -S"ROOM_GRAPH_LEVERAGE"` returns
+  exactly one commit, `c839e62`, 2026-08-27T13:02:26-07:00, which is the
+  commit that writes both this bullet and that line; `git show --stat c839e62`
+  touches ten files and adds the string, so no file appears in it as a
+  before-and-after pair losing a citation to the dead name, and
+  `git grep -li room_graph_leverage c839e62^` returns nothing. The
+  "referenced it" half is therefore not checkable by any path git holds. The
+  count of four does have a candidate receipt. At both `c839e62` and HEAD,
+  `git grep -l RYGAR_TRANSITIONS_2026-08-27` returns five paths, none of them
+  the write-up itself, and four of the five are source files rather than this
+  ledger:
+  `configs/rygar.yaml:109`, `scripts/go_explore_solve.py:2432`, `:4166` and
+  `:6618`, `tests/test_transit_score_wiring.py:10`, and
+  `tests/test_transit_wiring.py:12` and `:226`. Read the four as those four
+  files, which is what "all four now point here" resolves to today, and read
+  "referenced it" as a statement about the working tree before the single
+  commit, which git never recorded. No frontier figure and no room-axis
+  verdict in this section depends on the count.
 
 ### Next
 
@@ -4459,6 +4841,29 @@ dormant fraction, effective rank) and a fifth — parameter drift — was
 substituted in, which is why the omission went unnoticed. **`V_adv` was never
 implemented** (repo-wide grep: one unrelated local in `kernel_adversary.py:209`).
 
+**Forward correction, 2026-09-08: the repo cites this external bullet at two
+different line numbers, and the majority of its own citations read 382, not
+381.** `plans/` is the private DR corpus outside this repo
+(`git ls-files | grep '^plans/'` returns nothing; the convention is recorded
+at `docs/research/VADV_B5_2026-08-27.md:35-37`), so `:381` cannot be checked
+against the file it names. It can be checked against the repo's own record of
+the same bullet, and that record splits three to two. Three read 382:
+`docs/research/B5_PREREG_2026-08-08.md:469` (Addendum 5),
+`docs/research/VADV_B5_2026-08-27.md:125`, and `MISTAKES.md:1123`. Two read
+381: this sentence and `docs/research/DR_NEVER_EXECUTED_2026-08-27.md:212`.
+Both readings were written the same day, 1h43m apart, by two commits.
+`bef56b2`, 2026-08-27T18:35:21-07:00, is the only commit that ever wrote
+`:381` for this path, and `e09a220`, 2026-08-27T20:18:15-07:00, is the only
+one that ever wrote "line 382"; `git show --stat e09a220` shows that same
+commit also edited `CLAIMS.md`, so 382 was written into three files by the
+commit that touched this one, without reconciling the number it inherited.
+The citation-drift note at the tail of Addendum 5 does not cover this: it is
+scoped to line numbers inside `B5_PREREG_2026-08-08.md` itself and never
+names `v15_d1_backward_curricula_verdicts.md`. Nothing readable in this repo
+settles which line number is right, and nothing in this section turns on it.
+All five citations assert the same substance, that `V_adv` was adopted in
+that bullet and never built.
+
 The 0/717 entrance-success count over 249 iterations is the symptom, and **both
 competing hypotheses predict it.** The same verdicts file (line 13) names the
 alternative: *"the advance gate is reachability-based while the reward is
@@ -4487,6 +4892,28 @@ demonstrably learned (1-1 arc η² 0.667 vs its own null q97.5 0.189; 35 further
 iterates across the B4 and v4 arcs all LIVE), negative control correctly VOID on
 a provably dead critic, anti-vacuity revert-verified. It could have contradicted
 what it was pointed at, and it did not return the same shape everywhere.
+
+**Forward correction, 2026-09-08: 0.189 is not the figure in the report this
+addendum names, which reads 0.1876 and rounds to 0.188.** That report is
+`docs/research/VADV_B5_2026-08-27.md`, and its A1 row, at that file's own line
+69, reads "permutation null median 0.1128 / q97.5 0.1876". The receipt behind
+that row is `runs/vadv_b5/LEARN/one_one_iter150.json`, untracked because
+`.gitignore:93` excludes `runs/`, sha256
+`131dd6f2a24d5d13ddb4beeed3adb2c080f1e304d53ab47006c1c6880b5a1592`. Read with
+the standard library alone, its
+`iterates[0].vadv.regions.ONE_ONE.null.q975` is 0.18764049883270723 at
+`n_perm` 1000, which rounds to 0.188. The eta-squared beside it does check
+out: `observed.eta2` is 0.6668875582236998, which rounds to 0.667. 0.189 is
+itself a real reading, from an earlier and genuinely different run of the same
+gate. `docs/proposals/VADV_PREREG_2026-08-27.md:349` records A1 as "permutation
+null median 0.114 / q97.5 0.189, bootstrap CI [0.528, 0.794]" under
+`n_perm = 300`, `n_boot = 300` (that file's line 343), and its commit
+`f8e3536`, 2026-08-27T19:13:41-07:00, precedes `e09a220`,
+2026-08-27T20:18:15-07:00, which wrote both the 1000-permutation report and
+this sentence. Read the 0.189 as the earlier 300-permutation registration
+appendix rather than as the report named here. A1 PASS is untouched on either
+figure, since 0.667 sits far above both, and no verdict in this addendum
+moves.
 
 **Neither registered signature fired.** `WALL` [2674, 2872) η² **0.133** (LIVE,
 marginal — 8 % over its own null q97.5); `PC_B5` [2872, 3267) η² **0.307** (LIVE,
@@ -4656,6 +5083,20 @@ is an operational fault, so the retirement fires on a sound run:
   the rung-933 regression (clears 8.3 % → 16.7 % → 0 % across the arc), which
   still has no instrument pointed at it.
 
+**Forward correction, 2026-09-08: the band is 1.5x to 4.5x, not 2x to
+4x.** Recomputed over all 26 iterates in
+`runs/vadv_onpolicy_rerun/arc_scored.json` (read from disk at HEAD
+`97ca7b2`; the `runs/` receipts are not git-tracked), taking
+`primary.regions.WALL.observed.eta2` divided by
+`primary.regions.WALL.null.q975` for each iterate: the stated eta2 range
+holds exactly (0.043362 to 0.109158), the A7 power is 1.0 on all 26, and
+every iterate's `WALL` verdict is LIVE, so the 26/26 reading above is
+untouched. The ratio is wider than stated. It runs 1.4995x to 4.5031x,
+median 2.7026x, with two iterates below 2x (1.4995x and 1.8869x) and one
+above 4x (4.5031x); the quoted 2x to 4x band covers 23 of the 26, not all
+of them. Every iterate still sits above its own null bar, the lowest at
+half again the bar.
+
 ADDENDUM VADV-4 (2026-08-28, landing —
 `docs/research/LANE_A_REPAIRED_AND_BOTTOMK_2026-08-28.md` §2) — **the
 confound named in VADV-3 is also, and more simply, a power asymmetry: the
@@ -4724,6 +5165,29 @@ v20's Rank-1 falsifier is class 3: built and wired on 2026-08-17 (`740cac6`),
 of it. Honestly disclosed once, at `PROCESS_AUDIT_2026-08-23.md:122` — "the
 trunk-plus-heads experiment remains distinct and unscheduled".
 
+**Forward correction, 2026-09-08: the experiment has since run, and its
+verdict is recorded later in this file.** The two sentences above and
+this section's header describe the tree as it stood when the section was
+written, and they are left standing as that record. Read from disk at
+HEAD `97ca7b2` (the `runs/` and `checkpoints/` receipts are not
+git-tracked), `runs/shared_substrate/manifest.json` reads `"status":
+"evaluated"` and carries a verdict block: `"verdict": "FAILED"`, with
+`{"baseline_sum": 153, "shared_sum": 42, "delta": -111,
+"beats_baseline": false}` and `"collapsed_levels": ["1-1", "1-2", "1-3",
+"1-4"]`. `checkpoints/shared_substrate_v1/` exists and holds five files
+(`1-1.pt`, `1-2.pt`, `1-3.pt`, `1-4.pt`, `multihead.pt`). And
+`runs/shared_substrate/eval_shared_substrate.jsonl` holds 5 rows, none of
+them carrying a `/fake/dir/` fixture path, so the purge this section
+calls for below has happened and the 860-row figure in the first bullet
+is superseded with it. The verdict is written up in this file at the
+SUBSTRATE 2026-08-29 entry, "trunk-plus-heads under offline BC: FAILED
+main, PARTIAL control; the 104/12 decomposition is the deliverable",
+whose `shared_sum` of 42 against the like-for-like 158 and whose four
+collapsed levels match the manifest exactly. The section's prohibition
+stands unchanged: no PASS may be claimed from this experiment, and the
+receipt rows that asserted one were fixture output. What is stale is only
+the "never run" reading, which the FAILED verdict closes out.
+
 Two surfaces disagree with those disclosures:
 
 - **`runs/shared_substrate/eval_shared_substrate.jsonl` holds 860 rows; 688 carry
@@ -4753,6 +5217,16 @@ opens at 00:22:02 — **140 seconds** — across **14.5 h** of wall-clock traini
 Both FAIL verdicts (v27 0.530, v28 0.670) survive; the two-variable framing does
 not. Already logged at `MISTAKES.md` 2026-08-27 `[inert-treatment]`.
 
+**Forward correction, 2026-09-08: 00:22:03, and 141 seconds.** The first
+line of `runs/v27_fresh_recovery/train_seed0.log` is timestamped 00:22:03,
+not 00:22:02 (read from disk at HEAD `97ca7b2`; the `runs/` receipts are
+not git-tracked). The last line of
+`runs/v27_fresh_recovery/preflight/redo_forced/isolate_tau0.35.log` is
+timestamped 00:19:42, as quoted. The gap between them is therefore 141
+seconds, not 140. Both figures above are one second short; the reading
+they carry, a forced sweep of two and a half minutes set against 14.5 h
+of training, is unaffected.
+
 Separately: B6's offline instrument sweep had already recorded *"dormancy 0.000
 everywhere — plasticity clean, ReDo not indicated"* on 2026-08-11
 (`B5_PREREG_2026-08-08.md:437`), from a different DR round that gated ReDo on
@@ -4765,6 +5239,16 @@ Full write-up: `docs/research/REDO_ACTUALLY_FIRES_2026-08-27.md`.
 Registration adjudicated: `docs/proposals/V30_REDO_ARMED_2026-08-27.md`.
 Receipts: `runs/v30_premise_falsifier_2026-08-27/` (5 run logs, `analyze.py`,
 `analysis.txt`, 4 configs), `runs/redo_fires/T0/` (commit `c6c6efe`).
+
+**Forward correction, 2026-09-08: five configs, not four.** `git ls-files
+'runs/v30_premise_falsifier_2026-08-27/*.yaml'` at HEAD `bc3cdbe` returns five
+tracked files: `deadline_recheck.yaml`, `pilot_C64.yaml`, `pilot_T15.yaml`,
+`pilot_T64.yaml`, `pilot_T96.yaml`. `git hash-object` on all five gives five
+distinct blobs (`7a0e56b`, `f7e3108`, `2bf2d23`, `6a2ecca`, `238e3e2`), so the
+four above is not five with a duplicate collapsed. The same
+`git ls-files` also lists a `README.txt` this line does not count. Nothing else
+in the receipts line moves: the five run logs, `analyze.py` and `analysis.txt`
+are all tracked at HEAD, and the VOID reading is unchanged.
 
 **THE HEADLINE. The Deep Research round of 2026-08-25 mandated ReDo (Sokar
 et al. 2023) as the fix for a diagnosed plasticity loss, and in both
@@ -4819,6 +5303,18 @@ independent grounds, either sufficient:
    fc2 score min 0.2848 at iter 0 (5/32 below 0.25) → 0.109 by iter 5 (20/32
    below).
 
+   **Forward correction, 2026-09-08: the 5 of 32 belongs to iter 1, not iter
+   0.** `runs/v30_premise_falsifier_2026-08-27/pilot_tau0.25_h64.log` (blob
+   `d15c51e`) line 89 reads iter 0 as `dormant fc1 0/64 fc2 0/32 recycled 0 cum
+   0 ... tail ... fc2 0.2848/0.3080/0.3224`. The 0.2848 minimum is right, but
+   it sits above the 0.25 threshold, so zero of 32 trunk units are below it at
+   iter 0. Line 93 is where `fc2 5/32 recycled 5` first appears, at iter 1,
+   with the tail minimum down at 0.2248. The iter-5 half of the sentence is
+   exact: line 109 reads `fc2 20/32 recycled 20` with tail minimum 0.1088. The
+   trend the sentence draws, and its conclusion that a two-iteration sweep
+   could not see the regime it was choosing, are unchanged; only the iteration
+   the 5 of 32 hangs on is wrong.
+
 **THE PREMISE THAT HOLDS.** ReDo fires and changes the network substantially:
 cum_recycled **353** over 20 iterations, 19/20 firing, first at iter 1,
 bit-exact to the banked sweep at iter 1 (`fc2 5/32 … agree 0.8142 max_dlogit
@@ -4827,6 +5323,18 @@ bit-exact to the banked sweep at iter 1 (`fc2 5/32 … agree 0.8142 max_dlogit
 recycle. Policy entropy holds **1.65–1.71** against a control decaying to
 **1.3463** — a sustained ~0.31 nat gap, the signature the DR predicted. This
 is not the "armed but inert" case.
+
+**Forward correction, 2026-09-08: the measured entropy band is 1.6499 to
+1.7808, wider than the 1.65 to 1.71 stated above.** All 20 `entropy=` values in
+`runs/v30_premise_falsifier_2026-08-27/pilot_tau0.25_h64.log` (blob `d15c51e`)
+were extracted and sorted with a stdlib script: minimum 1.6499 at iter 18,
+maximum 1.7808 at iter 0. Four iterations sit above the stated 1.71 ceiling,
+0 (1.7808), 1 (1.7513), 2 (1.7315) and 13 (1.7140). The stated band does hold
+for the other 16 of 20. The comparison this paragraph actually leans on is
+exact: at iter 19 the treatment reads 1.6604 against the control's 1.3463 in
+`control_tau0.025_h64_VOIDED.log` (blob `978133f`), a gap of 0.3141. The
+sustained-gap finding is unchanged; the band as written excludes the first
+three iterations of its own run.
 
 **THE EIGHTH VACUOUS GATE, FOUND LIVE INSIDE THE REGISTRATION THAT WAS WRITTEN
 TO PREVENT THE PREVIOUS SEVEN.** Abort A4 voids below median greedy-argmax
@@ -4857,6 +5365,27 @@ condition is evaluated at exactly the registered operating point; a preflight
 that passes at any other tau voids the arm it certified* — the structural fix
 for the V7 defect, whose pilot ran at tau 0.50, twenty times the operating
 point.
+
+**Forward correction, 2026-09-08: the constant is 40 at HEAD, not 25, and the
+commit that raised it is cited two paragraphs below.**
+`src/training/trainer.py:107` at HEAD `bc3cdbe` reads
+`_REDO_ARM_DEADLINE_ITERS = 40`. Commit `989ad38`, 2026-08-27 21:53:42 -0700,
+subject "redo: v31 surgical-dose machinery, dose ceiling, arming deadline, F3
+gate", raised it from 25, with an inline comment citing
+`V31_REDO_SURGICAL_2026-08-27.md` §4.3: 25 was calibrated for tau at 0.25 and
+above, which fire by iter 1, and at the surgical operating point tau = 0.10 the
+measured first crossing is iter 16, so 40 restores the same 24-iteration
+margin. `tests/test_redo_armed_gate.py:269-294`
+(`test_trainer_carries_the_hardcoded_arming_deadline`) asserts the new value
+and carries the same reasoning in its own docstring, under this same
+registration, so the correction sat one file away from the sentence above and
+was never connected back to it. That sentence was true of the code at the
+moment the armed check it describes ran, earlier the same day, and it is not
+true of the tree a reader can check out. Everything else in it still holds at
+HEAD: the bound is a module constant and not a config key
+(`grep -c 'rl_cfg.get("redo_arm_deadline' src/training/trainer.py` returns 0),
+and the raise sits outside the `if _rd is not None:` branch, so an off-cadence
+iteration cannot buy past it.
 
 **MECHANISM FINDINGS, banked at ~42 minutes of compute.** (1) **No dormancy
 substrate in fc1 at all** — 0/64 and 0/96 dormant at every tau from 0.025 to
@@ -4989,6 +5518,27 @@ exactly one `[redo] ENABLED` line — no restart contamination.
    and still climbing when the ceiling fired. (`PHASE_M_RESULT.json` prints
    `eq_law_corroborated: true`; that field averages across the climb in a run
    truncated by the abort and is not cited.)
+
+   **Forward correction, 2026-09-08: `PHASE_M_RESULT.json` has no
+   `eq_law_corroborated` field, and the script that computes the nearest thing
+   was never run.** The file was read in full (sha256
+   `353313f2c99894725c83b1a1d623f9bd07a9755657d296a460a725cf7a954175`): it
+   holds twelve top-level keys and none is named `eq_law_corroborated`. The key
+   covering this ground is `registered_law_frac_eq_2.5_tau`, whose value is the
+   string "REFUTED, predicted 7.6-8.0/32 at tau=0.10, measured 12/32", which
+   agrees with the sentence above rather than needing to be defused, and a
+   static JSON file prints nothing in any case. The similarly-purposed field
+   lives one layer out, in `scripts/adjudicate_phase_m.py:96`, under the
+   different name `eq_law_prediction_0.20_0.30_corroborated`, and it is true
+   when the median of the last ten firing-iteration dose fractions falls inside
+   [0.20, 0.30]. Recomputed from the Rung 1 log directly, firing iterations 16
+   through 29 carry `[1,1,1,1,5,6,6,6,8,11,12,12,12,12]` units of 32, whose
+   tail-ten median is 0.296875, inside that band, so the substance of the
+   parenthetical does hold, of that script. But `grep -rln
+   "eq_law_prediction\|M5_healthy\|M1_fires" runs/ docs/` returns nothing: the
+   adjudicator's output was never saved anywhere, so the artifact the
+   parenthetical defuses does not exist on disk in any form. The REFUTED
+   reading in this item is unaffected.
 3. **V5/A4 argmax-agreement is confirmed structurally vacuous on live data** —
    median `agree` **0.97** at tau = 0.10 while 37.5 % of the trunk was reset
    every iteration. The registration's demotion of it to a reported diagnostic
@@ -5134,6 +5684,24 @@ GO stands.
 registered 25.4 ± 2.5 s band. Outside it; §5 says flag, not disqualify; it
 bears on an arm-vs-control timing comparison and on no R1–R4 gate, none of
 which is a timing statistic.
+
+**Forward correction, 2026-09-08, the throughput band above is not the
+observed range.** Re-extracting every `s/iter` value logged by the two runs
+this section cites, 60 from
+`runs/v32_redo_bottom_k_2026-08-28/phase_r/phase_r_stdout.log` and 120 from
+`runs/v32_redo_bottom_k_2026-08-28/phase_r2/phase_r2_stdout.log`, gives
+n = 180 spanning 18.74 to 21.91 s/iter, median 18.93, mean 19.10. 129 of the
+180 iterations (71.7 %) sit outside the 18.9 to 19.1 s/iter band the sentence
+above states; phase_r on its own spans 18.79 to 19.67 and sits past that upper
+bound without phase_r2's help, and the slowest single iteration is iter 34 at
+21.91 s/iter, logged at `phase_r2_stdout.log:207`. What the sentence describes
+is the typical iteration time, and the median does fall inside it, but as
+written it is an unqualified min-to-max range and does not reproduce as one.
+Nothing else in this entry moves: the registered band is
+`docs/proposals/V32_REDO_BOTTOM_K_2026-08-28.md:379`, "Training must log
+**25.4 +/- 2.5 s/iter**", all 180 values fall below it on either reading, the
+flag stands, it is still not disqualifying, and no R1 to R4 gate is a timing
+statistic.
 
 **WHAT THIS LICENSES, exactly and no wider.** Rung 1's VOID licenses three
 things: the recovery measurement quoted above; that the bottom-k mechanism is
@@ -5281,6 +5849,19 @@ Gain and outgoing-column magnitude by number of free cadence windows
 in the network to regrow and it is the one the operator zeroes.
 Receipt: `docs/receipts/v32_redo_bottom_k/gain_vs_dormancy_score.json`.
 
+**Forward correction, 2026-09-08, the never-recycled gain mean is 5.04, not
+4.9.** Recomputed from the receipt this sentence already cites,
+`docs/receipts/v32_redo_bottom_k/gain_vs_dormancy_score.json` (blob
+`40d2bbe` at HEAD `bc3cdbe`): of the 32 rows in `free_window_profile_seed2`,
+the 20 carrying `free_windows` null are seed 2's never-recycled units, and
+their `gain` values sum to 100.8849 for a mean of 5.044245, which rounds to
+5.0. Their median is 4.0348, so 4.9 is not a mislabelled median either.
+Every other figure in the sentence stands as written: those same 20 rows
+give `mean_abs_critic_col` from 3.346 to 7.1358, the 3.35 to 7.14 printed
+above. Nothing in this section's argument moves, since the operator's
+deposit at the bottom of the statistic rests on the recycled units reading
+gain 1.000, not on this bucket's mean.
+
 ### 2. Recovery is a threshold in cadence, not an impossibility — NEW
 
 At the campaign operating point (k = 4, C = 10; 4 seeds × 24 events × 4
@@ -5360,6 +5941,20 @@ document must not cite the +0.14 without them:
   ever spot-corrected moved **up** (+0.08, +0.21) and **v27 seed 2, the
   0.530 that is the best-of-4 anchor, has never been re-scored.** The sign
   of the v27→v28 delta is unmeasured.
+
+  **Forward correction, 2026-09-08, superseded twelve lines below and left
+  standing.** v27 seed 2 was re-scored the same day, and the sign of the v27
+  to v28 delta was measured. `git blame` puts this bullet in commit
+  `507f908`, 2026-08-28T13:06:43-07:00; the V27 CORRECTED LADDER entry that
+  follows this one, commit `635ffd9`, 2026-08-28T18:27:41-07:00, records
+  seed 2's recorded 0.530 correcting to 0.460 and displaced, and a corrected
+  delta of +0.170, positive. Its write-up records the same correction, that
+  the old best-of-4 anchor of 0.530 at seed 2 corrects to 0.460 and is
+  displaced by seed 1:
+  `docs/research/V27_CORRECTED_LADDER_2026-08-28.md:33-34`. The
+  sentence above is the record of what the ledger held for the five hours
+  and twenty-one minutes between those two commits; the entry below is the
+  current reading.
 * The seed-level coherence argument in the v28 verdict does not survive the
   F0 correction: recorded per-seed [0.45, 0.23, 0.37, 0.67] gives
   χ²(3) = 41.45, p = 5.2 × 10⁻⁹; split-sample-corrected
@@ -5384,6 +5979,18 @@ itself a selector artifact). Against v28's banked same-estimator 0.670:
 spot-corrections cited in the direction review reproduce exactly (0.290→0.500;
 0.120 vs 0.110).
 
+**Forward correction, 2026-09-08, one spot-correction is exact and the other
+is not.** The write-up this entry cites distinguishes the two, and this
+summary does not:
+`docs/research/V27_CORRECTED_LADDER_2026-08-28.md:31-33` reads "seed 1's
+0.290 → 0.500 spot-correction matches this ladder's 0.500 exactly; seed 0's
+0.120 spot matches 0.110 within one episode." The sentence above applies
+"exactly" to both pairs. It prints both raw figures, so the 0.010 gap on
+seed 0 stands beside the word, and no number moves: the accurate summary is
+that one pair reproduces exactly and one reproduces to within one-episode
+resolution. Neither the +0.170 delta nor the fork below depends on which
+qualifier is used.
+
 **The §4.2 fork, read as registered:** 0.500 ≤ 0.570 → a capacity campaign is
 REGISTRABLE, subject to all seven §4.3 preregistration items and all three §5
 process repairs before any training arm launches. The delta earns the
@@ -5391,6 +5998,25 @@ registration, not the conclusion — n=4 best-of-4 with mixed per-seed deltas
 underneath; §4.3 item 4's power statement (Δ ≈ 0.165 detectable at 80% at the
 registered n) governs what the campaign itself could show, and the measured
 delta sits almost exactly at that detection threshold.
+
+**Forward correction, 2026-09-08, 0.165 is not the threshold at the
+registered n; the registration's own item 4 computed 0.25 and read the
+measured delta as short of it.** The Δ ≈ 0.165 figure traces to
+`docs/proposals/DIRECTION_2026-08-28.md:497`, where item 4 of the seven-item
+template states it "At n₁ = 100 / n₂ = 60", the Monte-Carlo power reading of
+the honest gate at that document's lines 224 to 232, where n is a count of
+evaluation episodes and not of seeds. The capacity design that was in fact registered landed 30
+minutes after this entry, commit `af054bf`, 2026-08-28T18:58:11-07:00,
+against this entry's `635ffd9` at 18:27:41, and filled item 4 in for itself:
+`docs/proposals/V33_CAPACITY_2026-08-28.md:59-63` computes "At n = 4 seeds,
+best-of-4 against v28's 0.670, the design detects Δ ≥ ≈ +0.25 at 80% power;
+the measured dose step was +0.170", and reads that as a design that cannot
+reliably see the predicted effect rather than one sitting at its detection
+threshold. The figure governing what the registered campaign could show is
+therefore Δ ≥ ≈ 0.25, and the measured +0.170 falls short of it. The §4.2
+fork above is unaffected: 0.500 ≤ 0.570 still makes a campaign REGISTRABLE,
+and the registration did state its own shortfall, which is what item 4
+requires.
 
 ## V33 CAPACITY 2026-08-29 — MARGINAL at Θ = 0.780; the three-point dose curve is the deliverable
 

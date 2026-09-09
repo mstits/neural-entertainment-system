@@ -579,6 +579,20 @@ Tracked, in-repo:
 - `CLAIMS.md` § *CONTRA WALL 2026-08-27* — the ledger entry
 - `runs/contra_wall/A4/probe_release_report.json` — corrected in place (§6)
 
+**Forward correction, 2026-09-09: the third entry above is not tracked and
+never was.** `git ls-files runs/contra_wall/A4/probe_release_report.json`
+returns nothing, and `git log --all --diff-filter=A` on that path returns no
+commit, so no commit has ever added it; `git ls-files runs/contra_wall`
+returns zero rows for the whole tree. The file is on disk, sha256
+`54bf59958b987511718f00f6447300ae0f497c561f1a291c42d228ff77583134`, and the
+correction §6 describes is in it, but a fresh clone carries neither. Read the
+first two entries as tracked and this one as local-only. It is not committed
+here because nine files under `runs/contra_wall/` embed absolute scratchpad
+paths from the machine that produced them, and this repo carries no such path
+in any committed receipt; committing the tree would be the first. What is
+owed is the tree with those paths made relative, or the measurement JSONs
+alone, copied under `docs/receipts/` with a `SHA256SUMS`.
+
 Under gitignored `runs/` (the eight attacks' own receipts and producing scripts):
 
 - `runs/contra_wall/A1/` — `boundary_probe.{py,json,log}`, `inspect_candidates.py`
