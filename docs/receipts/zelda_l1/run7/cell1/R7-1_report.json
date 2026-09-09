@@ -1,0 +1,431 @@
+{
+  "run": "zelda_l1 run 7",
+  "cell": "R7-1",
+  "position": 1,
+  "arm": "sig_kept",
+  "seed": 1234,
+  "room_bias": 0.25,
+  "minutes": 60,
+  "workers": 8,
+  "max_steps": 6000000,
+  "profile": "configs/zelda_l1_roomgraph_run3.yaml",
+  "profile_sha256": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+  "solver_sha256": "2fa736206da005971952551b829b6c7b3863d2097895d252d0f416cef68acbc5",
+  "repo_commit": "6d258424aaaff6d1d1a2074cc764c6f90ac0774e",
+  "registration_addendum": {
+    "room_bias": "0.25",
+    "minimum_detectable_effect": 5.235315,
+    "registration": "docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md",
+    "registration_sha256": "7b6a939e739662b9d96f42e828b3acb0fb67feb6230553fabe26b8da1bf6ea3a"
+  },
+  "out_dir": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell1/run7/R7-1",
+  "scratch_dir": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell1",
+  "progress_rows": 60,
+  "progress_sha256": "ba0106127daf444244890b10cf6b35d9d97ac2849110d3efae1f32680ba60b6f",
+  "room_index_sha256": "70287ddebf28293c8f3e3e58f5c0a758dac9eff9a4785e52f6243a1ad0379397",
+  "rooms_frame_test_sha256": "979296dc7cea4b74e2b03aacda43d4ee7f21963153a005476c3f4e3f4e8d0d82",
+  "seed_txt_sha256": "0b8291e0b018e11b658a84b9e4ca79ed590764fd293608a5be669c7e757490b8",
+  "key_config_asserted": {
+    "tb": 0,
+    "kk": 1,
+    "sig_arity": 4,
+    "sig_sha": "262c5006",
+    "gx_bucket": 16,
+    "y_band": 32,
+    "cell_fn": "GenericGame",
+    "smooth": "off",
+    "room_fp": "f2783324"
+  },
+  "baselines_rederived_from_committed_receipts": {
+    "run2_registered": {
+      "n60": 30,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 2,
+      "F1b_points": [
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        23
+      ],
+      "deepest_confirmed_ordinal": 25,
+      "deepest_confirmed_distance": 4,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 3.0
+    },
+    "run3": {
+      "n60": 12,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 5,
+      "at_rest_lit_ordinals": 7,
+      "ordinals_per_screen": 2.3333
+    },
+    "run4": {
+      "n60": 13,
+      "lit_level_1_at_60": 9,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        9
+      ],
+      "deepest_confirmed_ordinal": 10,
+      "deepest_confirmed_distance": 6,
+      "at_rest_lit_ordinals": 7,
+      "ordinals_per_screen": 2.3333,
+      "committed_report_agrees": true
+    },
+    "run5": {
+      "n60": 10,
+      "lit_level_1_at_60": 8,
+      "F1b_at_60": 3,
+      "F1b_points": [
+        [
+          0,
+          -905
+        ],
+        [
+          0,
+          -724
+        ],
+        [
+          256,
+          -724
+        ]
+      ],
+      "moving_ordinals": [
+        1,
+        4
+      ],
+      "deepest_confirmed_ordinal": 9,
+      "deepest_confirmed_distance": 5,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0,
+      "committed_report_agrees": true
+    },
+    "R6-1": {
+      "arm": "off",
+      "F1b_at_60": 2,
+      "cells": 28614,
+      "depth": 4,
+      "lit_level_1_at_60": 7,
+      "moving_ordinals": 1,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 3.0
+    },
+    "R6-2": {
+      "arm": "on",
+      "F1b_at_60": 7,
+      "cells": 34259,
+      "depth": 11,
+      "lit_level_1_at_60": 32,
+      "moving_ordinals": 12,
+      "at_rest_lit_ordinals": 20,
+      "ordinals_per_screen": 2.8571
+    },
+    "R6-3": {
+      "arm": "off",
+      "F1b_at_60": 3,
+      "cells": 25543,
+      "depth": 5,
+      "lit_level_1_at_60": 9,
+      "moving_ordinals": 4,
+      "at_rest_lit_ordinals": 5,
+      "ordinals_per_screen": 1.6667
+    },
+    "R6-4": {
+      "arm": "on",
+      "F1b_at_60": 3,
+      "cells": 24053,
+      "depth": 6,
+      "lit_level_1_at_60": 10,
+      "moving_ordinals": 4,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0
+    },
+    "R6-5": {
+      "arm": "off",
+      "F1b_at_60": 4,
+      "cells": 26874,
+      "depth": 5,
+      "lit_level_1_at_60": 13,
+      "moving_ordinals": 5,
+      "at_rest_lit_ordinals": 8,
+      "ordinals_per_screen": 2.0
+    },
+    "R6-6": {
+      "arm": "on",
+      "F1b_at_60": 3,
+      "cells": 27861,
+      "depth": 3,
+      "lit_level_1_at_60": 8,
+      "moving_ordinals": 2,
+      "at_rest_lit_ordinals": 6,
+      "ordinals_per_screen": 2.0
+    }
+  },
+  "at_60_minutes": {
+    "note": "a 60-minute cell's end-of-run index IS its 60-minute index, so no room_index_min60.json snapshot is taken and no ordinal's bbox can grow after the mark",
+    "progress_row": {
+      "schema_version": 1,
+      "t": "2026-09-09T05:20:00",
+      "elapsed_s": 3601,
+      "cells": 33669,
+      "max_area": 255,
+      "sel_deep": 0,
+      "max_gx_in_max_area": 240,
+      "max_sect": 16,
+      "solutions": 0,
+      "best_sol_actions": null,
+      "steps": 5445184,
+      "sps": 1512,
+      "stall_flat_windows": 0,
+      "c_local": 1902,
+      "c_local_band": 1902,
+      "c_local_delta": 7,
+      "c_local_band_delta": 7,
+      "c_local_elasticity": 0.342,
+      "stasis_armed": false,
+      "door_macros_injected": 1279,
+      "max_room": 255,
+      "rooms": 44,
+      "rooms_flat_windows": 2,
+      "edges_pan": 6,
+      "edges_fade": 58,
+      "warps_vetoed": 11936,
+      "aliased": 16,
+      "room_cap_hits": 0,
+      "settle_rejects": 14016,
+      "artic": 14,
+      "router_picks": 21168,
+      "route_macros_injected": 24668,
+      "room_edges_committed": 26287,
+      "room_edges_dropped": 0,
+      "room_restore_transits": 0,
+      "one_way_door_kills": 35
+    },
+    "elapsed_s": 3601,
+    "ended_on": "clock",
+    "cells": 33669,
+    "ordinals_reported": 44,
+    "ordinals_from_index": 44,
+    "graph_from_index": {
+      "root_ordinal": 0,
+      "n_ordinals": 44,
+      "reached_directed": 27,
+      "depth_directed": 11
+    },
+    "deepest_frame_confirmed_dungeon_room": {
+      "deepest_confirmed_ordinal": 36,
+      "deepest_confirmed_distance": 11,
+      "deepest_confirmed_room_hash": "d63f6a2202bbef10",
+      "confirmed_ordinals_reached_from_root": [
+        0,
+        1,
+        2,
+        4,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        17,
+        18,
+        21,
+        24,
+        25,
+        27,
+        29,
+        30,
+        33,
+        35,
+        36,
+        38,
+        39,
+        40
+      ],
+      "confirmed_ordinals_not_reached": [
+        5,
+        12,
+        19,
+        22,
+        26,
+        32,
+        37,
+        41
+      ]
+    },
+    "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": 32,
+    "lit_level_1_ordinals": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      21,
+      22,
+      24,
+      25,
+      26,
+      27,
+      29,
+      30,
+      32,
+      33,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41
+    ],
+    "distinct_at_rest_screens_F1b": 7,
+    "F1b_points": [
+      [
+        -256,
+        -1086
+      ],
+      [
+        -256,
+        -724
+      ],
+      [
+        0,
+        -1086
+      ],
+      [
+        0,
+        -905
+      ],
+      [
+        0,
+        -724
+      ],
+      [
+        256,
+        -1086
+      ],
+      [
+        256,
+        -724
+      ]
+    ],
+    "F1b_moving_ordinals": [
+      1,
+      10,
+      15,
+      16,
+      18,
+      24,
+      25,
+      29,
+      30,
+      35,
+      38,
+      40
+    ],
+    "at_rest_lit_ordinals": 20,
+    "ordinals_per_screen": 2.8571,
+    "sig_collapse": {
+      "traces_pkl": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell1/run7/R7-1/traces.pkl",
+      "traces_pkl_sha256": "f6143d5861c7f7999a46befe146499a7bbd53cacff9c7778f57b5b3d93959680",
+      "keys": 33669,
+      "distinct_keys": 33669,
+      "distinct_keys_sig_zeroed": 10589,
+      "factor": 3.1796,
+      "distinct_sig_values": 16
+    },
+    "inventory_histogram": {
+      "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 35,
+      "[\"0\", \"1\", \"0\", \"2424\", \"2424\"]": 2,
+      "[\"1\", \"0\", \"0\", \"2424\", \"2424\"]": 2
+    },
+    "router_picks": 21168,
+    "route_macros_injected": 24668,
+    "s8_near_side_share_proxy": {
+      "ratio": 1.1653439153439153,
+      "band": ">=0.5",
+      "registered_reading": "the near test is not the binding constraint"
+    },
+    "one_way_door_kills": 35,
+    "death_kills": null,
+    "telemetry": {
+      "rooms": 44,
+      "edges_pan": 6,
+      "edges_fade": 58,
+      "warps_vetoed": 11936,
+      "aliased": 16,
+      "artic": 14,
+      "room_edges_committed": 26287,
+      "room_edges_dropped": 0,
+      "room_cap_hits": 0,
+      "settle_rejects": 14016,
+      "steps": 5445184,
+      "sps": 1512,
+      "rooms_flat_windows": 2,
+      "sel_deep": 0,
+      "max_area": 255,
+      "solutions": 0,
+      "door_macros_injected": 1279,
+      "router_picks": 21168,
+      "route_macros_injected": 24668
+    }
+  },
+  "loadavg_1min": {
+    "samples": 16,
+    "min": 1.46,
+    "max": 9.13,
+    "mean": 6.725
+  }
+}

@@ -1,0 +1,11 @@
+#!/bin/zsh
+# SHA256SUMS over every file in the cell1 receipt directory except itself,
+# written in sorted order so the manifest is reproducible.
+set -e
+D=/Users/stits/Documents/macos-emulation-and-training/docs/receipts/zelda_l1/run7/cell1
+cd "$D"
+rm -f SHA256SUMS
+files=("${(@f)$(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort)}")
+shasum -a 256 "${files[@]}" > SHA256SUMS
+print -r -- "wrote $D/SHA256SUMS with ${#files[@]} entries"
+shasum -a 256 -c SHA256SUMS
