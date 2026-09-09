@@ -1196,6 +1196,359 @@ grant fixes.
 
 **Amendment, 2026-09-07, a covers list is scoped to one grant, and a declaration is a human's claim.** Mirrors the cv_hall amendment of 2026-09-07 with the same reasoning and the same effect, because both grants are served by the same `src/forge/block.py::run_block` and the receipt shape must not fork. A block index row carries the grant its block ran under, `{block, run_lock_hours, grant_entry, receipt_path, written_at}`; an attended row carries the grant it was scoped to, `{author, minutes, source, covers, grant_entry, written_at}`; `append_attended` refuses a `covers` list spanning two grants, and proration counts only same-grant blocks on the read side. This is the amendment that keeps a review of blocks under THIS grant from being padded with an already-run cv_hall block, and the reverse, which is the exact attack a skeptic demonstrated at 51x on 2026-09-07. Beside it, an attended declaration is a human's claim about minutes a human spent and the code cannot verify it: the human-facing entry point is `python -m src.forge.attend`, which refuses a non-interactive caller unless it passes `--i-am-a-human-reviewing`, and that flag is a statement rather than an authentication. Nothing has run under this grant, so no number in this entry moves.
 
+#### FORGE-GRANT-cv_hall-2026-09-08
+
+**FORGE-GRANT, cv_hall (the Castlevania block-3 hall), second grant,
+granted and SIGNED by Matthew 2026-09-08 under the same standing ruling
+as the first grant: bounded, watchdog-gated unattended blocks with hard
+abort may run only after the block runner passes its positive control,
+each block under a dated entry here, nothing banks without one.** The
+signature is recorded in the personal workspace's ratification note
+`reports/macos-emulation-and-training/2026-09-03-RATIFICATION-DECISION.md`,
+the same note `CLAIMS.md:1063` already cites, final section: all eight
+sign-or-strike lines of that directory's
+`2026-09-08-forge-grant-2/PROPOSAL.md` revision 2 (commit `ff634d2`) as
+recommended, with line 2 struck and replaced by the three sentences this
+entry carries as its headline. Specification:
+`docs/proposals/FORGE_SPEC_2026-09-01.md`, section 4, live-validation
+point 2, as amended by Clauses A through E (`:193`, `:484`, `:488`,
+`:494`, `:506`, `:522`) and by the addenda this grant requires below; the
+specification itself was signed in the same note on 2026-09-03, and its
+own status paragraph at `:3`, which still reads DRAFT, is stale rather
+than a live status. Predecessor: `FORGE-GRANT-cv_hall-2026-09-01`, five
+blocks spent and fully paid out, every cycle VOID (block 1 on
+`leverage_ratio_below_floor`, blocks 2 to 5 on
+`leverage_ratio_unmeasured`, read from each cycle's own
+`cycle_receipt.json`), receipts under `docs/receipts/forge/cv_hall/`.
+Wall manifest: `runs/forge/walls/cv_hall.json`, three progress-shaped
+members (`runs/cv_hall_ortho_a`, `runs/cv_hall_ortho_ctrl`,
+`runs/cv_hall_true_frontier_1`), `prior_best` 767 with
+`prior_best_replay_verified` false and a `missing` entry naming 767 the
+phantom pin against a true frontier of 751; campaign verdict STALLED,
+terminal_runs 3, advances 0, distinct_roots 1, `degraded` true. Those
+four campaign figures are carried from the predecessor entry at
+`CLAIMS.md:982-999` and from the manifest file itself, not recomputed
+under this grant: `campaign_verdict` imports the built solver extension
+and no build was run to write this entry. Root state:
+`runs/cv_chain_hw2/entrances/entrance_after_2.state`, the entrance every
+member's `roots.json` names, sha256
+`00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11`,
+re-verified on disk 2026-09-08 by `shasum -a 256`; the runner compares
+the first 16 hex characters, `00a93d0aae5b27d2`, re-read from the child's
+root file on every poll.
+
+**Headline, in the words the signature fixed.** Twenty-one blocks name
+the best of three arms with error probability at or under 0.05 when the
+true gap is 8.2 percent of time-averaged coverage or more. The
+`delta_min` interval rule is a different and harder object: at 21 blocks
+it returns MECHANISM_VALIDATED with 80 percent power only above 14.5
+percent, and MECHANISM_FAIL with 80 percent power only below -3.2
+percent. Everything between is expected to read MECHANISM_INDETERMINATE,
+which is a reportable outcome of this grant and not a failure of it.
+
+Arm pool, k = 3, round robin, no adaptivity, seven blocks each:
+`baseline` (all arms off, registered as a scored reference arm and exempt
+from `is_auditable` by kind rather than by status string, because a
+reference arm makes no mechanism claim for the predicate to catch),
+`ortho` (`--ortho up`, `ortho_armed()`, `ortho_selections`), and
+`gate_opener` (`--gate-opener enumerate`, `gate_armed()`,
+`gate_admitted`). Zero new solver code. `lock` stays out at its
+registered wall classes SCRIPTED_RELEASE and OBSERVABLE_DEFECT
+(`registry.py:104-124`, the classes at `:122`); adding KEY_BLIND to reach
+three arms is refused as changing a claim about the wall to satisfy an
+arithmetic constraint, and `tests/test_forge_registry.py:126`
+(`test_select_on_key_blind_never_picks_spatial_only_arm`) is the test
+that would have to be broken to do it. Precondition on `gate_opener`,
+which is registered K0-HALTED at `registry.py:125-149` with the status
+string at `:146`: the halt is lifted for exactly one smoke block outside
+this grant, long enough to read `gate_armed_secs > 0` and
+`gate_admitted > 0` on a castlevania progress row. Both counters print
+only under `gate_mode != "off"` (`scripts/go_explore_solve.py:9052`, the
+armed clock at `:9069` off the accumulator at `:7624`, `gate_admitted` at
+`:9071-9075` off the `admitted` counter incremented at `:8446` from the
+list at `:8443-8444`). If either reads zero the arm is inert on this wall
+and the pool is k = 2, `baseline` against `ortho`: 20 blocks, 10 per arm,
+`n - k` = 18 degrees of freedom unchanged, the interval rule validating
+at 80 percent power above 13.07 percent and failing below -1.78 percent
+with a null arm read FAIL 55.4 percent of the time, and the argmax
+recommendation resolving 6.18 percent at delta = 0.05. The 8.74 percent
+the signed proposal's line 5 quotes for k = 2 is the ten-block column,
+m = 5, and is not this fallback's figure. That fallback is landed as a
+dated addendum to this entry before block 1 rather than run at a pool the
+entry does not describe.
+
+Block bounds: `max_secs` 1200 and `max_steps` 2000000 per block,
+unchanged from the first grant; block length as planned 1000 seconds;
+**at most 21 blocks under this grant, seven per arm**, and that ceiling
+is enforced in `src/forge/` before block 1 runs rather than in this entry
+alone. The first grant's "at most 5 blocks" lived at `CLAIMS.md:999` and
+nowhere in `src/` or `scripts/`; it held five times out of five from a
+script copied into a receipt directory, which is a bet, not a bound. Half
+of that has landed and the binding half has not: `src/forge/grant.py`
+holds `blocks_spent_under_grant` (`:53`) and `assert_grant_has_room`
+(`:79`), both tested, but `assert_grant_has_room` takes `allowed` as a
+parameter and has no caller outside `tests/test_forge_grant.py` at
+`3944210` (`grep -rn "assert_grant_has_room" --include="*.py" .` returns
+its own definition at `src/forge/grant.py:79`, the name inside the
+`GrantExhausted` docstring at `:37`, and six lines of that test file,
+nothing else). What this grant requires before block 1 is that the
+block runner call it with `allowed = 21`. A ceiling nothing calls is the
+same bet in a newer file. Budget, from the first grant's own receipts:
+`run_lock_hours` 0.2954 per granted block, which is the whole cycle
+(positive control 0.0175 plus pilot 0.2779, `runs/forge/blocks.jsonl`),
+giving **6.20 machine hours**; 27.096 minutes of elapsed time per block,
+measured from block 2's cycle id `20260907T165037` to the last
+`written_at` in the same index, `2026-09-07T18:39:00`, 108.383 minutes
+over four blocks, giving **9.48 hours of wall clock**, one overnight. At
+`RATIO_FLOOR = 6.0` (`src/forge/block.py:178`) under the Clause E batch
+rule (`CLAIMS.md:1063-1071`, specification `:506-518`, amended at
+`:522`), one declaration scoped to this grant and covering all of its
+blocks meets the floor at **62 minutes** of batch review.
+
+Decision statistic, declared before the first block: `S`, the mean of the
+`cells` field over the grant's fixed progress grid, from a block's first
+row through its last, 17 points at 60 second spacing on the first grant's
+shape (first row `elapsed_s` 60, last 998, in all five spent blocks).
+Blocks are the unit of replication; the 17 rows inside a block are a
+decaying cumulative series and are not replicates. Time-averaging rather
+than reading the last row is the largest single variance move available
+and it is measured, not assumed: end-of-block `cells` across the five
+spent blocks is 4742, 5480, 4640, 4912, 4226, mean 4800.0, sd 456.45, cv
+9.51 percent, against `S` of 3122.94, 3472.65, 3087.65, 3187.47, 3003.88,
+mean 3174.92, sd 179.14, cv 5.64 percent, a variance reduction of 6.492x,
+and required blocks scale with sigma squared. `ortho_cols_improved` is
+retired as a gate metric under this grant, not recalibrated: its terminal
+value across the five spent blocks spans a single column (53, 54, 53, 53,
+54), it read 48 in the first progress row of all five before a single
+selection fired, and it gained a column while its own activity counter
+was frozen, over 288 seconds in block 3 and over 458 seconds in block 4
+(`CLAIMS.md:1099`, `:1110`). It therefore cannot distinguish the arm
+working from the solver working at any threshold. `registry.py:81` still
+registers `gate_fn="ortho_cols_improved>=8"` at `3944210` and the
+retirement lands there before block 1. Registry invariant this grant
+adds: an arm's `gate_fn` metric must be a key `progress_line` emits
+unconditionally, asserted in a test against the key set of a committed
+`positive_control/progress.jsonl` row. On the first grant the control's
+last row carried 24 keys and the pilot's 30, the control's set is a
+subset of the pilot's, and all six extra keys (`ortho_best_yband`,
+`ortho_cols_improved`, `ortho_deep_yband`, `ortho_pool`,
+`ortho_selections`, `pinned_secs`) sat outside the overlap, which
+contains no key beginning `ortho`, `gate` or `pinned`. No such test
+exists in `tests/test_forge_registry.py` at `3944210`, whose nine tests
+read the registry and the selector and never a progress row.
+
+Pre-registered thresholds, fixed before block 1 and not revisable after:
+`delta = 0.05`. `sigma_prior = 179.1` cells, the standard deviation of
+`S` across the five spent blocks, 5.6425 percent of their time-averaged
+mean of 3174.92, on 4 degrees of freedom. `delta_min = 1.0 *
+sigma_prior`, stated as 5.64 percent of time-averaged coverage so it
+survives a change of block length. Two things about that estimate are
+recorded here rather than left to be found. First, it is a
+same-configuration figure only in the sense the predecessor entry states:
+blocks 2 to 5 ran byte-identical code and block 1 ran at `396e35c` a
+configuration differing by a gated and apparently inert solver change
+(`CLAIMS.md:1112`, `:1126`). On blocks 2 to 5 alone the standard
+deviation is 204.12 cells, 6.4029 percent, on 3 degrees of freedom; every
+percentage threshold in this entry scales with that ratio, so on the
+four-block estimate the VALIDATED point would read 16.47 percent rather
+than 14.52. The pre-registered number is the five-block 179.1 and the
+four-block number is a stated sensitivity, not an alternative to be
+switched to after the fact. Second, the reason for the floor is
+operational, not statistical, and the earlier statistical reason is
+withdrawn: 179.1 cells is the scatter of one block, the rule actually
+faces a standard error of `sigma_prior * sqrt(2/7) = 95.76` cells, and
+the interval branch is what prevents noise being reported as a mechanism
+at any `delta_min` including zero. The floor is set at one block's own
+run-to-run scatter because an effect smaller than that is not something
+the Forge can act on one block at a time, whatever the interval says
+about the mean. Alternatives considered and declined, recorded so the
+choice is made rather than inherited: `delta_min = 0` pulls the VALIDATED
+point down to 8.87 percent at no extra cost but leaves a genuinely null
+arm reading FAIL 1.8 percent of the time, so the grant could confirm a
+mechanism and almost never rule one out; `delta_min = 1.5729 *
+sigma_prior` gives an 80 percent powered FAIL on null arms and forfeits
+every VALIDATED verdict under 17.75 percent. `sigma_pool` is a separate
+and later quantity, the pooled within-arm standard deviation of `S`
+measured on this grant's own 21 blocks on `n - k` = 18 degrees of
+freedom; it appears only in the interval below and never in `delta_min`.
+The two are named apart deliberately.
+
+Verdicts, and there are three where the first grant had two. Primary, and
+what this grant is sized on: the recommendation `A_{n+1} = argmax_i
+mean(S_i)` over the three arms after all 21 blocks, uniform exploration,
+ch33 Algorithm 20 of the bandit-algorithms knowledge base in the personal
+workspace (Lattimore and Szepesvari, *Bandit Algorithms*;
+`chapters/ch33-pure-exploration.md:10`). Read under Theorem 33.1 as an
+identification error probability, `m >= 4 ln((k-1)/delta) / d^2`,
+twenty-one blocks name the wrong arm with probability at or under 0.05
+whenever the true standardised gap is 1.452 sigma or more, which is 8.19
+percent of time-averaged coverage. Secondary, and reported rather than
+sized for: for arms a and b, `D = mean(S_a) - mean(S_b)`,
+`SE = sigma_pool * sqrt(1/m_a + 1/m_b)`, `CI = D +/- t(0.975, 18) * SE`,
+then MECHANISM_VALIDATED iff the interval lies entirely above
+`delta_min`, MECHANISM_FAIL iff entirely below, MECHANISM_INDETERMINATE
+iff it straddles. At m = 7 that is `SE` 0.5345 sigma, `t(0.975, 18)`
+2.10092 and a half-width of 1.12299 sigma, 201.2 cells. This secondary
+rule's own operating characteristics are stated as a triple rather than a
+single figure, because a single figure is what got the first draft of
+this entry wrong: at 21 blocks it returns MECHANISM_VALIDATED with 80
+percent power only above 14.52 percent of time-averaged coverage (460.9
+cells), MECHANISM_FAIL with 80 percent power only below -3.23 percent
+(-102.6 cells), and MECHANISM_INDETERMINATE across the 17.75 points
+between; at even odds rather than 80 percent power the VALIDATED point is
+11.98 percent. `forge_gate` today has only VALIDATED and FAIL and must
+return one of them (`src/forge/loop.py:235-239`, the constants at
+`:133-135`); the third branch is the change that makes a grant able to
+say it did not settle the question, it lands before block 1, and it is
+what would have made the first grant's five blocks reportable instead of
+VOID.
+
+Comparator, and this is the change that retires the phantom pin. The
+grant compares each arm against the concurrently sampled reference arm,
+`baseline`, on `S`: same code, same root, same block budget, same number
+of blocks, sampled in the same round robin. cv_hall reads STALLED under
+this grant when the best arm's `S` is not separated from the reference
+arm's `S` at this grant's declared `delta_min` and `delta`. The
+manifest's `prior_best` scalar is not a comparator under this grant, in
+either value: 767 is the phantom pin the manifest itself disowns, and 751
+is reached in the first progress row of every block, so a comparator of
+751 would read an advance in four of five blocks that everyone agrees did
+not move the wall. A fixed historical scalar is also never sampled, so no
+budget makes a comparison against it informative. STALLED is a statement
+about the arm pool, and a verdict whose `degraded` reads true is refused
+rather than journalled; that refusal has landed since this entry was
+first drafted, at `scripts/engine_driver.py:1362-1368` under the
+docstring at `:1319-1328`, where the draft counted zero occurrences of
+the string.
+
+**What this grant states in advance that it cannot conclude.** The 8.19
+percent figure above is a property of the argmax recommendation, not of
+the `delta_min` interval. At 21 blocks that interval lies entirely above
+`delta_min` for a true 8.2 percent effect only about half the time; even
+odds needs 11.98 percent and 80 percent power needs 14.52 percent.
+MECHANISM_INDETERMINATE is therefore an expected and reportable outcome
+of this grant at effects under roughly 14.5 percent, and it is not a
+failure of the grant. An arm whose true effect is exactly zero reads
+MECHANISM_FAIL only 40.9 percent of the time under this rule at this
+budget, and INDETERMINATE the rest, so this grant cannot promise to
+retire an arm either; it reads MECHANISM_VALIDATED on such an arm 0.0036
+percent of the time. Reaching MECHANISM_VALIDATED at 8.19 percent with 80
+percent power would take 234 blocks, 69.1 machine hours and 105.7 hours
+of wall clock at this cadence, 4.4 days of continuous running, and 234 is
+the first block count that strictly meets it (m = 78 validates at 8.183
+percent; m = 77, 231 blocks, reads 8.200 percent and misses). No budget
+at all would reach it at a true gap of exactly `delta_min`: the rule
+returns VALIDATED 2.5 percent of the time there at every block count,
+because that is the size of the test at its own null, so the 8.2 percent
+figure could never have been the interval rule's number at any n. All of
+these are point estimates: `sigma_prior` is a four degree of freedom
+number whose 95 percent chi-square interval multiplies sigma by 0.599 to
+2.874, so every block count in this entry carries a 0.36x to 8.26x
+multiplier, the recommended 21 sits inside its own interval of 8 to 173,
+and the 14.52 percent promise above sits inside 8.70 to 41.72 percent.
+What the grant does buy, and what it is signed for, is that ranking with
+its stated error probability, `sigma_pool` on 18 degrees of freedom
+(which narrows the multiplier on every future block count from 0.36x to
+8.26x down to 0.57x to 2.19x), the first between-arm comparison ever run
+on this wall, and the first `S` measured on a configuration other than
+`ortho`.
+
+**What this grant leans on that has not been audited.** That knowledge
+base was generated 2026-09-07 and audited only for internal consistency,
+in the same workspace at
+`reports/macos-emulation-and-training/2026-09-07-book-lenses/skill-audit/bandit-algorithms.md`.
+Theorem 33.1 as it prints there
+(`chapters/ch33-pure-exploration.md:74`) is a bound on simple regret, not
+the identification-error inequality this grant is sized on; the `m >= 4
+ln((k-1)/delta) / d^2` form is a standard union-bound consequence of it,
+taken here without a line-by-line audit. Four converging readings put the
+constant 4 in the exponent and none of them is the printed inequality,
+which the PDF-to-text extraction renders as `<!-- formula-not-decoded -->`
+along with most displayed equations in that source (audit `:12`). Two of
+the four can be opened today: the knowledge base's own Theorem 33.10
+comparison row prints UE's error probability as
+`exp(-floor(n/k) Delta_i^2/4)` (`chapters/ch33-pure-exploration.md:79`),
+and the audit's worked example `exp(-1300 * 0.01/4) = 3.9 percent` is
+internally consistent (audit `:403`). The other two cannot: the book's
+readable prose controlling UE's error through Theorem 5.3 and Lemma 5.4,
+with the exponent as `Theta(n Delta^2 / k)`, and the skeptic pass's
+re-derivation of the constant from Lemma 5.4, were both read off that
+extraction, and the extraction is not retained anywhere on disk. Neither
+string appears in the knowledge base as kept. Those two paths are
+therefore recorded here as prior readings that a reader cannot re-open,
+not as citations. Two assumptions remain genuinely open and are stated as
+exposure rather than resolved: that `S` is approximately Gaussian, hence
+1-subgaussian after standardising, which five samples cannot check and
+which coverage counts, unbounded above, could violate by right skew; and
+the `sigma_prior` interval above. Convention, stated so it can be
+checked: the power figures use the normal approximation for the sampling
+of `D` with the t multiplier for the interval, and the exact noncentral t
+computation differs by at most 0.12 points (14.52 against 14.58 at n =
+21), changing no recommendation. The one place the two conventions read
+differently is the 2.5 percent figure above, which is exact under the t
+reading, where `(D - delta_min)/SE` is `t` on `n - k` degrees of freedom;
+under the mixed convention it reads 1.78 percent at m = 7 and rises
+toward 2.5 percent as m grows, and the conclusion, that no budget buys
+80 percent power at `delta_min`, is the same under both. The
+crossing-rate arithmetic is carried as a reported secondary and nothing
+is sized on it; one claim the design made about it is corrected here
+rather than repeated, since both of its sources are readable after all:
+ch16 Table 16.1 is printed in full in the knowledge base
+(`chapters/ch16-instance-dependent-lower-bounds.md:100-107`) and the
+audit records it decoded in full in the source (`:255`, `:261-262`), and
+ch33 Theorem 33.5 with its Note 6 equivalence is printed at
+`chapters/ch33-pure-exploration.md:77`. The time-averaged statistic, the
+paired-by-elapsed null distribution, the three-way verdict, the window
+formulation, the null-arm FAIL rate, the `delta_min` sensitivity table,
+the shared-channel registry invariant and the reference-arm comparator
+are not from the book; they are this design's own.
+
+**What lands before block 1, and none of it is optional.** Five items,
+each of which this grant's numbers depend on and none of which is true at
+`3944210`: the block runner calls
+`src/forge/grant.py::assert_grant_has_room` with `allowed = 21`;
+`forge_gate` returns MECHANISM_INDETERMINATE as a third verdict;
+`baseline` is registered as a scored reference arm exempt by kind, which
+`is_auditable` (`registry.py:153-162`) and `audit_violations` (`:165-174`
+against `_HALTED_STATUSES` at `:59`) do not today admit; the
+shared-channel registry invariant lands as a test in
+`tests/test_forge_registry.py`; and `gate_fn="ortho_cols_improved>=8"` is
+struck from `registry.py:81`. The `gate_opener` smoke block runs outside
+the grant before any of the 21, and its reading fixes k at 3 or 2. Each
+of the five lands with its own test, and a block launched before all five
+are in the tree is refused rather than reconciled afterwards.
+
+Each block's plan carries `grant_entry:
+"CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08"`; a plan without it is refused
+before anything launches, and `blocks_spent_under_grant` sums
+`blocks_under_grant` only over cycle receipts whose own `grant_entry`
+field equals that string (`src/forge/grant.py:71-75`), so the first
+grant's five spent blocks cannot be double counted against this one. The
+positive-control block of each cycle does not count against the 21, on
+the accounting the addendum of 2026-09-03 fixes (`CLAIMS.md:1049`); its
+machine hours are already inside the 0.2954 per block above. Receipt
+fields, written by `src/forge/block.py::run_block` under
+`runs/forge/cv_hall/<cycle_id>/`, are the first grant's set as amended by
+FORGE-FIX-2 and by Clauses D and E, plus this grant's additions:
+`arm_id`, `S` (the time-averaged statistic), the full 17-row grid it was
+computed from, and `armed_secs_by_pin_clock` for the block, so a third
+grant can be sized on armed seconds rather than on blocks. Wrongful
+reset, unchanged: cells decrease between consecutive rows, solutions
+decrease, the root-state hash differs from the sha above, or the run lock
+names a holder other than the child; any one trips the watchdog, which
+SIGTERMs the process group, releases the lock, and banks nothing. One
+wrongful reset that banks an artifact ends the grant: the runner writes
+GRANT_ENDED to `runs/forge/grant_state.json` and refuses every later
+block.
+
+Status at grant: signed and landed here, no block has run under it and
+none may until the five items above are in the tree and the `gate_opener`
+smoke block has read. Any clear a pilot block produces is an EXHIBITION
+result in that run's own solutions ledger, citing flag and commit; this
+entry carries no result and never will.
+
+**Addendum, 2026-09-08, the redundancy refuter is waived for replicate blocks and a reboot is a stop, SIGNED by Matthew.** Matthew's words, timestamped 13:25 and recorded in the personal workspace's `reports/macos-emulation-and-training/2026-09-03-RATIFICATION-DECISION.md` under its "2026-09-08, 13:25" heading: "Sign run 7, waive the replicate check, reboot is a stop." Two procedural changes follow, and this entry's numbers are otherwise untouched: the twenty-one block ceiling, the k = 3 arm pool and its k = 2 fallback, `delta_min`, the 0.05 error probability, `sigma_pool` on 18 degrees of freedom, and the 14.52 / -3.23 percent verdict bounds above all stand exactly as stated; no threshold, verdict, block count or statistic in this entry moves. First, the redundancy refuter. `src/forge/proposal.py::_redundancy_violation` (`:304-318`) rejects a proposal whose `_knob_space_distance` (`:268-301`) to any prior `arms_tried` entry of the same arm reads under `1e-6`, and `src/forge/bundle.py::_arms_tried` (`:383-434`) reads every `-pilot_<n>` row in `runs/forge/blocks.jsonl` with no filter on `grant_entry`, so the first grant's five ortho blocks count against this one. All five carried identical knobs, `--ortho-pin-secs 500.0` among them, pairwise distance 0.0, re-derived outside the repo at `reports/macos-emulation-and-training/2026-09-08-forge-unattended/rederive.out` section 1 (script `rederive.py`, sha256 `c5865fd2...`, output sha256 `ba2f784d...`). Left alone, this grant's first ortho block designs the same 500.0 pin from `design_proposals`'s bundle-derived default, reads as redundant against the first grant's history, and is repaired by `repair_proposal` (`:394-399`, the first `*-pin-secs` knob times 1.25) to 625; the second ortho block repairs to 781, the third to 976, and the fourth trips `_budget_violation` (`:333-342`, value at or above `max_secs` 1000) and is repaired instead to 250, four different configurations under one arm inside the first four of seven blocks meant to be replicates of one. The waiver in Matthew's ruling takes that refuter out of the loop for replicate blocks under this grant: one proposal per arm is designed once at grant start, refuted a single time against an empty `arms_tried`, its sha recorded in the grant plan before block 1 runs, and reused byte-identical for every block of that arm afterward. `_redundancy_violation` and `repair_proposal` are unchanged and still apply to every other caller; under this grant's driver each is simply invoked once per arm rather than once per block. Second, a reboot mid-run. `scripts/detach.py`'s own docstring states it does not survive `sudo shutdown`, a panic, or a `kill`, and `src/forge/block.py::run_block` writes its receipt and its `blocks.jsonl` index row only at the end of a block (`:1662`, `:1703`), so a block a reboot kills before it finishes leaves neither behind. Matthew's ruling makes that the rule rather than an accident of the code: a reboot mid-run is a stop, never a resume. The block running when the machine goes down writes no receipt, so `blocks_spent_under_grant` never counts it, and it banks nothing against the twenty-one; the driver does not relaunch it or anything queued after it on its own, and restarting the run once the machine is back is a person's decision, made by hand, the same way launching block 1 is. Neither change alters the headline, the arm pool, the block bounds, or the receipt fields fixed above, and this addendum lands before block 1 of this grant runs, alongside the five items the entry above already requires there; none of the twenty-one has run as of this addendum.
+
 
 ## Quarantine (Tier-3-contaminated artifacts)
 
