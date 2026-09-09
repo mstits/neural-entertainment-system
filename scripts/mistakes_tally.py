@@ -12,7 +12,7 @@ Run: .venv/bin/python scripts/mistakes_tally.py [--check]
 import re, sys, pathlib, collections
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "MISTAKES.md"
-HDR = re.compile(r'^## (\d{4}-\d{2}-\d{2}|\(recurring[^)]*\))\s+(?:—\s+)?(?:\[([a-z-]+)\]\s+)?(.+)$')
+HDR = re.compile(r'^## (\d{4}-\d{2}-\d{2}|\(recurring[^)]*\))\s+(?:\u2014\s+)?(?:\[([a-z-]+)\]\s+)?(.+)$')
 # The separator after the date is optional since 2026-09-09: new headings carry none, older ones keep theirs.
 
 REPO = SRC.parent
