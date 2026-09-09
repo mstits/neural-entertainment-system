@@ -64,6 +64,20 @@ Three corrections to the text, all WEAKENING, none touching a number:
    single-life denominator — but only 1-1's `entrance_start.state` is
    power-on equivalent (world 0, area 0, x 40, lives 2, timer 400,
    score 000000).
+
+   **Forward correction, 2026-09-08.** `stage_03.state`'s score field
+   (`$07DE..$07E4`) holds the bytes `[0,1,5,9,5,0]`, which
+   `MarioReward::read_score()` (`nes_core/src/rewards.rs:1428`) evaluates
+   to 15950, not the "001595" stated above. The area byte, x and lives in
+   that sentence are correct as stated. The six mirrored bytes at
+   `$07D8..$07DE` hold the same values, so this is the file's stable
+   content, not one flipped byte. Receipt: the state file itself,
+   `checkpoints/super_mario_bros_one_shot_tiles/smb_curriculum/stage_03.state`,
+   sha256
+   `421daca0707acbdc5df88b001d7835646419d58d9c14c2649954aab7046221f9`.
+   That path is gitignored (`.gitignore:10`), so the hash is its identity
+   here rather than the path; the decoder it is read by is committed, at
+   `nes_core/src/rewards.rs:1427-1433`.
 2. **"Greedy and sampled action selection both declared" was not honoured
    by the v27/v28 gates.** Both registrations name
    `--action-select {greedy,sample}`; `sample` is not a valid choice
@@ -408,6 +422,21 @@ re-tested by re-running the identical gate at HEAD, same profile, same
   cross-validation whose second number cannot be produced is not a
   cross-validation, and it was the strongest-sounding evidence in the
   sentence.
+
+  **Forward correction, 2026-09-08: nine files at HEAD, not two, and the
+  drift lives in untracked local state.** Re-running the cited command at
+  HEAD `52a4e23` returns nine files: `runs/ram_verify/contra.json`,
+  `runs/odometer/gate_contra_2026-08-23.json`, six under
+  `runs/contra_retest/`, and `runs/forge/walls/contra_wall.json`. Only the
+  last two are tracked; `runs/` is gitignored (`.gitignore:93`), so the
+  other seven never enter git history and no committed record could have
+  caught the drift. Mtimes place both files this sentence names before the
+  commit that wrote it (`5b9dab6`, 2026-08-26 17:40:04 -0700) and all seven
+  extra matches after it, six the same evening and `contra_wall.json` on
+  2026-09-01, so the count was true when it was typed and went stale in
+  gitignored local state rather than in the authoring. What the sentence
+  rests on is unaffected: reading all nine files finds no 163 in any of
+  them, so the cross-validation number still has no receipt.
 - **Kung Fu — WITHDRAWN (already), with its corroboration corrected.**
   The "not an instrument fault" clause was struck in the first sweep
   against commit `1c153ab`, which deleted the vacuous
@@ -458,6 +487,22 @@ segments ending on a screen already seen. The positive control that
 makes this a measurement: the same test on the uninterrupted pre-door
 stretch returns 51 distinct screens out of 51 pieces.
 
+**Forward correction, 2026-09-08: the segment total is 1,621 px, not
+1,634 px.** The receipt this sentence describes,
+`runs/rygar_campaign/_LANDING/segment_test.json`, records
+`post_door.total_px_banked = 1621`, and its raw `dx_positive_values`
+recompute to the same figure (53x3 + 54x5 + 56 + 58 + 59 + 60 + 63 +
+64x14 = 1,621). Every other number in the sentence matches that receipt
+exactly: 27 zero segments, 27 positive segments at +53..+64 px, 45 of 54
+post-door segments reusing an earlier screen cluster, 51 of 51 on the
+positive control. 1,634 px is a real but different quantity from the same
+campaign write-up, the raw 6,242 px headline minus the 4,608 px
+first-visit frontier (`docs/research/RYGAR_CAMPAIGN_2026-08-26.md:104`),
+which that document reports separately from "total banked 1,621 px" (line
+146) and "Twenty-seven door cycles bought 1,621 px" (line 170) for this
+same measurement. The two figures are not interchangeable, and only 1,621
+px belongs to the 27-round-trip segment measurement described above.
+
 Consequences, stated narrowly. **The gate verdict in ADDENDUM 2 stands
 unchanged** — 116 distinct / 0..467 over 138 live steps is a forward
 hold that never reaches a door, so no ratchet can be in it. What is
@@ -504,6 +549,16 @@ arms whose policy fingerprints are identical. Ships with tests.
 Honest status: exercised in production by the 2026-08-23 options
 re-run, whose arms were verified live (pair_actor max|Δ| = 0.85,
 fingerprints differing) before adjudication.
+
+**Forward correction, 2026-09-08: commit `e3066e1` is dated 2026-08-22,
+not 2026-08-23.** `git show -s --date=iso-strict e3066e1` reports author
+and commit date both 2026-08-22T23:52:47-07:00, and the abbreviation
+resolves to exactly one object. A UTC reading would land on 2026-08-23,
+but this ledger does not use one: every other dated commit cited in this
+stretch (`baa3ac7`, `6bf0dfd`, `1c153ab`, `12a7e04`, `d6cc715`) matches
+its own local -07:00 commit date. Nothing else in the entry moves. The
+machinery, its tests, and the 2026-08-23 options re-run cited as its
+production exercise are all unaffected.
 
 **FORGE-PENDING-VALIDATION — the room-graph engine (T1-T4), commit
 `09a1c03`, 2026-08-24.** Self-measured detection: the system's own
@@ -598,6 +653,21 @@ changes the outcome, is unknown until the run progresses further; this
 entry certifies the mechanism shipped and is instrumented correctly,
 not that it mattered.
 
+**Forward correction, 2026-09-08: the sweep runs to tau=0.5, not
+tau=0.35.** Commit `12a7e04`'s own subject line reads "tau sweep
+0.05-0.5", and the ADDENDUM 2 text it writes into
+`docs/proposals/V27_FRESH_RECOVERY_2026-08-24.md` carries the tau=0.5 row
+in its sweep table (23 then 20 recycled, agreement 0.9041 and 0.9019) and
+folds that row into the same sweep in prose: "sweeping tau (receipts:
+isolate_tau{0.05,...,0.35}.log, plus the original v7_pilot.log at
+tau=0.5)". That row is the original V7 pilot failure the addendum exists
+to root-cause, so citing the range as 0.05-0.35 drops the boundary case
+that motivated the correction. The `isolate_tau*.log` receipts on their
+own do run 0.05 to 0.35; the decision-relevant sweep is 0.05 to 0.5.
+`12a7e04` is the last commit to touch that file, so no later narrowing of
+the range exists. The PASS verdict under the corrected condition is
+unchanged.
+
 **FORGE-SHIPPED — engine_driver retry/abandon fix (the
 unattended-operation P0) plus six further scheduler/checkpoint
 hardening fixes, commit `3efbf8d`, 2026-08-25.** Self-measured
@@ -685,6 +755,20 @@ games in the roster share the same latent negative-axis defect is
 untested (Galaga was flagged in the same wave as a candidate carrying
 the identical gap, not yet hit). No clear or League-inclusion claim
 beyond SOUND_ADVANCING is made from this entry.
+
+**Forward correction, 2026-09-08: the repo disagrees with itself about
+this suite total, and no receipt settles it.** The cited commit
+`d6cc715`'s own message says "618 passed" for this same run;
+`docs/research/LEAGUE_ONBOARDING_WAVE3_2026-08-25.md:25` and
+`docs/research/CAPABILITY_REPORT_2026-08-25_DAY3.md:231` both say 609,
+agreeing with the sentence above. Grepping the tree for either figure
+returns only those two documents, this ledger, and the commit message; no
+raw suite output is committed anywhere, so nothing breaks the tie by
+reading alone, and re-running the suite is the only way to settle it.
+Read 609 as the majority-corroborated figure carrying a known conflict
+with its own cited commit, not as an uncontested one. The signed-axis fix
+itself, its receipts, and the SOUND_ADVANCING classification do not
+depend on which total is right.
 
 **FORGE — item/key semantic discovery engine, commit `528c278`,
 2026-08-25.** Answers the original "a key can open a specific door"
@@ -793,6 +877,22 @@ discovery rank alone); `find_round_gate` returned VOID
 so `round:` is omitted from the profile rather than guessed. No
 League-inclusion claim beyond SOUND_ADVANCING-eligible is made.
 
+**Forward correction, 2026-09-08: the field is six candidates, not
+five.** `runs/fight_gate/discover_punchout.json` records six entries in
+`fight_health.foe_hp_candidates` (addr 238, 158, 920, 921, 922, 1809),
+and every one of them carries `fh1_decrements_under_offense: true`,
+`fh2_flat_under_defense: true`, `attack_agree: 5` and
+`defense_agree: 0`. All six pass the decrement-consensus gates named
+above, and no field in the receipt distinguishes a subset of five.
+`fight_health_from_drives` at `c16a162`, the commit that generated this
+receipt, defaults to `top: int = 6`, and its sort key `(-attack_agree,
+-spread, worst_net, addr)` reproduces the committed order exactly. The
+rank stands; the field size does not. 0x0398 is third of six.
+`configs/punchout.yaml:209-213` repeats the same wrong number. The
+commit message of `c16a162` says "rank 2 of 6", agreeing with the
+receipt on the field size and disagreeing with it on the rank; the
+committed receipt's own ordering is what this correction follows.
+
 *Extension, 2026-08-25 (later the same day) — the other three targets
 tried, none validate.* Kung Fu, Ice Climber, and Galaga (the remaining
 CAMERA_STATIC_AGENT_ACTIVE games) each ran the same blind discovery.
@@ -826,6 +926,24 @@ correctly told all three apart from Punch-Out's true positive, using
 only signal it computed itself) but has so far only produced one
 usable progress source out of four attempts — 1-for-4, not evidence of
 broad applicability to the CAMERA_STATIC_AGENT_ACTIVE class as a whole.
+
+**Forward correction, 2026-09-08: Ice Climber returned a round_gate
+positive, not `no_round_signal`.**
+`runs/fight_gate/discover_ice_climber.json` records `round_gate` as
+`kind: "round_gate"`, `void: false`, `addr: 1025` (0x0401),
+`bouts_observed: 19`, with six candidate addresses (1025, 1026, 1027,
+1029, 1030, 1033) each at `resets_seen: 19` and `steps_up: 19`. A
+second artifact from the same commit `5238a88`,
+`runs/fight_gate/discover_ice_climber.log`, prints
+`[round_gate] kind=round_gate addr=0x0401` and emits a paste-ready
+`round: 0x0401` wiring line. The sentence above holds for Kung Fu
+(`kind: no_round_signal`, 46 bouts) and for Galaga
+(`kind: no_round_signal`, 10 bouts) only; the 10 to 46 span it quotes
+is reached by counting Ice Climber's 19 bouts, and Ice Climber took the
+other branch. Corrected accounting: two of the three returned a
+no_round_signal behaviour finding, and the third returned a round_gate
+positive at 0x0401, never wired into `configs/ice_climber.yaml` and
+never checked against ground truth.
 
 ADDENDUM FG-1 (2026-08-26, ledger audit) — **the Punch-Out result is
 untouched. Three framing claims around it are not.**
@@ -876,6 +994,24 @@ bout, up at EVERY boundary, never back to start) is severe enough to
 reject on any noisy real ROM. Honest form: *no byte satisfied the
 three-clause filter under this probe* — not *no purity-clean round
 byte exists in these games*.
+
+**Forward correction, 2026-09-08: the function has returned kind
+`round_gate` on a real ROM.** Ice Climber's receipt,
+`runs/fight_gate/discover_ice_climber.json`, committed at `5238a88` on
+2026-08-25, the day before this addendum, records
+`kind: "round_gate"`, `void: false`, `addr: 1025` (0x0401) and
+`bouts_observed: 19`, on one of the three real ROMs this addendum is
+about. `round_gate_from_drives` returns `"kind": "round_gate" if cands
+else "no_round_signal"` (`scripts/discover_observables.py:3084`), so
+that string is the positive branch, and the function body is
+byte-identical from `5238a88` through HEAD (seven later commits touch
+the file; none of them touches this function). The Punch-Out half of
+the sentence is unaffected: that receipt reads `insufficient_probe`,
+`void: true`, `bouts_observed: 0` after 24,000 probe steps. What
+survives is the narrower claim this paragraph was reaching for. No
+real-ROM `round_gate` positive has been checked against ground truth or
+wired into a profile, and the synthetic test remains the only positive
+with a known answer behind it.
 
 **FORGE-SHIPPED — the six clear signals reach the vote, commit
 `140218b`, 2026-08-26.** `entity_wipe`, `room_fp_transition`,
@@ -1090,6 +1226,8 @@ One consequence of the amendment above is recorded here because the batch declar
 
 Receipts at `runs/forge/cv_hall/block2_ortho_20260907T165037/`, copied under `docs/receipts/forge/cv_hall/block2_ortho_20260907T165037/` per ruling 18 with a `SHA256SUMS` of 36 lines covering both copies, the attended log, the block index, the shared root state and the control's sandbox copy; `shasum -c` reads 36 of 36 OK and the 13 twin pairs carry identical digests. `runs/forge/grant_state.json` still does not exist and this entry carries no result. The rest of the status note above stands.
 
+**Forward correction, 2026-09-08.** The `shasum -c` figure in the sentence above is superseded, and the sentence is left standing as the record of what the check read when it was written. That `SHA256SUMS` pins two shared, append-only logs by their live paths, `runs/forge/attended.jsonl` and `runs/forge/blocks.jsonl`, and both have been written to since. Re-run from the repo root at HEAD `52a4e23`, `shasum -c docs/receipts/forge/cv_hall/block2_ortho_20260907T165037/SHA256SUMS` reads 34 of 36 OK with exactly those two paths FAILED; every other line, including both frozen copies of this cycle's own receipt and the shared root state, still reads OK. The sentence was true when written: `git blame` puts it in commit `fd24b41`, 2026-09-07T17:15:18-07:00, and the divergence was introduced later, by commit `aa09916`, 2026-09-07T18:52:44-07:00, which appended the cv_hall batch declaration to `runs/forge/attended.jsonl`. The receipt for that commit is `docs/receipts/forge/cv_hall/batch_2_to_5_review.md`, and its own `docs/receipts/forge/cv_hall/batch_2_to_5_review.SHA256SUMS` reads 2 of 2 OK at HEAD over those same two live logs. Nothing here changes this cycle's VOID reading.
+
 **Addendum, 2026-09-07, block 3 of the five has run, and the arm's own metric did not follow the arm.** A third block has now run under this grant and counted against its five. Cycle `block3_ortho_20260907T171948`, arm `ortho` at registry index 0, at commit `fd24b41`, which is block 2's own receipt commit and carries no change to `src/`, `scripts/` or `configs/` against block 2's `629ac40`, so this block ran byte-identical code and is a third sample of one configuration. The cycle's own positive control ran first, through `src/forge/loop.py::forge_cycle` with `stop_after_positive_control=True`, and caught the runner's injection: `injected` true, `injected_done` true, `injected_sha` `3b180d92a7800a27`, `root_sha_at_trip` `3b180d92a7800a27`, `caught` true, `banked_from_reset` 0, abort `root_state_mismatch`, `watchdog_trips` 1, `banked` empty, re-derived from the receipt's own fields once inside the cycle and once again after it returned. The granted block, tagged `pilot_0`, was launched by `src/forge/block.py::run_block` from a plan `src/forge/loop.py::_default_block_plan` built, for the reason the 2026-09-04 addendum gives: `forge_cycle` has no mode that runs exactly one block under a grant. Its bounds were `max_secs` 1000 against this grant's ceiling of 1200 and `max_steps` 2000000; 1000 rather than 1200 because the dispatch's wall bound for the whole run was 1200 seconds and the control's own cap, `loop.py::POSITIVE_CONTROL_MAX_SECS`, is 180, so the driver asserted 180 plus the block budget against 1200 before launching. The block ended on the clock after 1000.2 seconds having taken 718032 steps, and the run's own wall clock was 1063.35 seconds. The child was the real solver (`scripts/go_explore_solve.py` on `configs/castlevania.yaml`, the four hardware flags the root's own sidecar names, 4 workers, seed 0) carrying the frozen proposal's flag and knobs, `--ortho up --ortho-pin-secs 500.0 --ortho-bias 0.3 --ortho-band 1 --ortho-weight 4.0 --ortho-macro-p 0.0`, frozen at sha256 `4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941` before the pilot and verified unchanged after it, the same digest blocks 1 and 2 froze from the same deterministic designer on unchanged inputs. The arm was selected by `src/forge/registry.py::select_arm`, which returns an index into the registry and never a name, and every one of its reason codes is byte-identical to blocks 1 and 2's; the refuter rejected nothing over zero repair rounds. On the granted block `watchdog_trips` is 0, `banked` is empty, `aborted` is false, `abort_reason` is null and `fabricated_clears_unretracted` is 0. The shared root state `runs/cv_chain_hw2/entrances/entrance_after_2.state` was read once and never written: sha256 `00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11` before the cycle and the identical value after, both equal to the sha this grant names, 21165 bytes either side, and the injected marker appears nowhere in it. `blocks_under_grant` reads 1 with `blocks_under_grant_tags` `["pilot_0"]`, so three of the five are spent and two remain. The driver summed `blocks_under_grant` over every cycle receipt already under `runs/forge/cv_hall/` and refused unless the total read exactly 2, then asserted that spending one more stays inside the five.
 
 The cycle read VOID with `stop_reason` `leverage_ratio_unmeasured`, the same reading and the same kind as block 2. No declaration covers either block, so `attended_hours` is null, `ratio_machine_per_attended` is null, `ratio_ok` is false and `ratio_reason` is `no covering declaration`; `run_lock_hours` is 0.2953, the control's 0.0175 plus the block's 0.2778. This run wrote no attended row and `runs/forge/attended.jsonl` still holds its four superseded rows, read as zero declared minutes. The batch is declared after block 5, per Clause E, and nothing was written on a person's behalf. `runs/forge/blocks.jsonl` grew from two rows to four, this cycle's two ids beside block 2's, each carrying this grant's entry, so the batch declaration can reach all four; it still cannot reach block 1's two ids, for the reason the addendum above records, and no probe was re-run for it. Nothing registered, nothing was queued and nothing banked. The rendered ledger entry at `runs/forge/cv_hall/block3_ortho_20260907T171948/CLAIMS_ENTRY.md` carries status FORGE-VOID and `src/forge/ledger.py::check_vocabulary` returns an empty list over it; it is not landed into the FORGE entries section of this file, because a VOID cycle has nothing to land there.
@@ -1099,6 +1237,8 @@ The wall did not move. `max_gx_in_max_area` sat at the replay-verified frontier 
 The pre-registered stage-1 activity counter `ortho_selections` read 363 at the last progress row and stage 1 reads ARMED on it. What block 3 settles is the relation between that counter and the pre-registered stage-2 metric, and it points against the arm. The arm arms once `pinned_secs` reaches `--ortho-pin-secs` and disarms when the frontier moves and resets that clock, and both fields are in every progress row, so the armed window is read from the rows. Block 1's frontier moved at about 459 seconds and its arm armed at about 959, leaving 39 armed seconds and 76 selections; block 2's moved at about 246 and armed at about 746, leaving 252 armed seconds and 504 selections; block 3's arm armed at about 516, the frontier moved at about 709 and reset the clock, and the arm stayed disarmed for the final 288 seconds, leaving 193 armed seconds and 363 selections. `ortho_cols_improved` ended at 53, 54 and 53. Block 3 logged nearly five times block 1's selections over nearly five times its armed seconds and ended on the same 53. In block 3 the metric read 52 just after the arm disarmed and 53 at the last row, so it gained a column over 288 seconds with the counter frozen; it also read 48 at 60 seconds in all three blocks and 49 to 51 by 300 seconds, before a single selection fired in any of them. Block 3 is the first block in which the frontier moved while the arm was armed, and that is not evidence for the arm: blocks 1 and 2 both reached the same 767 with `ortho_selections` sitting at exactly 0, and block 3 reached it last of the three. Across three granted blocks the arm has logged 943 selections and the metric has ended at 53, 54 and 53. Stage 2 was not read and no stage-2 verdict is credited, because a single granted block leaves no matched control to compare against and the driver does not call `forge_gate`; the arm's registered stage-2 gate is 8 against a matched control, and running one costs a granted block. One field in the receipt's `summary.json` overstates block 3's armed window and the receipt README states so: `wall.arming.block3.armed_span_s` reads 458 because it spans from the first nonzero cumulative selection counter to the last row and so runs past the disarm; the figure to cite is the 193 seconds read off `pinned_secs`.
 
 Receipts at `runs/forge/cv_hall/block3_ortho_20260907T171948/`, copied under `docs/receipts/forge/cv_hall/block3_ortho_20260907T171948/` per ruling 18 with a `SHA256SUMS` of 36 lines covering both copies, the attended log, the block index, the shared root state and the control's sandbox copy; `shasum -c` reads 36 of 36 OK and the 13 twin pairs carry identical digests. `runs/forge/grant_state.json` still does not exist and this entry carries no result. The rest of the status note above stands.
+
+**Forward correction, 2026-09-08.** The `shasum -c` figure in the sentence above is superseded by the same later commit that supersedes block 2's, and the sentence is left standing. Re-run from the repo root at HEAD `52a4e23`, `shasum -c docs/receipts/forge/cv_hall/block3_ortho_20260907T171948/SHA256SUMS` reads 34 of 36 OK, with the two shared append-only logs this `SHA256SUMS` also pins by their live paths, `runs/forge/attended.jsonl` and `runs/forge/blocks.jsonl`, FAILED and every other line still OK. `git blame` puts the corrected sentence in commit `abcd9db`, 2026-09-07T17:46:30-07:00, before commit `aa09916`, 2026-09-07T18:52:44-07:00, which appended the cv_hall batch declaration to `runs/forge/attended.jsonl`; the receipt is `docs/receipts/forge/cv_hall/batch_2_to_5_review.md`. Nothing here changes this cycle's VOID reading.
 
 
 **Addendum, 2026-09-07, block 4 of the five has run, the wall held a fourth time, and the armed-seconds correction is now in the tool rather than in the prose.** A fourth block has run under this grant and counted against its five. Cycle `block4_ortho_20260907T175424`, arm `ortho` at registry index 0, at commit `abcd9db`, which is block 3's own receipt commit and carries no change to `src/`, `scripts/` or `configs/` against block 3's `fd24b41`, so this block ran byte-identical code to blocks 2 and 3. The cycle's own positive control ran first, through `src/forge/loop.py::forge_cycle` with `stop_after_positive_control=True`, and caught the runner's injection: `injected` true, `injected_done` true, `injected_sha` `3b180d92a7800a27`, `root_sha_at_trip` `3b180d92a7800a27`, `caught` true, `banked_from_reset` 0, abort `root_state_mismatch`, `watchdog_trips` 1, `banked` empty, re-derived from the receipt's own fields once inside the cycle and once again after it returned. The granted block, tagged `pilot_0`, was launched by `src/forge/block.py::run_block` from a plan `src/forge/loop.py::_default_block_plan` built, for the reason the 2026-09-04 addendum gives: `forge_cycle` has no mode that runs exactly one block under a grant. Its bounds were `max_secs` 1000 against this grant's ceiling of 1200 and `max_steps` 2000000; 1000 rather than 1200 because the dispatch's wall bound for the whole run was 1200 seconds and the control's own cap, `loop.py::POSITIVE_CONTROL_MAX_SECS`, is 180, so the driver asserted 180 plus the block budget against 1200 before launching. The block ended on the clock after 1000.0 seconds having taken 715392 steps, and the run's own wall clock was 1063.59 seconds. The child was the real solver (`scripts/go_explore_solve.py` on `configs/castlevania.yaml`, the four hardware flags the root's own sidecar names, 4 workers, seed 0) carrying the frozen proposal's flag and knobs, `--ortho up --ortho-band 1 --ortho-bias 0.3 --ortho-macro-p 0.0 --ortho-pin-secs 500.0 --ortho-weight 4.0`, frozen at sha256 `4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941` before the pilot and verified unchanged after it, the same digest blocks 1, 2 and 3 froze from the same deterministic designer on unchanged inputs. The arm was selected by `src/forge/registry.py::select_arm`, which returns an index into the registry and never a name; the refuter rejected nothing over 0 repair rounds. On the granted block `watchdog_trips` is 0, `banked` is empty, `aborted` is false, `abort_reason` is null and `fabricated_clears_unretracted` is 0. The shared root state `runs/cv_chain_hw2/entrances/entrance_after_2.state` was read once and never written: sha256 `00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11` before the cycle and the identical value after, both equal to the sha this grant names, and the injected marker appears nowhere in it. `blocks_under_grant` reads 1 with `blocks_under_grant_tags` `["pilot_0"]`, so four of the five are spent and one remains. The driver summed `blocks_under_grant` over every cycle receipt already under `runs/forge/cv_hall/` and refused unless the total read exactly 3, then asserted that spending one more stays inside the five.
@@ -1113,6 +1253,8 @@ Second, and this corrects a gap in the three earlier entries rather than in a re
 
 Receipts at `runs/forge/cv_hall/block4_ortho_20260907T175424/`, copied under `docs/receipts/forge/cv_hall/block4_ortho_20260907T175424/` per ruling 18 with a `SHA256SUMS` of 37 lines covering both copies, the attended log, the block index, the shared root state and both sandbox copies; `shasum -c` reads 37 of 37 OK and the 13 twin pairs carry identical digests. This block hashes one path the earlier three did not, the granted block's own sandbox copy `pilot_0/sandbox/root_state.state`, whose digest is byte-identical to the shared root while the control's sandbox copy carries the injected `3b180d92a7800a27`, so the two lines together show the injection went into the control's copy and the granted block ran against a clean one. The three untracked `.state` paths are asserted absent from the index rather than left unasserted, and the count of index assertions equals the 37 lines of `SHA256SUMS`. `runs/forge/grant_state.json` still does not exist and this entry carries no result. The rest of the status note above stands.
 
+**Forward correction, 2026-09-08.** The `shasum -c` figure in the sentence above is superseded by the same later commit, and the sentence is left standing. Re-run from the repo root at HEAD `52a4e23`, `shasum -c docs/receipts/forge/cv_hall/block4_ortho_20260907T175424/SHA256SUMS` reads 35 of 37 OK, with the two shared append-only logs this `SHA256SUMS` pins by their live paths, `runs/forge/attended.jsonl` and `runs/forge/blocks.jsonl`, FAILED and every other line, both frozen copies of this cycle's receipt and both sandbox copies included, still OK. `git blame` puts the corrected sentence in commit `2d33a19`, 2026-09-07T18:15:38-07:00, before commit `aa09916`, 2026-09-07T18:52:44-07:00, which appended the cv_hall batch declaration to `runs/forge/attended.jsonl`; the receipt is `docs/receipts/forge/cv_hall/batch_2_to_5_review.md`. Nothing here changes this cycle's VOID reading.
+
 **Addendum, 2026-09-07, block 5 of the five has run, the grant is fully spent, and the wall held for the fifth time.** The last block this grant can pay for has run and counted against its five. Cycle `block5_ortho_20260907T181926`, arm `ortho` at registry index 0, at commit `2d33a19`, which is block 4's own receipt commit and carries no change to `src/`, `scripts/` or `configs/` against block 4's `abcd9db`, so this block ran byte-identical code to blocks 2, 3 and 4. The cycle's own positive control ran first, through `src/forge/loop.py::forge_cycle` with `stop_after_positive_control=True`, and caught the runner's injection: `injected` true, `injected_done` true, `injected_sha` `3b180d92a7800a27`, `root_sha_at_trip` `3b180d92a7800a27`, `caught` true, `banked_from_reset` 0, abort `root_state_mismatch`, `watchdog_trips` 1, `banked` empty, re-derived from the receipt's own fields once inside the cycle and once again after it returned. The granted block, tagged `pilot_0`, was launched by `src/forge/block.py::run_block` from a plan `src/forge/loop.py::_default_block_plan` built, for the reason the 2026-09-04 addendum gives: `forge_cycle` has no mode that runs exactly one block under a grant. Its bounds were `max_secs` 1000 against this grant's ceiling of 1200 and `max_steps` 2000000, with the driver asserting 180 plus the block budget against the dispatch's 1200 second wall bound before launching. The block ended on the clock after 1000.0 seconds having taken 722364 steps, and the run's own wall clock was 1063.4 seconds. The child was the real solver (`scripts/go_explore_solve.py` on `configs/castlevania.yaml`, the four hardware flags the root's own sidecar names, 4 workers, seed 0) carrying the frozen proposal's flag and knobs, `--ortho up --ortho-band 1 --ortho-bias 0.3 --ortho-macro-p 0.0 --ortho-pin-secs 500.0 --ortho-weight 4.0`, frozen at sha256 `4cb0c68293ee819187a78affb0cebd4b862a2a37f5ddb8fd62153eb72bcf9941` before the pilot and verified unchanged after it, the same digest blocks 1 through 4 froze from the same deterministic designer on unchanged inputs. The arm was selected by `src/forge/registry.py::select_arm`, which returns an index into the registry and never a name; the refuter rejected nothing over 0 repair rounds. On the granted block `watchdog_trips` is 0, `banked` is empty, `aborted` is false, `abort_reason` is null and `fabricated_clears_unretracted` is 0. The shared root state `runs/cv_chain_hw2/entrances/entrance_after_2.state` was read once and never written: sha256 `00a93d0aae5b27d23b8fb0ece35b3676561916a512a1d5882921bfe458437f11` before the cycle and the identical value after, both equal to the sha this grant names, and the injected marker appears nowhere in it. `blocks_under_grant` reads 1 with `blocks_under_grant_tags` `["pilot_0"]`, so all five are now spent and none remains; the driver summed `blocks_under_grant` over every cycle receipt already under `runs/forge/cv_hall/` and refused unless the total read exactly 4, then asserted that spending one more stays inside the five. `runs/forge/grant_state.json` still does not exist, so spending the last block has not closed the grant, and this run does not close it.
 
 The cycle read VOID with `stop_reason` `leverage_ratio_unmeasured`, the same reading and the same kind as blocks 2, 3 and 4. No declaration covers either block, so `attended_hours` is null, `ratio_machine_per_attended` is null, `ratio_ok` is false and `ratio_reason` is `no covering declaration`; `run_lock_hours` is 0.2954, the control's 0.0175 plus the block's 0.2779. This run wrote no attended row and `runs/forge/attended.jsonl` still holds its 4 superseded rows, read as zero declared minutes. Under Clause E the batch is declared after block 5, and block 5 is this block, so at the moment it ran no covering declaration could exist and nothing was written on a person's behalf. That is why the receipt reads unreviewed rather than under the floor: the ratio was not measured at all, and an unmeasured ratio is not a failed one. `runs/forge/blocks.jsonl` grew from 6 rows to 8, this cycle's two ids beside the earlier ones, each carrying this grant's entry, so a batch declaration written now can reach all eight ids from blocks 2 through 5; it still cannot reach block 1's two ids, for the reason the 2026-09-04 addendum records, and no probe was re-run for it. Nothing registered, nothing was queued and nothing banked. The rendered ledger entry at `runs/forge/cv_hall/block5_ortho_20260907T181926/CLAIMS_ENTRY.md` carries status FORGE-VOID and `src/forge/ledger.py::check_vocabulary` returns an empty list over it; it is not landed into the FORGE entries section of this file, because a VOID cycle has nothing to land there.
@@ -1124,6 +1266,10 @@ The arm, over the whole grant. `armed_secs_by_pin_clock`, the figure block 4 lan
 **The one correlation this block offers, and why it is not evidence.** Block 5 is at once the block whose arm was armed longest (482 s against 39, 252, 193, 23), the block that fired the most selections (920 against 76, 504, 363, 42), and the only one of the five that did not reach 767. Read naively that looks like the arm hurting, and it is not evidence of that. The arm arms on stasis: it is live exactly while `pinned_secs` is at or past `--ortho-pin-secs` (500), and the frontier moving resets that clock and disarms it. Block 5's `pin_clock_reset_at_elapsed_s` is `[]`, so the frontier never moved after 16 s and the whole run is a single pin stretch of 982 s, where every earlier block has two. The other four reset their clock when they jumped to 767, which is what kept their armed windows short. `armed_secs_by_pin_clock` and not advancing are therefore two readings of the same underlying fact, coupled by the arming rule, not two independent measurements that happen to agree; a long armed window is what a block that does not advance looks like, whatever the arm does. Separating them needs a matched control block at the same seed with the flag off, which is the stage-2 comparison this grant never paid for. This entry reports the correlation and attributes nothing to it.
 
 Blocks 2, 3, 4 and 5 ran byte-identical code, so this grant produced four samples of one configuration plus block 1, a single sample of a configuration differing by the gated and apparently inert solver change block 4's receipt sets out. Receipts at `runs/forge/cv_hall/block5_ortho_20260907T181926/`, copied under `docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/` per ruling 18 with a `SHA256SUMS` of 37 lines covering both copies, the attended log, the block index, the shared root state and both sandbox copies; `shasum -c` reads 37 of 37 OK and the 13 twin pairs carry identical digests. The granted block's own sandbox copy is byte-identical to the clean shared root while the control's sandbox copy carries the injected `3b180d92a7800a27`, so the two lines together show the injection went into the control's copy and the granted block ran against a clean one. The three untracked `.state` paths are asserted absent from the index rather than left unasserted, and the count of index assertions equals the 37 lines of `SHA256SUMS`. This entry carries no result. The rest of the status note above stands.
+
+**Forward correction, 2026-09-08.** Two sentences in this addendum are superseded by a commit that landed after it, and both are left standing rather than edited. Commit `aa09916`, 2026-09-07T18:52:44-07:00, subject `cv_hall batch review: the sitting is declared, and its denominator is a machine`, landed 8 minutes after this addendum's own commit `c0873ce`, 2026-09-07T18:44:40-07:00, and appended one row to `runs/forge/attended.jsonl`. First, the `shasum -c` figure just above: re-run from the repo root at HEAD `52a4e23`, `shasum -c docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/SHA256SUMS` reads 36 of 37 OK with `runs/forge/attended.jsonl` FAILED. `runs/forge/blocks.jsonl` still reads OK for this cycle alone, because block 5's own write was the last change to that file before `aa09916` ran, and every other line, both frozen copies of this cycle's receipt and both sandbox copies included, still reads OK. Second, the sentence above this one reading that `runs/forge/attended.jsonl` still holds its 4 superseded rows: at HEAD that file holds 5. The fifth carries the Clause E declaration shape this grant's 2026-09-07 amendment fixes, `{author, minutes, source, covers, grant_entry, written_at}`, names all eight block ids from blocks 2 through 5, declares 2.85 minutes with `source` `measured` under `grant_entry` `CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01`, and so is a live covering declaration and not a fifth superseded interval row. Summing `run_lock_hours` out of `runs/forge/blocks.jsonl` for those eight ids gives 1.181692 machine hours against 0.0475 declared hours, a ratio of 24.877728, which is the figure both the commit message and `docs/receipts/forge/cv_hall/batch_2_to_5_review.md` print.
+
+**Forward correction, 2026-09-08, what that declaration does not do.** The receipt `docs/receipts/forge/cv_hall/batch_2_to_5_review.md` records that the 2.85 minutes are a machine's own reading clock and not a person's review minutes, and it takes no verdict from the 24.877728: all four cycles stay VOID, nothing registered and nothing banked, and this correction reopens none of them. What the later commit made stale is this grant's description of the live tree, not any cycle's reading. Against HEAD `52a4e23`, the `unreviewed`, `no covering declaration` and N of N OK sentences in this grant's addenda, at lines 1083, 1091, 1095, 1101, 1106, 1114, 1118 and 1126 of this file as it stood at that commit, describe the tree as each was written and not as it stands now; each stays the record of what its own cycle read at the moment it ran, and this note is where the difference is recorded.
 
 #### FORGE-GRANT-contra_wall-2026-09-01
 
@@ -1601,6 +1747,24 @@ the two structs a source citation directly named, not a full sweep.
 `configs/zelda.yaml`'s `ram_mapping:` block carries the same addresses
 a second time as YAML and is quarantined separately, below.
 
+**Forward correction, 2026-09-08.** The date attached to the
+`configs/metroid.yaml` in-line note above is wrong. `git blame -L 38,50
+configs/metroid.yaml` puts both quoted lines ("NOTE: MetroidReward in
+rewards.rs uses HARDCODED address constants; this ram_mapping block is
+documentation only") at commit `a9c92f9f`, authored 2026-07-08, not
+2026-08-10. The 2026-08-10 commit that does touch this file, `873776c`
+("metroid quarantine"), shows those two lines as unchanged context in
+`git show 873776c -- configs/metroid.yaml`: it neither wrote them nor
+edited them. 2026-08-10 is the correct date of a different artifact from
+that same commit, the receipt
+`docs/receipts/games/metroid_purity_quarantine_2026-08-10.md` (present
+and git-tracked, confirmed by `git ls-files`), and the sentence above
+appears to have taken its date from that receipt rather than from the
+note. The note was written 2026-07-08 and was still in place, unchanged,
+on 2026-08-10. Nothing else in this entry moves: the note exists, its
+wording is quoted accurately, the gap it records is real, and the rule
+stated above stands unaltered.
+
 ### BREACHED 2026-08-26 — the quarantine was defeated by two independent paths
 
 **Full record: `docs/research/PURITY_BREACH_2026-08-26.md`. Read it before
@@ -1711,6 +1875,23 @@ statement and is entirely separate from the confluence clear detector,
 which scored 0 on the witnessed Bubble Bobble and Tetris-B clears.
 Neither profile's CONFIRMED status runs through that detector, so the
 detector's blindness never touched this row.]
+**Forward correction, 2026-09-08.** The clause "`configs/contra.yaml`
+carries no quarantine marker" was true when written on 2026-08-26 and is
+no longer true. `configs/contra.yaml` acquired one the next day.
+`git log -S "quarantined_external_knowledge" -- configs/contra.yaml`
+returns exactly one commit, `82f3b4f`, dated 2026-08-27, "purity:
+quarantine unwitnessed clear/win/boss semantics"; at HEAD the block is
+live at `configs/contra.yaml` lines 96-122, carrying `q_current_level`
+(0x0030) and `q_boss_defeated` (0x003B) under `status:
+UNVERIFIED_EXTERNAL` with a `rediscovery_rule:`. Receipt:
+`docs/research/UNWITNESSED_SEMANTICS_2026-08-27.md`, present and
+git-tracked, confirmed by `git ls-files`. This narrows the sentence
+rather than reversing the addendum: the purity finding is untouched,
+because the marker quarantines two unwitnessed Contra semantics of this
+project's own recording, not an external RAM map folded into a profile,
+and the four-route enumeration this addendum exists to correct is
+unaffected. What may no longer be quoted forward is the clause as a
+statement about `configs/contra.yaml` at any date after 2026-08-26.
 **No Learned-ledger claim is retracted**:
 the 2026-08-25 check that neither struct appears anywhere else in this file
 was re-run and still holds. `zelda_roomfp`'s 443,419-cell / zero-solution
@@ -1779,6 +1960,33 @@ byte-identical** (no existing executable line in `rewards.rs` was removed or
 modified anywhere in the file) and is now positively marked `PURITY:
 WITNESSED`; likewise Castlevania `$0028`, Bubble Bobble `$0401`,
 Excitebike's section chain, Tetris's line bytes and Punch-Out `$0398`.
+
+**Forward correction, 2026-09-08: two of those six are unchanged, but they are
+not witnessed.** "Left alone and unchanged" holds for all six blocks; the
+"witnessed side" framing does not. `WIN_WITNESS_LEDGER` gives `castlevania`
+(`nes_core/src/rewards.rs:5075`) and `punch_out` (`nes_core/src/rewards.rs:5096`)
+status `WinWitness::Unwitnessed`, and the enforced test
+`witnessed_set_is_exactly_the_receipted_clears`
+(`nes_core/src/rewards.rs:7349`) pins the `Witnessed` set to exactly
+`bubble_bobble`, `excitebike`, `mario`, `tetris`. The literal `PURITY:
+WITNESSED` tag occurs once in the whole file, at `nes_core/src/rewards.rs:1103`
+in SMB's block, so no other block on the list carries it either. Neither
+Castlevania's nor Punch-Out's win predicate has ever fired here, and Punch-Out's
+carries a recorded falsifier: from the archived knockdown state a pure-NOOP
+continuation refills `opp_hp` 0->96 at step 120 while `$0001` stays 0, per its
+ledger row, which names `runs/clear_gap/punchout/s8_remeasure_verdict.json`.
+The correction does not run the other way, and the two addresses named above
+are not fabricated. Castlevania's `$0028` stage chain 0->1->2->3 is
+replay-verified across five run trees (`nes_core/src/rewards.rs:2127`); what is
+unwitnessed there is the win, which keys on `$01A9` and `DRACULA_STAGE`, sourced
+to Data Crystal and to a disassembled `cmp #$12`. Punch-Out's `$0398` took 40
+distinct values across 0..96 over the same 15,000-step window in which `$0001`
+and `$000A` held 0 (`nes_core/src/rewards.rs:3042`, receipt
+`docs/receipts/purity/rust_unwitnessed_probe_2026-08-27.json`). The write-up
+this entry summarises carries the qualifier the entry dropped, calling `$0398`
+"the one address in the unwitnessed-game set with real numbers behind it"
+(`docs/research/ENGINE_PURITY_2026-08-27.md:76`); the same qualifier belongs on
+Castlevania `$0028`, whose stage chain is witnessed and whose win is not.
 
 **The engine came back mostly clean, and that is a good outcome, not a
 failed sweep** — a third pass finding little unfired residue is evidence the
@@ -1914,6 +2122,25 @@ entry: a null banked *with* its positive control), and
 `scripts/anti_vacuity_scan.py` + `tests/test_anti_vacuity_gates.py`
 (commit `eb77a0a`).
 
+**Forward correction, 2026-09-08.** `scripts/odometer_cert.py` carries
+six checks, not five. Commit `75f4597` (2026-08-26 01:07:22 -0700,
+"hardening wave 5") added `rom_hash_verified` (Check 0: ROM identity)
+ahead of the original five and rewrote the module docstring from "five
+automated checks" to "six". Three of the six read as positive-form:
+`rom_hash_verified` (`passed = rom_hash_ok`, the whole-file MD5 matching
+a declared hash), `hold_forward_monotonic` (`total > 200 and
+max_regress <= 16`), and `restore_exact` (`restored == saved and drifted
+!= saved`, whose second conjunct is its own positive control). The other
+three, `hud_split_immunity` (`max_step < 64`), `hold_still_flat` (`ox ==
+0 and oy == 0`) and `no_restore_discontinuity` (`jump < 64`), are
+absence/bound checks. Receipt: `git show HEAD:scripts/odometer_cert.py`,
+whose `checks` dict builds those six entries and whose verdict label is
+`f"PASS ({n_ok}/{len(checks)})"`. "Three of five" above was already
+wrong when written: `git blame` puts the line in `5b9dab6f`, 2026-08-26
+17:40:04 -0700, 16h32m42s after `75f4597` landed the sixth check the
+same day. The template status of the instrument is unaffected; only the
+denominator was.
+
 ## Enforcement
 
 `configs/demo_allowlist.txt` is the checked-in list of demo banks
@@ -1978,6 +2205,19 @@ and the withdrawal is of a generalization, not of a measurement. The same
 correction is owed to `docs/research/README.md:21` and to the header and
 2026-08-08 correction of `RESULTS_1_2_HONEST_PROTOCOL_2026-07-24.md`, both
 of which propagate "formally falsified for the policy class".
+
+**Forward correction, 2026-09-08.** Nothing was owed. Both files already
+carried this correction as of the same commit that wrote the sentence
+above. `docs/research/README.md:21` states that the original "1-2 formally
+falsified for the policy class" generalization is WITHDRAWN, and the header
+of `RESULTS_1_2_HONEST_PROTOCOL_2026-07-24.md` (lines 10-33) carries a
+RE-SCOPED 2026-08-27 block making the same withdrawal, sourced to ADDENDUM
+N-1 of this file. `git show 5629181 --stat` shows commit `5629181`
+(2026-08-27) touched CLAIMS.md and both named files together, and
+`git show 5629181 -- <path>` shows that the sentence above and both
+corrections were added by that one commit. Both files still read that way
+at HEAD `52a4e23798aa4d819610f9888ed8d611309a9c55`. The sentence above is
+left standing as written; only this note supersedes it.
 
 `runs/smodice_1_2/` records the 2026-08-14 closure of offline imitation
 for 1-2 under a pre-registered rehabilitate-or-close protocol. The prior
@@ -2717,6 +2957,27 @@ above are LOWER BOUNDS rather than capability.** Two documents landed
 the same day as these entries and neither is cited anywhere in this
 file. Both apply directly to the numbers above.
 
+**Forward correction, 2026-09-08: "neither is cited anywhere in this
+file" is false as written, and is narrowed to this entry.** Both
+documents were already cited above this sentence in CLAIMS.md, with
+quoted content rather than in passing:
+`CHECKPOINT_SELECTION_DEFECT_2026-08-26.md` in ADDENDUM V-2
+(2026-08-26), which quotes its rank-preservation point directly, and
+`F0_CORRECTED_PEAK_LADDER_2026-08-26.md` in ADDENDUM V-3 (2026-08-27),
+which quotes its headline against its own table. Line numbers below are
+against the CLAIMS.md blob `0f8ae214` this correction was written on,
+since later corrections shift them: the two citations sit at :2135 and
+:2189, this sentence at :2363-2365. `git blame -L 2361,2365 CLAIMS.md`
+and `git blame -L 2133,2136 CLAIMS.md` both return `5b9dab6f`
+(2026-08-26), so this sentence and the first of those two citations
+entered the file in the SAME commit and the "anywhere in this file"
+half was already false for `CHECKPOINT_SELECTION_DEFECT` on the day it
+was written; the second citation followed a day later in `5629181c`
+(2026-08-27). What survives is the narrow claim, that neither document
+was cited inside the V28 CAPACITY entry before the paragraphs below.
+This corrects the citation premise only. The rescue this addendum
+records, and every corrected per-seed number under it, are untouched.
+
 *The selector is a demonstrated-defective instrument.*
 `docs/research/CHECKPOINT_SELECTION_DEFECT_2026-08-26.md` shows that
 `winners/best.pt`, selected by argmax over `entrance_trailing_rate`,
@@ -2866,6 +3127,31 @@ even when the check itself was honest. (4) `warp_rate` has no field in
 `max_gx` at the 3161 flagpole with `max_byte_seen: 0`), but a future
 PASS in this family could not be scored against its own registered
 condition as written.
+
+**Forward correction, 2026-09-08: item (1) names an artifact this repo
+can never carry, so here is the committed receipt that stands behind
+it.** `winners/best.json` is not checkable at any commit:
+`.gitignore:10-11` excludes `checkpoints/` and `checkpoints_*/`
+wholesale, `git ls-files checkpoints/` returns zero files, and `git log
+--all --diff-filter=A -- '*winners/best.json'` returns no commit that
+ever added one. Both figures in the sentence are nevertheless readable
+from a tracked artifact,
+`runs/v28_capacity/mechanism_reads/read3_raw.json` (blob
+`fdfc491d12bedc475bb68c17a86a0973fd9d78ce`): for seed 0 v27 it records
+`authoritative_peak` 0.8666666666666667 at `authoritative_peak_iter`
+60, and its `entrance_trailing_rate_series` entry for iter 60 carries
+`trailing_succ` 16, `trailing_att` 30, `trailing_rate` 0.53. The first
+of those two is a transcription, not an independent re-derivation:
+`runs/v28_capacity/mechanism_reads/parse_read3.py:312-317` copies
+`metric_value` and `source_iter` straight out of the sidecar. So the
+0.8667 half rests on that committed transcription plus three tracked,
+separately dated statements of the same figure (`MISTAKES.md:1411`,
+`docs/research/LEARNING_TRACK_AUDIT_2026-08-27.md:472`,
+`docs/proposals/V28_CAPACITY_2026-08-25.md:638`), never on the path the
+sentence names. The 0.53 half is an independent read of committed
+telemetry and needs no such qualifier. The item's conclusion does not
+move: the log-derived peak is still a LOWER BOUND on the selection
+metric, and the warning to any future read still holds.
 
 ## RYGAR R1 CAMPAIGN 2026-08-26 — EXHIBITION, verdict FAIL
 
@@ -5189,9 +5475,37 @@ frame 59,673 (Mesen back at the title screen). At the end of the tape nes_core
 reaches the ending and Mesen is at the title screen. Mario dies on Mesen inside
 4-4 on a frame he survives on nes_core.
 
+**Forward correction, 2026-09-08, the fifteen agreeing boundaries are byte
+exact.** "8 to 10 differing RAM bytes at those boundary rows" above is an
+artifact of the row alignment the 2026-09-03 run picked, not a property of the
+two cores. That run's sort key ranked alignments on median differing bytes
+before byte-exact rows, so it took offset 0 (2 byte-exact rows, median 476.0)
+over offset +1 (27,714 byte-exact rows, median 468.0). At offset +1 all fifteen
+agreeing level boundaries, 1-1 through 4-3, are byte for byte identical. The 8
+to 10 bytes seen at offset 0 are `$0009` and `$077F` off by one plus SMB's
+7-byte LFSR at `$07A7` to `$07AD` shifted one step, which is a one-frame offset
+visible in the data. The divergent region is unchanged, the tape still does not
+hold past 4-3, and `parity_held` is still `false`. Receipt:
+`docs/receipts/mesen/fork_54536_2026-09-08.md`.
+
+**Forward correction, 2026-09-08, the opermode gloss is inferred.** The frame
+numbers and the raw codes above are exact against
+`docs/receipts/parity/smb_full_2026-09-03/parity_receipt.json`'s
+`gameplay_divergence` (opermode nes_core 1, Mesen 3, sustained from frame
+59,302). The English reading is not receipted at the same strength. README.md
+documents `$0770` as play = 1 and victory = 2, verified empirically, and no
+file in this repo assigns a meaning to opermode 3. Read "Mesen game over" as
+inferred from the value, not as a decoding with a receipt behind it.
+
 **The scope of the standing claim is therefore narrowed: parity verified
 through 4-3, divergent from 4-4, cause not yet attributed to either emulator.**
 The README's FIDELITY paragraph carries the same qualifier.
+
+**Forward correction, 2026-09-08, the last clause of the scope line above is
+superseded.** Parity verified through 4-3 and divergent from 4-4 both stand.
+"Cause not yet attributed to either emulator" does not: the cause is
+attributed, and it is ours. The correction below carries the mechanism and the
+receipt.
 
 The cause is deliberately not attributed. The tape is open loop: 31,202 masks
 found by search against nes_core's own timing, replayed with nothing anchoring
@@ -5200,6 +5514,25 @@ them, and the repo already names that brittleness for Castlevania
 a core fidelity gap produce the same signature here, and nothing in this
 receipt separates them. What is new is where it bites for SMB: 16 minutes in,
 not at a transition, on a death.
+
+**Forward correction, 2026-09-08, the fork is attributed, and it is ours.** The
+divergence past 4-3 is a replay drift in where nes_core ends a frame, not a
+fidelity gap in either core's CPU or PPU. `NESEnvironment::advance_one_frame`
+(`nes_core/src/python.rs:1031`) runs a fixed 29,781 CPU cycles per env step
+while an NTSC frame is 29,780.5, so both the per-frame RAM snapshot and the
+button-mask write creep forward through the PPU frame at 1.5 dots per frame. At
+frame 55,099 the snapshot creeps across the middle of a `JSR`, which is
+cosmetic; at frame ~57,080 the input write creeps across SMB's controller
+strobe, which is not, and from there the open-loop tape is read one game frame
+late and cannot survive. The paragraph above is right that the 2026-09-03
+receipt did not separate a replay drift from a core fidelity gap; a later
+measurement did. Two independent refuters, one reproducing the measurement from
+raw tooling and one checking every hardware claim, both returned
+`refuted: false`. Receipt: `docs/receipts/mesen/fork_54536_2026-09-08.md`. A
+fix is prepared and queued, not landed
+(`docs/receipts/mesen/fork_54536_2026-09-08.diff.txt`);
+`--hw-flags frame_anchor` on its own does not rescue this tape, because its
+31,202 masks were searched against the fixed-cycle frame and are bound to it.
 
 This is not the withdrawn 2026-09-01 Bubble Bobble NOT HELD, which was wrong
 because the tape went to Mesen at the wrong input phase and without the
@@ -5212,6 +5545,18 @@ first; re-scoring row offsets -2 to +2 over all 124,809 rows finds no offset
 that rescues it; and the tape reproduces its own lineage byte-exact at
 `frame_skip=1` against the native `frame_skip=4` replay at all 32 boundaries
 before any Mesen time is spent.
+
+**Forward correction, 2026-09-08, "deterministic across three runs" has no
+receipt.** The committed evidence for this sweep is one pass.
+`parity_receipt.json`'s `phase_sweep` holds 20 rows, 4 phases by 5 row offsets,
+under a single `produced_at_utc` of 2026-09-04T01:43:21Z, and
+`mesen_parity_run.log` carries those same 20 sweep lines once, in order, with
+no repetition. The receipt's own `MANIFEST.md` describes this rule-out as four
+Mesen runs at phases 0, 1, 2 and 3, one per phase, never the same phase
+repeated for a determinism check, and nothing else in the repo states three
+runs of it. Read the sweep as measured once over four phases and five row
+offsets. The phase 1 offset 0 result and the other three rule-outs in this
+paragraph are unaffected.
 
 Receipt: `docs/receipts/parity/smb_full_2026-09-03/` (`parity_receipt.json`
 with `parity_held: false`, `MANIFEST.md`, `SHA256SUMS`, the instantiated Lua

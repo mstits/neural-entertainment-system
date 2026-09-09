@@ -207,7 +207,7 @@ solve:
   #
   # Two honest qualifications (named as follow-up, not fixed here):
   #   1. The ranking heuristic does not uniquely surface 0x0398 as its #1
-  #      pick — it ranks #3 of 5 in foe_hp_candidates (behind addr 238 and
+  #      pick — it ranks #3 of 6 in foe_hp_candidates (behind addr 238 and
   #      158, two zero-page bytes of unknown semantics that also pass the
   #      decrement-consensus gates on this probe budget). The correct
   #      candidate was picked here by cross-referencing the independently-
