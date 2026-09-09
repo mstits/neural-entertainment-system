@@ -1,0 +1,735 @@
+"""Adjudication for registered Zelda Level 1 run 7, by the method section 14 of
+docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md names.
+
+Two modes.
+
+  run7_report.py cell <N> <out_dir> <scratch_dir> <rooms_frame_test.json> <dest.json>
+  run7_report.py adjudicate <run7_receipts_dir> <dest.json>
+
+`cell` writes one cell's report. `adjudicate` reads the six committed cell
+reports and writes the run-level report: Welch's t, the interval, the paired
+differences, F12, F13 and F14.
+
+Three things happen before any run 7 number is produced, in this order, and any
+one of them failing aborts:
+
+  1. The registration's addendum line is parsed out of PREREG_2026-09-09.md.
+     It fixes --room-bias at 0.25 and the registered minimum detectable effect
+     at 5.235315 screens. If the line is absent the script refuses to run,
+     because a run 7 number computed without a fixed bias is not registered.
+  2. Runs 2 to 5 are re-derived from their own committed receipts, by the
+     grouping cell1_report.py.txt used for run 6, and asserted against the
+     registration's table. Run 6's six cells are read from their committed
+     R6-N_report.json files and asserted against the same table.
+  3. The cell's own archive.stats.json key_config is asserted to carry the
+     arm this cell is registered to run: sig_arity 4 and sig_sha 262c5006 on
+     the kept arm, 0 and "" on the deleted arm, room_fp f2783324 on both, and
+     room_index.json's config_sha f2783324. That is the in-artifact proof the
+     change was live in the run rather than only in the launcher's argv.
+
+The sig-collapse factor is computed from the cell's own traces.pkl by the
+stdlib method key_collapse_probe.py.txt uses, with the file's sha256 recorded.
+On a deleted-arm cell it must read exactly 1.00 and the script asserts it.
+
+Nothing here imports scipy or numpy. The t quantile is a bisection on a
+written-out incomplete beta, byte-for-byte the one adjudicate.py.txt used for
+run 6, so run 7's arithmetic has the same derivation as run 6's.
+"""
+import hashlib
+import json
+import math
+import pickle
+import re
+import struct
+import sys
+from collections import deque
+from pathlib import Path
+
+REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+RCPT = REPO / "docs/receipts/zelda_l1"
+PREREG = RCPT / "run7/PREREG_2026-09-09.md"
+
+# ------------------------------------------------------- the registered design
+ROOM_BIAS = "0.25"
+MDE = 5.235315
+KEPT = "configs/zelda_l1_roomgraph_run3.yaml"
+DELETED = "configs/zelda_l1_roomgraph_run7.yaml"
+PROFILE_SHA = {
+    "sig_kept": "abe94813efac98dc24940e864f36cc4f43e6a4f204cb5422c91de6aeb57828e8",
+    "sig_deleted": "4ad2b96c7da9762db3fbbed4d34ffc73f87df1a03d55d29021e5320441c137d3",
+}
+KEY_CONFIG = {"sig_kept": (4, "262c5006"), "sig_deleted": (0, "")}
+ROOM_FP = "f2783324"
+MAX_STEPS = 6000000
+
+# position -> (cell id, arm, seed, profile path)
+DESIGN = {
+    1: ("R7-1", "sig_kept", 1234, KEPT),
+    2: ("R7-2", "sig_deleted", 1234, DELETED),
+    3: ("R7-3", "sig_kept", 5678, KEPT),
+    4: ("R7-4", "sig_deleted", 5678, DELETED),
+    5: ("R7-5", "sig_kept", 9012, KEPT),
+    6: ("R7-6", "sig_deleted", 9012, DELETED),
+}
+
+# ---------------------------------------------- the baselines, asserted first
+BASE_F1B = {"run2_registered": 2, "run3": 3, "run4": 3, "run5": 3}
+BASE_LIT = {"run2_registered": 8, "run3": 8, "run4": 9, "run5": 8}
+BASE_DEPTH = {"run2_registered": (25, 4), "run3": (10, 5), "run4": (10, 6), "run5": (9, 5)}
+BASE_CELLS = {"run3": 28737, "run4": 23358, "run5": 22782}
+IDX60 = {"run2_registered": "room_index.json", "run3": "room_index_min60.json",
+         "run4": "room_index_min60.json", "run5": "room_index_min60.json"}
+# run 6, from section 14's primary table: F1b, cells, depth
+RUN6 = {1: (2, 28614, 4), 2: (7, 34259, 11), 3: (3, 25543, 5),
+        4: (3, 24053, 6), 5: (4, 26874, 5), 6: (3, 27861, 3)}
+RUN6_ARM = {1: "off", 2: "on", 3: "off", 4: "on", 5: "off", 6: "on"}
+
+FAILURES = []
+
+
+def check(name, ok, detail):
+    if not ok:
+        FAILURES.append({"assertion": name, "detail": detail})
+    return ok
+
+
+def must(name, ok, detail):
+    if not ok:
+        raise AssertionError(f"{name}: {detail}")
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------- statistics
+def log_beta(a, b):
+    return math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
+
+
+def betacf(a, b, x):
+    """Continued fraction for the incomplete beta, Lentz's method. Written out
+    rather than imported so the t quantile below has a derivation that does not
+    depend on scipy, which is then cross-checked against scipy."""
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-15:
+            break
+    return h
+
+
+def betainc(a, b, x):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(a * math.log(x) + b * math.log(1.0 - x) - log_beta(a, b))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * betacf(a, b, x) / a
+    return 1.0 - math.exp(b * math.log(1.0 - x) + a * math.log(x)
+                          - log_beta(b, a)) * betacf(b, a, 1.0 - x) / b
+
+
+def t_sf(t, dof):
+    """One-sided upper tail of Student's t."""
+    x = dof / (dof + t * t)
+    p = 0.5 * betainc(dof / 2.0, 0.5, x)
+    return p if t >= 0 else 1.0 - p
+
+
+def t_two_sided_p(t, dof):
+    return 2.0 * t_sf(abs(t), dof)
+
+
+def t_ppf_975(dof):
+    """Bisection on the CDF above. Independent of scipy by construction."""
+    lo, hi = 0.0, 400.0
+    for _ in range(300):
+        mid = 0.5 * (lo + hi)
+        if 1.0 - t_sf(mid, dof) < 0.975:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+
+def sample_sd(xs):
+    m = mean(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+# ---------------------------------------------------- primary and graph reads
+def forward_adj(index):
+    fwd = {}
+    for s_, d in (index.get("adj") or {}).items():
+        for t_ in d:
+            fwd.setdefault(int(s_), set()).add(int(t_))
+    return fwd
+
+
+def bfs(index, root=0):
+    fwd = forward_adj(index)
+    dist = {root: 0}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in fwd.get(u, ()):
+            if v not in dist:
+                dist[v] = dist[u] + 1
+                q.append(v)
+    return dist
+
+
+def at_rest(meta, ordinals):
+    """F1b: distinct meta.bbox points whose two corners are equal."""
+    groups, moving = {}, []
+    for o in ordinals:
+        m = meta.get(str(o))
+        b = tuple(m["bbox"]) if m and m.get("bbox") is not None else None
+        if b is None:
+            continue
+        if b[0] == b[2] and b[1] == b[3]:
+            groups.setdefault((b[0], b[1]), []).append(int(o))
+        else:
+            moving.append(int(o))
+    return len(groups), sorted(groups), sorted(moving)
+
+
+def lit_ordinals(frame_test):
+    return sorted(int(o) for o in (frame_test.get("dungeon_ordinals") or []))
+
+
+# ------------------------------------------------- the registration's own line
+def read_addendum():
+    """Parse --room-bias and the registered MDE out of the registration.
+
+    The draft registered the bias as a branch on run 6's report and said the
+    value is fixed by an addendum line before any run 7 compute. If the line is
+    not in the committed registration this script refuses to run.
+    """
+    must("registration present", PREREG.exists(), str(PREREG))
+    text = PREREG.read_text(encoding="utf-8")
+    m = re.search(r"\*\*`<B6>` is fixed at `--room-bias ([0-9.]+)`\*\*", text)
+    must("addendum line fixing --room-bias present", m is not None,
+         "no '<B6> is fixed at --room-bias ...' line in " + str(PREREG))
+    bias = m.group(1)
+    must("addendum bias is the registered value", bias == ROOM_BIAS,
+         f"registration says {bias}, this script pins {ROOM_BIAS}")
+    m2 = re.search(r"\*\*The registered minimum detectable effect for run 7 is "
+                   r"([0-9.]+) screens\*\*", text)
+    must("addendum line fixing the MDE present", m2 is not None,
+         "no registered minimum detectable effect line in " + str(PREREG))
+    mde = float(m2.group(1))
+    must("addendum MDE is the registered value", abs(mde - MDE) < 1e-9,
+         f"registration says {mde}, this script pins {MDE}")
+    return {"room_bias": bias, "minimum_detectable_effect": mde,
+            "registration": str(PREREG.relative_to(REPO)),
+            "registration_sha256": sha256_file(PREREG)}
+
+
+# ------------------------------------------------------------- the baselines
+def rederive_baselines():
+    """Runs 2 to 5 at their own 60-minute mark, from their own committed files,
+    then run 6's six cells from their own committed reports. Asserted against
+    section 14's table before any run 7 number is written."""
+    out = {}
+    for run in ("run2_registered", "run3", "run4", "run5"):
+        ft = json.loads((RCPT / run / "rooms_frame_test.json").read_text())
+        idx = json.loads((RCPT / run / IDX60[run]).read_text())
+        n60 = len(idx["hashes"])
+        sel = [o for o in lit_ordinals(ft) if o < n60]
+        f1b, pts, moving = at_rest(idx.get("meta") or {}, sel)
+        dist = bfs(idx)
+        reached = {o: dist[o] for o in sel if o in dist}
+        deep = max(reached.items(), key=lambda kv: kv[1]) if reached else (None, None)
+        out[run] = {"n60": n60, "lit_level_1_at_60": len(sel), "F1b_at_60": f1b,
+                    "F1b_points": [list(p) for p in pts], "moving_ordinals": moving,
+                    "deepest_confirmed_ordinal": deep[0],
+                    "deepest_confirmed_distance": deep[1],
+                    "at_rest_lit_ordinals": len(sel) - len(moving),
+                    "ordinals_per_screen": round((len(sel) - len(moving)) / f1b, 4) if f1b else None}
+        must(f"{run} F1b", f1b == BASE_F1B[run], (f1b, BASE_F1B[run]))
+        must(f"{run} lit", len(sel) == BASE_LIT[run], (len(sel), BASE_LIT[run]))
+        must(f"{run} depth", (deep[0], deep[1]) == BASE_DEPTH[run], (deep, BASE_DEPTH[run]))
+
+    for run in ("run4", "run5"):
+        a = json.loads((RCPT / run / f"{run}_report.json").read_text())["at_60_minutes"]
+        must(f"{run} committed report agrees on F1b",
+             a["distinct_at_rest_screens_F1b"] == out[run]["F1b_at_60"], run)
+        must(f"{run} committed report agrees on depth",
+             a["deepest_frame_confirmed_dungeon_room"]["deepest_confirmed_distance"]
+             == out[run]["deepest_confirmed_distance"], run)
+        must(f"{run} committed report agrees on cells", a["cells"] == BASE_CELLS[run], run)
+        out[run]["committed_report_agrees"] = True
+
+    for n, (f1b, cells, depth) in RUN6.items():
+        p = RCPT / f"run6/cell{n}/R6-{n}_report.json"
+        a = json.loads(p.read_text())["at_60_minutes"]
+        got = (a["distinct_at_rest_screens_F1b"], a["cells"],
+               a["deepest_frame_confirmed_dungeon_room"]["deepest_confirmed_distance"])
+        must(f"R6-{n} matches section 14's table", got == (f1b, cells, depth),
+             (got, (f1b, cells, depth)))
+        lit = len(a["lit_level_1_ordinals"])
+        mov = len(a["F1b_moving_ordinals"])
+        out[f"R6-{n}"] = {
+            "arm": RUN6_ARM[n], "F1b_at_60": f1b, "cells": cells, "depth": depth,
+            "lit_level_1_at_60": lit, "moving_ordinals": mov,
+            "at_rest_lit_ordinals": lit - mov,
+            "ordinals_per_screen": round((lit - mov) / f1b, 4),
+        }
+    return out
+
+
+# ------------------------------------------------- the sig-collapse mechanism
+class _NumpyStub:
+    pass
+
+
+def _scalar(dtype, data):
+    d = getattr(dtype, "descr", "<i8")
+    if d in ("<i8", "int64"):
+        return struct.unpack("<q", data)[0]
+    if d in ("<i4", "int32"):
+        return struct.unpack("<i", data)[0]
+    if d in ("<u1", "|u1", "uint8"):
+        return data[0]
+    if d in ("<u2",):
+        return struct.unpack("<H", data)[0]
+    if d in ("<i2",):
+        return struct.unpack("<h", data)[0]
+    if d in ("<f8",):
+        return struct.unpack("<d", data)[0]
+    if d in ("<u8",):
+        return struct.unpack("<Q", data)[0]
+    raise ValueError(d)
+
+
+class _DT:
+    def __init__(self, descr, *a):
+        self.descr = descr
+
+    def __setstate__(self, st):
+        pass
+
+
+class _U(pickle.Unpickler):
+    def find_class(self, mod, name):
+        if mod.startswith("numpy"):
+            if name == "scalar":
+                return _scalar
+            if name == "dtype":
+                return _DT
+            if name == "_reconstruct":
+                return lambda *a, **k: None
+            if name == "ndarray":
+                return _NumpyStub
+        return super().find_class(mod, name)
+
+
+def sig_collapse(traces_path):
+    """distinct keys / distinct keys with the sig slot zeroed, by the stdlib
+    method key_collapse_probe.py.txt uses. Key layout, go_explore_solve.py:560
+    and :5588: (sect, tb, kk, psig, loops, route_sig, area, hp, sig, y_band, gx),
+    so the sig slot is index 8, which is key[-3]."""
+    with open(traces_path, "rb") as f:
+        traces = _U(f).load()
+    keys = [tuple(k) for k in traces.keys()]
+    distinct = set(keys)
+    zeroed = set()
+    sigs = set()
+    for k in keys:
+        sect, tb, kk, psig, loops, rs, area, hp, sig, yb, gx = k
+        sigs.add(sig)
+        zeroed.add((sect, tb, kk, tuple(psig), loops, tuple(rs), area, hp, 0, yb, gx))
+    return {
+        "traces_pkl": str(traces_path),
+        "traces_pkl_sha256": sha256_file(traces_path),
+        "keys": len(keys),
+        "distinct_keys": len(distinct),
+        "distinct_keys_sig_zeroed": len(zeroed),
+        "factor": round(len(distinct) / len(zeroed), 4),
+        "distinct_sig_values": len(sigs),
+    }
+
+
+# ------------------------------------------------------------------ cell mode
+def cell_mode(argv):
+    n = int(argv[0])
+    out_dir, scratch, ft_path, dest = (Path(a) for a in argv[1:5])
+    cid, arm, seed, profile = DESIGN[n]
+
+    addendum = read_addendum()          # refuses to run without the fixed bias
+    baselines = rederive_baselines()    # asserts before anything below runs
+
+    stats = json.loads((out_dir / "archive.stats.json").read_text())
+    kc = stats.get("key_config") or {}
+    want_arity, want_sha = KEY_CONFIG[arm]
+    must(f"{cid} key_config.sig_arity", kc.get("sig_arity") == want_arity,
+         (kc.get("sig_arity"), want_arity))
+    must(f"{cid} key_config.sig_sha", kc.get("sig_sha") == want_sha,
+         (kc.get("sig_sha"), want_sha))
+    must(f"{cid} key_config.room_fp", kc.get("room_fp") == ROOM_FP,
+         (kc.get("room_fp"), ROOM_FP))
+
+    idx = json.loads((out_dir / "room_index.json").read_text())
+    must(f"{cid} room_index config_sha", idx.get("config_sha") == ROOM_FP,
+         (idx.get("config_sha"), ROOM_FP))
+
+    seed_txt = (scratch / "seed.txt").read_text()
+    fields = dict(l.split(" ", 1) for l in seed_txt.splitlines() if " " in l)
+    must(f"{cid} seed.txt seed", fields.get("seed", "").strip() == str(seed),
+         (fields.get("seed"), seed))
+    must(f"{cid} seed.txt room_bias", fields.get("room_bias", "").strip() == ROOM_BIAS,
+         (fields.get("room_bias"), ROOM_BIAS))
+    must(f"{cid} seed.txt profile_path", fields.get("profile_path", "").strip() == profile,
+         (fields.get("profile_path"), profile))
+    must(f"{cid} seed.txt profile_sha256",
+         fields.get("profile_sha256", "").strip() == PROFILE_SHA[arm],
+         (fields.get("profile_sha256"), PROFILE_SHA[arm]))
+
+    rows = [json.loads(l) for l in (out_dir / "progress.jsonl").read_text().splitlines() if l.strip()]
+    final = rows[-1]
+    ft = json.loads(ft_path.read_text())
+    meta = idx.get("meta") or {}
+    nord = len(idx["hashes"])
+
+    sel = [o for o in lit_ordinals(ft) if o < nord]
+    f1b, pts, moving = at_rest(meta, sel)
+
+    dist = bfs(idx)
+    reached = {o: dist[o] for o in sel if o in dist}
+    deep_ord, deep_d = max(reached.items(), key=lambda kv: kv[1]) if reached else (None, None)
+    hashes = idx["hashes"]
+    deep_hash = hashes[deep_ord] if deep_ord is not None and deep_ord < len(hashes) else None
+
+    collapse = sig_collapse(out_dir / "traces.pkl")
+    if arm == "sig_deleted":
+        must(f"{cid} sig collapse is exactly 1.00 on the deleted arm",
+             collapse["distinct_keys"] == collapse["distinct_keys_sig_zeroed"],
+             (collapse["distinct_keys"], collapse["distinct_keys_sig_zeroed"]))
+        must(f"{cid} exactly one sig value on the deleted arm",
+             collapse["distinct_sig_values"] == 1, collapse["distinct_sig_values"])
+
+    picks = final.get("router_picks")
+    injected = final.get("route_macros_injected")
+    if picks:
+        ratio = injected / picks
+        band = ">=0.5" if ratio >= 0.5 else ("<=0.05" if ratio <= 0.05 else "between")
+        reading = {">=0.5": "the near test is not the binding constraint",
+                   "<=0.05": "the near test is selective and S-8's near claim does not hold at near: 24",
+                   "between": "reported as measured, with no verdict either way"}[band]
+    else:
+        ratio, band = None, "undefined"
+        reading = ("router_picks is 0. Every run 7 cell runs at --room-bias 0.25, "
+                   "so a 0 here is a defect and not the router-off arm.")
+
+    ended_on = "clock" if final.get("steps", 0) < MAX_STEPS else "step_ceiling"
+
+    la = [l for l in (scratch / "loadavg_timeline.txt").read_text().splitlines()
+          if l.strip() and not l.startswith("#")]
+    one_min = []
+    for l in la:
+        try:
+            one_min.append(float(l.split("{")[1].split()[0]))
+        except (IndexError, ValueError):
+            pass
+
+    at_rest_lit = len(sel) - len(moving)
+    report = {
+        "run": "zelda_l1 run 7",
+        "cell": cid,
+        "position": n,
+        "arm": arm,
+        "seed": seed,
+        "room_bias": float(ROOM_BIAS),
+        "minutes": 60,
+        "workers": 8,
+        "max_steps": MAX_STEPS,
+        "profile": profile,
+        "profile_sha256": PROFILE_SHA[arm],
+        "solver_sha256": fields.get("solver_sha256", "").strip(),
+        "repo_commit": fields.get("repo_commit", "").strip(),
+        "registration_addendum": addendum,
+        "out_dir": str(out_dir),
+        "scratch_dir": str(scratch),
+        "progress_rows": len(rows),
+        "progress_sha256": sha256_file(out_dir / "progress.jsonl"),
+        "room_index_sha256": sha256_file(out_dir / "room_index.json"),
+        "rooms_frame_test_sha256": sha256_file(ft_path),
+        "seed_txt_sha256": sha256_file(scratch / "seed.txt"),
+        "key_config_asserted": kc,
+        "baselines_rederived_from_committed_receipts": baselines,
+        "at_60_minutes": {
+            "note": ("a 60-minute cell's end-of-run index IS its 60-minute index, "
+                     "so no room_index_min60.json snapshot is taken and no ordinal's "
+                     "bbox can grow after the mark"),
+            "progress_row": final,
+            "elapsed_s": final.get("elapsed_s"),
+            "ended_on": ended_on,
+            "cells": final.get("cells"),
+            "ordinals_reported": final.get("rooms"),
+            "ordinals_from_index": nord,
+            "graph_from_index": {
+                "root_ordinal": 0,
+                "n_ordinals": nord,
+                "reached_directed": len(dist),
+                "depth_directed": max(dist.values()) if dist else None,
+            },
+            "deepest_frame_confirmed_dungeon_room": {
+                "deepest_confirmed_ordinal": deep_ord,
+                "deepest_confirmed_distance": deep_d,
+                "deepest_confirmed_room_hash": deep_hash,
+                "confirmed_ordinals_reached_from_root": sorted(reached),
+                "confirmed_ordinals_not_reached": sorted(set(sel) - set(reached)),
+            },
+            "distinct_lit_level_1_ordinals_by_end_of_run_frame_test": len(sel),
+            "lit_level_1_ordinals": sel,
+            "distinct_at_rest_screens_F1b": f1b,
+            "F1b_points": [list(p) for p in pts],
+            "F1b_moving_ordinals": moving,
+            "at_rest_lit_ordinals": at_rest_lit,
+            "ordinals_per_screen": round(at_rest_lit / f1b, 4) if f1b else None,
+            "sig_collapse": collapse,
+            "inventory_histogram": ft.get("inventory_histogram"),
+            "router_picks": picks,
+            "route_macros_injected": injected,
+            "s8_near_side_share_proxy": {
+                "ratio": ratio, "band": band, "registered_reading": reading,
+            },
+            "one_way_door_kills": final.get("one_way_door_kills"),
+            "death_kills": final.get("death_kills"),
+            "telemetry": {k: final.get(k) for k in (
+                "rooms", "edges_pan", "edges_fade", "warps_vetoed", "aliased", "artic",
+                "room_edges_committed", "room_edges_dropped", "room_cap_hits",
+                "settle_rejects", "steps", "sps", "rooms_flat_windows",
+                "sel_deep", "max_area", "solutions", "door_macros_injected",
+                "router_picks", "route_macros_injected")},
+        },
+        "loadavg_1min": {
+            "samples": len(one_min),
+            "min": min(one_min) if one_min else None,
+            "max": max(one_min) if one_min else None,
+            "mean": round(sum(one_min) / len(one_min), 4) if one_min else None,
+        },
+    }
+    Path(dest).write_text(json.dumps(report, indent=2) + "\n")
+
+    a = report["at_60_minutes"]
+    print("addendum:", json.dumps(addendum))
+    print("baselines asserted:", json.dumps(
+        {r: (v.get("lit_level_1_at_60"), v.get("F1b_at_60"), v.get("deepest_confirmed_distance") or v.get("depth"))
+         for r, v in baselines.items()}))
+    print(f"{cid} arm={arm} seed={seed} room_bias={ROOM_BIAS} profile={profile}")
+    print(f"{cid} key_config asserted {kc.get('sig_arity')} {kc.get('sig_sha')!r} room_fp={kc.get('room_fp')}")
+    print(f"{cid} elapsed_s={a['elapsed_s']} ended_on={ended_on} steps={final.get('steps')} sps={final.get('sps')}")
+    print(f"{cid} PRIMARY F1b={a['distinct_at_rest_screens_F1b']} points={a['F1b_points']}")
+    print(f"{cid} lit LEVEL-1 ordinals={len(sel)} {sel}")
+    print(f"{cid} deepest confirmed ordinal={deep_ord} distance={deep_d}")
+    print(f"{cid} cells={a['cells']} router_picks={picks} route_macros_injected={injected}")
+    print(f"{cid} sig collapse {collapse['distinct_keys']} -> {collapse['distinct_keys_sig_zeroed']} "
+          f"factor {collapse['factor']}x sig values {collapse['distinct_sig_values']}")
+    print(f"{cid} S-8 proxy ratio={ratio} band={band}")
+
+
+# ------------------------------------------------------------ adjudicate mode
+def adjudicate_mode(argv):
+    root, dest = Path(argv[0]), Path(argv[1])
+    addendum = read_addendum()
+    baselines = rederive_baselines()
+
+    cells = {}
+    for n, (cid, arm, seed, profile) in DESIGN.items():
+        p = root / f"cell{n}" / f"{cid}_report.json"
+        must(f"{cid} report present", p.exists(), str(p))
+        d = json.loads(p.read_text())
+        must(f"{cid} arm", d["arm"] == arm, (d["arm"], arm))
+        must(f"{cid} seed", d["seed"] == seed, (d["seed"], seed))
+        must(f"{cid} room_bias", str(d["room_bias"]) == str(float(ROOM_BIAS)),
+             (d["room_bias"], ROOM_BIAS))
+        cells[n] = d
+
+    solver = {cells[n].get("solver_sha256") for n in DESIGN}
+    must("one solver digest across all six cells", len(solver) == 1, sorted(solver))
+    kept = [cells[n]["at_60_minutes"]["distinct_at_rest_screens_F1b"] for n in (1, 3, 5)]
+    deleted = [cells[n]["at_60_minutes"]["distinct_at_rest_screens_F1b"] for n in (2, 4, 6)]
+    kept_cells = [cells[n]["at_60_minutes"]["cells"] for n in (1, 3, 5)]
+    deleted_cells = [cells[n]["at_60_minutes"]["cells"] for n in (2, 4, 6)]
+
+    mk, md = mean(kept), mean(deleted)
+    sk, sd_ = sample_sd(kept), sample_sd(deleted)
+    diff = md - mk
+
+    degenerate = {
+        "all_six_the_same": len(set(kept + deleted)) == 1,
+        "both_arm_sds_zero": sk == 0.0 and sd_ == 0.0,
+        "exactly_one_arm_sd_zero": (sk == 0.0) != (sd_ == 0.0),
+    }
+    degenerate["mode"] = ("all-six-equal" if degenerate["all_six_the_same"]
+                          else "both-sds-zero" if degenerate["both_arm_sds_zero"]
+                          else "one-sd-zero" if degenerate["exactly_one_arm_sd_zero"]
+                          else "non-degenerate")
+
+    welch = None
+    ci = None
+    if not degenerate["all_six_the_same"] and not degenerate["both_arm_sds_zero"]:
+        se = math.sqrt(sd_ ** 2 / 3 + sk ** 2 / 3)
+        num = (sd_ ** 2 / 3 + sk ** 2 / 3) ** 2
+        den = (sd_ ** 2 / 3) ** 2 / 2 + (sk ** 2 / 3) ** 2 / 2
+        dof = num / den
+        t = diff / se
+        q = t_ppf_975(dof)
+        welch = {"se": se, "t": t, "dof": dof, "p_two_sided": t_two_sided_p(t, dof),
+                 "t_quantile_0975": q}
+        ci = [diff - q * se, diff + q * se]
+
+    d_i = [deleted[i] - kept[i] for i in range(3)]
+    paired = {"differences": d_i, "mean": mean(d_i)}
+    if len(set(d_i)) > 1:
+        sdd = sample_sd(d_i)
+        se_d = sdd / math.sqrt(3)
+        td = paired["mean"] / se_d
+        qd = t_ppf_975(2)
+        paired.update({"sd": sdd, "se": se_d, "t": td, "dof": 2,
+                       "p_two_sided": t_two_sided_p(td, 2),
+                       "ci95": [paired["mean"] - qd * se_d, paired["mean"] + qd * se_d]})
+
+    f12 = {"registered_wording": (
+        "If the 95 percent confidence interval on mean_deleted - mean_kept in the "
+        "primary has an upper bound strictly below +1.0 screens, deleting the axis "
+        "is refuted for this target on a 60-minute clock at --room-bias 0.25."),
+        "readable": ci is not None and degenerate["mode"] in ("non-degenerate", "one-sd-zero"),
+        "ci95": ci, "threshold_upper_bound": 1.0,
+        "fired": bool(ci is not None and ci[1] < 1.0)}
+    f12["verdict"] = ("NOT READ, degenerate primary" if not f12["readable"]
+                      else "FIRED" if f12["fired"] else "NOT FIRED")
+
+    f13 = {"registered_wording": (
+        "If any deleted-arm cell reads fewer primary screens than every kept-arm "
+        "cell, min(deleted) < min(kept), the deletion is not credited."),
+        "min_deleted": min(deleted), "min_kept": min(kept),
+        "deleted_values": deleted, "kept_values": kept,
+        "fired": min(deleted) < min(kept)}
+    f13["verdict"] = "FIRED" if f13["fired"] else "NOT FIRED"
+
+    floor = min(kept_cells)
+    absent = [DESIGN[n][0] for n in (2, 4, 6)
+              if cells[n]["at_60_minutes"]["cells"] >= floor]
+    f14 = {"registered_wording": (
+        "If any deleted-arm cell's cells at 60 minutes is not below min(cells) over "
+        "the three kept-arm cells, the archive did not collapse live."),
+        "kept_cells": kept_cells, "deleted_cells": deleted_cells,
+        "kept_floor": floor, "mechanism_absent_cells": absent,
+        "key_config_of_absent_cells": {
+            DESIGN[n][0]: cells[n]["key_config_asserted"]
+            for n in (2, 4, 6) if DESIGN[n][0] in absent},
+        "fired": bool(absent)}
+    f14["verdict"] = "FIRED" if f14["fired"] else "NOT FIRED"
+
+    report = {
+        "run": "zelda_l1 run 7",
+        "ledger_line": "EXHIBITION",
+        "registration_addendum": addendum,
+        "solver_sha256_across_cells": sorted(x for x in solver if x),
+        "baselines_rederived_before_any_run7_number": baselines,
+        "primary": {
+            "definition": ("distinct at-rest lit LEVEL-1 screens at 60 minutes, "
+                           "F1b, by the run 4 frame test"),
+            "cell_values": {DESIGN[n][0]: cells[n]["at_60_minutes"]["distinct_at_rest_screens_F1b"]
+                            for n in DESIGN},
+            "arm_kept": {"cells": ["R7-1", "R7-3", "R7-5"], "values": kept,
+                         "mean": mk, "sd": sk},
+            "arm_deleted": {"cells": ["R7-2", "R7-4", "R7-6"], "values": deleted,
+                            "mean": md, "sd": sd_},
+            "difference_deleted_minus_kept": diff,
+            "degeneracy": degenerate,
+            "welch": welch,
+            "ci95": ci,
+            "paired_secondary": paired,
+            "registered_minimum_detectable_effect": MDE,
+        },
+        "mechanism": {
+            "cells_by_cell": {DESIGN[n][0]: cells[n]["at_60_minutes"]["cells"] for n in DESIGN},
+            "sig_collapse_by_cell": {DESIGN[n][0]: cells[n]["at_60_minutes"]["sig_collapse"]
+                                     for n in DESIGN},
+        },
+        "secondaries": {
+            "depth": {DESIGN[n][0]: cells[n]["at_60_minutes"]
+                      ["deepest_frame_confirmed_dungeon_room"]["deepest_confirmed_distance"]
+                      for n in DESIGN},
+            "ordinals_per_screen": {DESIGN[n][0]: cells[n]["at_60_minutes"]["ordinals_per_screen"]
+                                    for n in DESIGN},
+            "one_way_door_kills": {DESIGN[n][0]: cells[n]["at_60_minutes"]["one_way_door_kills"]
+                                   for n in DESIGN},
+            "s8_proxy": {DESIGN[n][0]: cells[n]["at_60_minutes"]["s8_near_side_share_proxy"]
+                         for n in DESIGN},
+            "inventory_histogram": {DESIGN[n][0]: cells[n]["at_60_minutes"]["inventory_histogram"]
+                                    for n in DESIGN},
+        },
+        "falsifiers": {"F12": f12, "F13": f13, "F14": f14},
+        "verdicts": {"F12": f12["verdict"], "F13": f13["verdict"], "F14": f14["verdict"]},
+        "failed_assertions": FAILURES,
+        "status": "OK" if not FAILURES else "FAILED",
+    }
+    dest.write_text(json.dumps(report, indent=2) + "\n")
+
+    print("addendum:", json.dumps(addendum))
+    print("kept   ", kept, "mean", round(mk, 6), "sd", round(sk, 6))
+    print("deleted", deleted, "mean", round(md, 6), "sd", round(sd_, 6))
+    print("difference deleted - kept =", round(diff, 6))
+    if welch:
+        print("welch t=%.6f dof=%.6f p=%.6f" % (welch["t"], welch["dof"], welch["p_two_sided"]))
+        print("ci95 = [%.6f, %.6f]  registered MDE = %.6f" % (ci[0], ci[1], MDE))
+    print("paired", paired["differences"], "mean", round(paired["mean"], 6))
+    print("cells kept   ", kept_cells)
+    print("cells deleted", deleted_cells)
+    for k, v in report["verdicts"].items():
+        print(k, v)
+    print("status", report["status"], "failed assertions", len(FAILURES))
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("cell", "adjudicate"):
+        raise SystemExit(__doc__)
+    if sys.argv[1] == "cell":
+        cell_mode(sys.argv[2:])
+    else:
+        adjudicate_mode(sys.argv[2:])
+
+
+if __name__ == "__main__":
+    main()

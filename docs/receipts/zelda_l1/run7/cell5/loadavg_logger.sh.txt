@@ -1,0 +1,8 @@
+#!/bin/zsh
+# Appends a loadavg reading every PERIOD seconds until killed.
+# Byte-for-byte the logger run 5 committed as loadavg_logger.sh.txt.
+DEST="$1"; PERIOD="${2:-300}"
+while true; do
+  print -r -- "$(date -u +%FT%TZ) $(sysctl -n vm.loadavg)" >> "$DEST"
+  sleep "$PERIOD"
+done
