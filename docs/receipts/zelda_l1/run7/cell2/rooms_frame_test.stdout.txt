@@ -1,0 +1,46 @@
+{
+  "index": "/Volumes/backup 2026/agent-scratch/zelda-run7-2026-09-09/cell2/run7/R7-2/room_index.json",
+  "index_sha256": "d5089082473f3c2cf22ee1508017a2db296aa6d80096faade0d41e7a90d3fcab",
+  "root_state_sha256": "528dfbfdbd355980c1f7a2b2466b199cba41ba7539208ff29ee621ad83bc24f0",
+  "root_inventory_key": [
+    "0",
+    "0",
+    "0",
+    "2424",
+    "2424"
+  ],
+  "n_ordinals_in_index": 14,
+  "n_exemplar_blobs": 16,
+  "n_ordinals_with_a_frame_read": 10,
+  "n_unattributed_blobs": 0,
+  "n_ordinals_reading_as_dungeon": 9,
+  "game_over_ordinals": [
+    6
+  ],
+  "overworld_ordinals": [],
+  "dungeon_ordinals": [
+    0,
+    2,
+    3,
+    4,
+    5,
+    9,
+    10,
+    11,
+    12
+  ],
+  "non_dungeon_ordinals": [
+    6
+  ],
+  "label_histogram": {
+    "LEVEL.1": 10
+  },
+  "map_panel_sig_histogram": {
+    "5152": 10
+  },
+  "distinct_inventory_readings": 1,
+  "inventory_histogram": {
+    "[\"0\", \"0\", \"0\", \"2424\", \"2424\"]": 10
+  },
+  "inventory_events_vs_root": 0
+}

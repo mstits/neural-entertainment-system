@@ -1,0 +1,11 @@
+addendum: {"room_bias": "0.25", "minimum_detectable_effect": 5.235315, "registration": "docs/receipts/zelda_l1/run7/PREREG_2026-09-09.md", "registration_sha256": "7b6a939e739662b9d96f42e828b3acb0fb67feb6230553fabe26b8da1bf6ea3a"}
+baselines asserted: {"run2_registered": [8, 2, 4], "run3": [8, 3, 5], "run4": [9, 3, 6], "run5": [8, 3, 5], "R6-1": [7, 2, 4], "R6-2": [32, 7, 11], "R6-3": [9, 3, 5], "R6-4": [10, 3, 6], "R6-5": [13, 4, 5], "R6-6": [8, 3, 3]}
+R7-2 arm=sig_deleted seed=1234 room_bias=0.25 profile=configs/zelda_l1_roomgraph_run7.yaml
+R7-2 key_config asserted 0 '' room_fp=f2783324
+R7-2 elapsed_s=3600 ended_on=clock steps=5400560 sps=1500
+R7-2 PRIMARY F1b=3 points=[[-256, -724], [0, -724], [256, -724]]
+R7-2 lit LEVEL-1 ordinals=9 [0, 2, 3, 4, 5, 9, 10, 11, 12]
+R7-2 deepest confirmed ordinal=11 distance=6
+R7-2 cells=5465 router_picks=20938 route_macros_injected=24315
+R7-2 sig collapse 5465 -> 5465 factor 1.0x sig values 1
+R7-2 S-8 proxy ratio=1.1612857006399848 band=>=0.5
