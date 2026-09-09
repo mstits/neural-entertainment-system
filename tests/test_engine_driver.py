@@ -137,6 +137,67 @@ def test_unknown_process_table_is_treated_as_busy(monkeypatch):
     assert ed.emulator_busy() == -1
 
 
+def test_emulator_busy_ignores_a_shell_that_quotes_the_solver_word(monkeypatch):
+    """Catches: substring matching restored in emulator_busy().
+
+    On 2026-09-08 a busy check built from bare substrings refused a quiet
+    box on twelve rows that were one zsh quoting `go_explore_solve`
+    inside a `ps | grep` line. The engine reads the same table. Under
+    substring matching the first assertion returns 38013 instead of None
+    and the engine sits idle for as long as that shell lives. The second
+    half proves the check still sees a real trainer, so "always None" is
+    not a passing implementation either.
+    """
+    zsh = ("/bin/zsh -c source /Users/x/snap.sh 2>/dev/null || true && "
+           "eval 'sleep 590; ps -axo pid=,command= | grep go_explore_solve'"
+           " && train_game hazard_collect")
+    assert "go_explore_solve" in zsh and "train_game" in zsh
+    quiet = [(38013, zsh), (38014, "/bin/zsh -l")]
+    monkeypatch.setattr(ed.proc_shape, "ps_rows", lambda run=None: list(quiet))
+    assert ed.emulator_busy() is None
+
+    live = quiet + [(4242,
+                     ".venv/bin/python scripts/train_game.py --level 2-1")]
+    monkeypatch.setattr(ed.proc_shape, "ps_rows", lambda run=None: list(live))
+    assert ed.emulator_busy() == 4242
+
+
+def test_the_engine_holds_every_action_while_the_box_is_held(monkeypatch):
+    """Catches: the box-lock consult deleted from plan().
+
+    On 2026-09-02 the launchd tick started a full-suite pytest nine
+    minutes into a wave that owned the machine: the process table was
+    quiet between two of the wave's own runs, so the only check the
+    engine had said "free". Without the consult, plan() returns an action
+    while a foreign holder is live and the third assertion fails. The
+    first plan() call, with no holder, proves there is work to schedule,
+    so a plan() that returned None unconditionally would fail too.
+    """
+    assert ed.box_lock is not None, \
+        "src/utils/box_lock.py must be landed before this consult works"
+    monkeypatch.setattr(ed, "emulator_busy", lambda: None)
+    state = {"completed": {}, "attempts": {}, "last_run": {}}
+
+    monkeypatch.setattr(ed.box_lock, "holder", lambda *a, **k: None)
+    assert ed.plan(dict(state)) is not None
+
+    held = ed.box_lock.Holder(
+        pid=os.getpid() + 1, pid_start="2026-09-09T16:00:00",
+        owner="R7-3", kind="registered-run", reason="zelda l1 cell 3",
+        since="2026-09-09T16:00:00", until="2026-09-09T17:25:00",
+        cmd="scripts/go_explore_solve.py --level 1", path=Path("/tmp/box"))
+    monkeypatch.setattr(ed.box_lock, "holder", lambda *a, **k: held)
+    assert ed.plan(dict(state)) is None
+
+    rows = [json.loads(ln) for ln in ed.JOURNAL.read_text().splitlines()
+            if ln.strip()]
+    deferred = [r for r in rows if r.get("type") == "plan_deferred"]
+    assert deferred, rows
+    assert deferred[-1]["owner"] == "R7-3"
+    assert deferred[-1]["kind"] == "registered-run"
+    assert deferred[-1]["reason"] == "zelda l1 cell 3"
+
+
 # ---- circuit breaker, caps, floors ----
 
 def test_circuit_breaker_blocks_after_consecutive_failures(monkeypatch):

@@ -54,6 +54,25 @@ from pathlib import Path
 from typing import Any, Optional
 
 REPO = Path(__file__).resolve().parent.parent
+
+# Run as a script (`python scripts/engine_driver.py`) only `scripts/` is on
+# sys.path, so the repo root goes on before the shared utilities import.
+# launch() and one other site already do this lazily; these two are needed
+# at module scope.
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from src.utils import proc_shape  # noqa: E402
+
+try:
+    from src.utils import box_lock  # noqa: E402
+except ImportError:
+    # The box lock lands in its own commit. Absent, plan() cannot consult
+    # it; test_the_engine_holds_every_action_while_the_box_is_held patches
+    # box_lock.holder and fails here rather than letting the consult
+    # become a silent no-op.
+    box_lock = None  # type: ignore[assignment]
+
 ENGINE_DIR = REPO / "runs" / "engine"
 JOURNAL = ENGINE_DIR / "journal.jsonl"
 STATE_PATH = ENGINE_DIR / "state.json"
@@ -146,28 +165,21 @@ def emulator_busy() -> Optional[int]:
     Trusting the state file here would let one crash leave the engine
     convinced the machine is busy forever.
     """
-    pats = ("run_online_campaign", "train_game", "go_explore_solve",
-            "hazard_collect", "replay_sweep", "eval_game", "soak_harness")
-    try:
-        out = subprocess.run(["ps", "-axo", "pid=,command="],
-                             capture_output=True, text=True, timeout=20)
-    except (subprocess.SubprocessError, OSError):
-        # Unknown is treated as BUSY, never as free. Catching OSError
-        # matters as much as SubprocessError: if `ps` cannot be executed
-        # at all the tick would otherwise raise, and an engine that dies
-        # on an unreadable process table is an engine that does nothing
-        # for the rest of the three weeks.
+    rows = proc_shape.ps_rows()
+    if rows is None:
+        # Unknown is treated as BUSY, never as free. proc_shape.ps_rows
+        # returns None for every way `ps` can fail to be read, including
+        # not being executable at all: an engine that dies on an
+        # unreadable process table is an engine that does nothing for the
+        # rest of the three weeks.
         return -1
-    me = os.getpid()
-    for line in out.stdout.splitlines():
-        pid_s, _, cmd = line.strip().partition(" ")
-        if not pid_s.isdigit() or int(pid_s) == me:
-            continue
-        if "engine_driver" in cmd:
-            continue
-        if any(p in cmd for p in pats):
-            return int(pid_s)
-    return None
+    # The kinds are the seven scripts the old substring list named,
+    # grouped by what they are. `engine` is deliberately not among them,
+    # which is what the old `if "engine_driver" in cmd: continue` did, and
+    # `suite` is not either: a suite check is token-bound, not physics.
+    hits = proc_shape.busy(rows, kinds=("solver", "trainer", "campaign"),
+                           exclude_pids=(os.getpid(),))
+    return hits[0][0] if hits else None
 
 
 def disk_free_gb(path: Path = REPO) -> float:
@@ -791,6 +803,19 @@ def plan(state: dict, repo: Path = REPO,
           crowding out everything above it once there is genuinely
           nothing else to do.
     """
+    # Before anything is scheduled: does someone else own the machine?
+    # A registered run holds a box lock outside every checkout. On
+    # 2026-09-02 the launchd tick started a full-suite pytest nine
+    # minutes into a wave that had the box; the engine could not see the
+    # hold because the only thing it looked at was the process table, and
+    # a wave between two of its own runs is a quiet process table.
+    held = box_lock.holder() if box_lock is not None else None
+    if held is not None and held.pid != os.getpid():
+        journal({"type": "plan_deferred", "owner": held.owner,
+                 "kind": held.kind, "reason": held.reason,
+                 "pid": held.pid})
+        return None
+
     done = state.get("completed", {})
     skipped: list[str] = []
 
