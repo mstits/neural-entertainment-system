@@ -18,6 +18,15 @@ Grows across pieces (a)-(f); tonight it carries the two entries piece
 (a) contributes (archive_verdict, campaign_verdict), the one entry
 piece (f) contributes (wrongful_reset), and the one entry piece (d)
 contributes (forge_gate).
+
+Piece (d)'s gate carries three entries rather than one, because one
+pair cannot observe every branch of a multi-way verdict: ``forge_gate``
+keyed on the MECHANISM_VALIDATED reading, ``forge_gate.stage1`` keyed
+on the stage-1 VOID a corruption that skips stage 1 would hide, and
+``forge_gate.interval`` keyed on MECHANISM_INDETERMINATE, which is the
+verdict the interval rule added on 2026-09-08 and which neither of the
+other two can see: a rule that never returns it still reports VALIDATED
+on the positive fixture and VOID on the INERT one.
 """
 from __future__ import annotations
 
@@ -152,6 +161,48 @@ def _forge_gate_stage1_armed_negative() -> dict:
     return _forge_gate_positive()
 
 
+#: cv_hall's registered floor and its time-averaged mean, and a
+#: 7-block pattern whose sample sd is exactly the floor. The two
+#: fixtures below differ only in where the pilot arm's mean sits.
+_DELTA_MIN = 179.1446
+_MEAN_S = 3174.9176
+_UNIT = (-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0)
+_UNIT_SD = (sum(z * z for z in _UNIT) / (len(_UNIT) - 1)) ** 0.5
+
+
+def _interval_blocks(mean: float) -> list:
+    return [mean + _DELTA_MIN * (z / _UNIT_SD) for z in _UNIT]
+
+
+def _forge_gate_interval_reading(pilot_mean: float) -> dict:
+    proposal = {"gate": {"stage2": {"metric": "cells_time_averaged",
+                                     "rule": "interval",
+                                     "delta_min": _DELTA_MIN,
+                                     "vs": "matched_control"}}}
+    pilot = {"n_obs": 7, "block_values": _interval_blocks(pilot_mean),
+             "stage3_true": False}
+    control = {"n_obs": 7, "block_values": _interval_blocks(_MEAN_S),
+               "stage3_true": False}
+    return forge_gate(proposal, pilot, control)
+
+
+def _forge_gate_interval_positive() -> dict:
+    """A true gap of exactly ``delta_min`` over 7 blocks an arm: the
+    interval [-29.49, 387.78] straddles the floor, so the verdict is
+    MECHANISM_INDETERMINATE. Depends on the real interval arithmetic,
+    not a hardcoded answer -- see tests/test_forge_interval.py and
+    tests/test_forge_loop.py for the same reading's revert-verify."""
+    return _forge_gate_interval_reading(_MEAN_S + _DELTA_MIN)
+
+
+def _forge_gate_interval_negative() -> dict:
+    """A 3 sigma gap: the interval [328.80, 746.07] lies wholly above
+    the floor, so this reads MECHANISM_VALIDATED and never
+    MECHANISM_INDETERMINATE -- the polarity partner the entry needs so
+    it can fail as well as pass."""
+    return _forge_gate_interval_reading(_MEAN_S + 3.0 * _DELTA_MIN)
+
+
 #: (file, func) -> (verdict key, target value, positive case, negative case).
 #: `positive()[key] == target` and `negative()[key] != target` must both
 #: hold, proven fresh on every run (test_forge_registry_entries_report_
@@ -177,6 +228,15 @@ FORGE_REGISTRY = {
     ("src/forge/loop.py", "forge_gate.stage1"): (
         "stage1", "VOID", _forge_gate_stage1_inert_positive,
         _forge_gate_stage1_armed_negative),
+    # The third verdict, registered separately for the same reason
+    # stage 1 is: neither entry above can observe a rule that has
+    # stopped being able to return MECHANISM_INDETERMINATE. A gate
+    # that collapsed the straddle branch back into MECHANISM_FAIL
+    # still yields MECHANISM_VALIDATED on the positive fixture and
+    # VOID on the INERT one, and both entries above would pass.
+    ("src/forge/loop.py", "forge_gate.interval"): (
+        "verdict", "MECHANISM_INDETERMINATE", _forge_gate_interval_positive,
+        _forge_gate_interval_negative),
 }
 
 

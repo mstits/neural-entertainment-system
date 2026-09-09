@@ -189,7 +189,9 @@ def _write_root_state(tmp_path: Path, content: bytes = b"root-state-v1") -> tupl
 def _make_plan(tmp_path: Path, script: Path, *, wall_id="gate_wall",
                cycle_id="cycle_0", max_secs=30.0, max_steps=2_000_000,
                grant_entry=GRANT_ENTRY, inject=False,
-               root_state_path=None, root_state_sha=None, out=None):
+               root_state_path=None, root_state_sha=None, out=None,
+               grant_blocks_allowed=5, grant_wall_dir=None,
+               grant_blocks_in_flight=0):
     out_dir = Path(out) if out is not None else tmp_path / "out"
     cmd = [sys.executable, str(script), "--out", str(out_dir)]
     if root_state_path is not None:
@@ -204,6 +206,17 @@ def _make_plan(tmp_path: Path, script: Path, *, wall_id="gate_wall",
         # into the real tree's runs/forge/ (Clause E, 2026-09-07).
         "block_index": "blocks.jsonl",
         "inject_wrongful_reset": inject,
+        # The grant's block ceiling. A plan naming a grant must state
+        # it or `run_block` refuses `grant_blocks_unbounded` before
+        # launch, so every fixture plan here carries one; the default
+        # wall directory (`<repo>/runs/forge/<wall_id>`, under this
+        # test's own tmp_path repo) holds no cycle receipts, so these
+        # plans read 0 blocks spent and the ceiling never binds unless
+        # a test seeds it.
+        "grant_blocks_allowed": grant_blocks_allowed,
+        "grant_wall_dir": (str(grant_wall_dir)
+                           if grant_wall_dir is not None else None),
+        "grant_blocks_in_flight": grant_blocks_in_flight,
     }
 
 
@@ -2512,3 +2525,225 @@ def test_wrongful_reset_still_ignores_a_file_it_has_never_read():
                           current_root_sha=None) == {"reason": None}
     assert wrongful_reset(None, None, lock_holder_pid=None,
                           child_pid=111) == {"reason": None}
+
+
+# ---------------------------------------------------------------------
+# The grant's block ceiling, enforced by the runner that launches the
+# block (PROPOSAL.md line 8 of the second cv_hall grant; hard rule 7 --
+# a method correction lands in the tool that runs the method).
+#
+# "At most 5 blocks under this grant" lived at CLAIMS.md:999 and nowhere
+# in src/ or scripts/. It held five times out of five because five
+# hand-rolled drivers each summed the spend for themselves
+# (docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/driver.py:305,
+# :672, :695-700), which is a bet repeated five times, not a bound.
+# src/forge/grant.py holds the arithmetic; these tests are what make it
+# bind on run_block.
+# ---------------------------------------------------------------------
+
+def _spend_grant(wall_dir: Path, grant_entry: str, blocks: int) -> Path:
+    """``blocks`` cycle receipts under ``wall_dir``, one granted block
+    each, in the shape ``src/forge/grant.py::blocks_spent_under_grant``
+    sums: ``<wall_dir>/<cycle>/cycle_receipt.json`` carrying its own
+    ``grant_entry`` and ``blocks_under_grant``. Same shape as the five
+    real ones under ``docs/receipts/forge/cv_hall/``."""
+    wall_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(blocks):
+        cycle = wall_dir / f"block{i + 1:02d}_arm_20260908T00000{i % 10}"
+        cycle.mkdir(parents=True, exist_ok=True)
+        (cycle / "cycle_receipt.json").write_text(json.dumps({
+            "grant_entry": grant_entry,
+            "blocks_under_grant": 1,
+        }))
+    return wall_dir
+
+
+def _default_wall_dir(tmp_path: Path, wall_id: str = "gate_wall") -> Path:
+    """Where ``run_block`` looks for a grant's spend when the plan names
+    no ``grant_wall_dir``: ``<repo>/runs/forge/<wall_id>``, and the
+    tests run with ``repo=tmp_path``. Seeding this path rather than
+    passing an explicit one keeps the default resolution under test,
+    since the default is what a driver relies on."""
+    return tmp_path / "runs" / "forge" / wall_id
+
+
+def test_the_22nd_block_under_a_21_block_grant_is_refused_before_launch(
+        tmp_path):
+    """The second cv_hall grant is 21 blocks (PROPOSAL.md line 1, and
+    the entry's own "at most 21 blocks under this grant"). Two halves,
+    because a ceiling that refuses everything is not a ceiling.
+
+    Half 1, the bound: 21 cycle receipts already spent under this grant,
+    ``grant_blocks_allowed`` 21, and a 22nd block is refused
+    ``grant_blocks_exhausted`` before ``launch_fn`` is reached -- the
+    spy raises if it is called, so a regression fails here rather than
+    by silently starting a 22nd child. The refusal names the grant and
+    carries its arithmetic (21 spent of 21 allowed, spending 1) in the
+    receipt rather than only in a message.
+
+    Half 2, anti-vacuity: the same grant with 20 spent admits the 21st,
+    which launches and stops ``complete``. Without this half, deleting
+    ``blocks_spent_under_grant``'s ``grant_entry`` filter (or returning
+    a constant over the ceiling) would still pass half 1.
+
+    Revert-verify: change ``spent + spending > allowed`` in
+    ``src/forge/grant.py::assert_grant_has_room`` to ``>= allowed + 2``
+    (one block of slack) -- half 1 fails by name, reading
+    ``abort_reason`` None where it expects ``grant_blocks_exhausted``,
+    and half 2 still passes. Deleting the whole ceiling call in
+    ``run_block`` fails half 1 on the launch spy instead
+    (``AssertionError: run_block launched a child after a refusal that
+    must precede launch``).
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    wall_dir = _default_wall_dir(tmp_path)
+
+    # Half 1: the grant is spent, the 22nd block never launches.
+    _spend_grant(wall_dir, GRANT_ENTRY, 21)
+    script = _write_fixture(tmp_path, "never_launched_22nd",
+                            rows=[{"cells": 10, "steps": 100}])
+    plan = _make_plan(tmp_path, script, cycle_id="block22",
+                      grant_blocks_allowed=21, out=tmp_path / "out22")
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims,
+        grant_state_path=grant_state, launch_fn=_forbidden_launch,
+        poll_interval=0.01)
+
+    assert receipt["abort_reason"] == "grant_blocks_exhausted"
+    assert receipt["aborted"] is True
+    assert receipt["stop"] == "abort"
+    assert receipt["banked"] == []
+    assert receipt["grant_ceiling"] == {
+        "grant_entry": GRANT_ENTRY, "allowed": 21, "spent": 21,
+        "spending": 1, "wall_dir": str(wall_dir), "refused": True,
+    }
+    # The refusal is written where the block would have run, not only
+    # returned: a driver reading the tree afterwards sees why.
+    on_disk = json.loads(
+        (tmp_path / "out22" / "block_receipt.json").read_text())
+    assert on_disk["abort_reason"] == "grant_blocks_exhausted"
+
+    # Half 2: one block of room left, and the 21st takes it.
+    other = tmp_path / "wall21"
+    _spend_grant(other, GRANT_ENTRY, 20)
+    script21 = _write_fixture(
+        tmp_path, "the_21st",
+        rows=[{"cells": 10, "steps": 100}, {"cells": 20, "steps": 200}],
+        exit_after_rows=True)
+    plan21 = _make_plan(tmp_path, script21, cycle_id="block21",
+                        grant_blocks_allowed=21, grant_wall_dir=other,
+                        out=tmp_path / "out21")
+
+    receipt21 = run_block(
+        plan21, repo=tmp_path, claims_path=claims,
+        grant_state_path=grant_state, poll_interval=0.01)
+
+    assert receipt21["abort_reason"] is None
+    assert receipt21["stop"] == "complete"
+    assert receipt21["grant_ceiling"] == {
+        "grant_entry": GRANT_ENTRY, "allowed": 21, "spent": 20,
+        "spending": 1, "wall_dir": str(other), "refused": False,
+    }
+
+
+def test_a_plan_naming_a_grant_with_no_block_count_is_refused(tmp_path):
+    """``grant_blocks_allowed`` is required of every plan that names a
+    grant, and is not defaulted. The defect this whole check exists to
+    close is a driver forgetting to carry the ceiling; a default here
+    would make exactly that failure silent, and a silent ceiling is the
+    bet the five hand-rolled drivers already made.
+
+    Revert-verify: default the field (``grant_blocks_allowed =
+    plan.get("grant_blocks_allowed", 21)``) in ``run_block`` -- this
+    test fails on the launch spy, because the block then launches.
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    script = _write_fixture(tmp_path, "never_launched_unbounded",
+                            rows=[{"cells": 10, "steps": 100}])
+    plan = _make_plan(tmp_path, script, grant_blocks_allowed=None)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims,
+        grant_state_path=grant_state, launch_fn=_forbidden_launch,
+        poll_interval=0.01)
+
+    assert receipt["abort_reason"] == "grant_blocks_unbounded"
+    assert receipt["aborted"] is True
+    assert receipt["stop"] == "abort"
+    assert receipt["grant_ceiling"] is None
+
+
+def test_blocks_in_flight_count_against_the_ceiling_before_a_cycle_receipt(
+        tmp_path):
+    """A cycle receipt is written once, after the cycle's blocks have
+    run, so the sum over receipts cannot see the cycle that is still
+    running. ``forge_cycle``'s smallest full cycle spends three blocks
+    under the grant, and without the in-flight term the second and
+    third of them would each read the same stale spend and the cycle
+    could overrun its grant by two.
+
+    20 spent of 21 allowed with one block of this cycle already in
+    flight is 22, and it is refused. The launch spy proves it is
+    refused before a child starts.
+
+    Revert-verify: drop the term (``spending=1`` in ``run_block``'s
+    ceiling call) -- this test fails on the launch spy, since 20 + 1 is
+    inside 21.
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    wall_dir = _default_wall_dir(tmp_path)
+    _spend_grant(wall_dir, GRANT_ENTRY, 20)
+    script = _write_fixture(tmp_path, "never_launched_in_flight",
+                            rows=[{"cells": 10, "steps": 100}])
+    plan = _make_plan(tmp_path, script, grant_blocks_allowed=21,
+                      grant_blocks_in_flight=1)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims,
+        grant_state_path=grant_state, launch_fn=_forbidden_launch,
+        poll_interval=0.01)
+
+    assert receipt["abort_reason"] == "grant_blocks_exhausted"
+    assert receipt["grant_ceiling"]["spent"] == 20
+    assert receipt["grant_ceiling"]["spending"] == 2
+    assert receipt["grant_ceiling"]["allowed"] == 21
+
+
+def test_the_positive_control_is_not_one_of_the_grants_blocks(tmp_path):
+    """The control block does not count against the allowance
+    (CLAIMS.md addendum of 2026-09-03: "It does not count toward the
+    five ... it searches nothing and banks nothing"), so a spent grant
+    must not refuse it on the ceiling. The exemption is keyed on the
+    plan's own ``inject_wrongful_reset``, which is what makes a block
+    the control, rather than on a tag a caller writes.
+
+    The grant is fully spent (21 of 21) and this block still launches
+    and completes, with no ``grant_ceiling`` reading of its own because
+    it took none of the grant.
+
+    Revert-verify: delete the ``if not injected:`` guard in
+    ``run_block`` -- this test fails at ``stop == "complete"``, reading
+    ``abort`` with ``abort_reason`` ``grant_blocks_exhausted``.
+    """
+    claims, grant_state = _grant_paths(tmp_path)
+    wall_dir = _default_wall_dir(tmp_path)
+    _spend_grant(wall_dir, GRANT_ENTRY, 21)
+    # Monotone rows and no --root-state, so the injection has nothing to
+    # act on and the child exits on its own: this test is about the
+    # ceiling exemption, not about the watchdog, which
+    # test_positive_control_injected_reset_is_caught owns.
+    script = _write_fixture(
+        tmp_path, "the_control",
+        rows=[{"cells": 10, "steps": 100}, {"cells": 20, "steps": 200}],
+        exit_after_rows=True)
+    plan = _make_plan(tmp_path, script, cycle_id="pc", inject=True,
+                      grant_blocks_allowed=21)
+
+    receipt = run_block(
+        plan, repo=tmp_path, claims_path=claims,
+        grant_state_path=grant_state, poll_interval=0.01)
+
+    assert receipt["stop"] == "complete"
+    assert receipt["abort_reason"] is None
+    assert receipt["grant_ceiling"] is None

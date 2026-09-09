@@ -27,9 +27,19 @@ from typing import Any, Mapping, Optional, Sequence
 
 # The selector's certainty ordering, imported rather than re-implemented
 # so `wall_class_addressed` and `select_arm`'s `class_match:` reason code
-# can never rank the same bundle differently. src/forge/registry.py
-# imports nothing from this package, so this direction adds no cycle.
-from src.forge.registry import _classes_by_certainty
+# can never rank the same bundle differently. `gate_metric`/
+# `gate_threshold`/`gate_rule` are imported for the same reason one step
+# further on: the metric string this module stamps into
+# `gate.stage2.metric` has to be the one
+# `registry.shared_channel_violations` checks, and the rule it stamps
+# has to be the one the registry entry registers, or the invariant is
+# asserted about a string nothing uses and the gate runs a rule nobody
+# pre-registered. src/forge/registry.py imports nothing from this
+# package, so this direction adds no cycle.
+from src.forge.registry import (
+    GATE_RULE_INTERVAL, NO_GATE_METRIC, REFERENCE_KIND, _classes_by_certainty,
+    gate_metric, gate_rule, gate_threshold,
+)
 
 #: The knob key both this module and src/forge/registry.py's
 #: ``_knob_matches`` treat as the primary, coarse-grained axis for
@@ -98,24 +108,89 @@ def verify_frozen(proposal: Mapping[str, Any], frozen_sha256: str) -> bool:
     return freeze_proposal(proposal) == frozen_sha256
 
 
+def _stage2_from_arm(arm, default_floor) -> dict:
+    """The frozen ``gate.stage2`` an arm's registered ``gate_fn`` reads
+    as, built in one place so the three proposal builders below cannot
+    disagree about it.
+
+    ``metric`` is ``registry.gate_metric``, the string the shared-channel
+    invariant checks, or ``NO_GATE_METRIC`` when the arm registers no
+    gate (a name no progress row emits, so the gate reads VOID on it
+    rather than a verdict). The rule is ``registry.gate_rule``. Under
+    the threshold rule the number to the right of ``>=`` is
+    ``threshold`` and the reading is one matched control at the same
+    seed. Under the interval rule (``src/forge/interval.py``, spec
+    Clause F) it is ``delta_min``, the grant's pre-registered floor on
+    ``mean(S_a) - mean(S_b)`` over blocks, and the proposal says so with
+    ``rule: "interval"`` so ``loop.forge_gate`` reads the block series
+    and never a scalar. An interval-rule proposal carries no
+    ``threshold`` key at all: its floor is ``delta_min``, and carrying
+    both would let a reader take the threshold rule's reading for the
+    interval rule's. ``default_floor`` is what a gateless arm gets, and
+    the two callers disagree about it on purpose (1 for the null
+    candidate, 8 for a designed proposal).
+    """
+    metric = gate_metric(arm)
+    floor = gate_threshold(arm, default_floor)
+    if metric is None:
+        return {"metric": NO_GATE_METRIC, "threshold": floor,
+                "vs": "matched_control"}
+    if gate_rule(arm) == GATE_RULE_INTERVAL:
+        return {"metric": metric, "rule": GATE_RULE_INTERVAL,
+                "delta_min": floor, "vs": "arm_means_across_blocks"}
+    return {"metric": metric, "threshold": floor, "vs": "matched_control"}
+
+
+def _stage2_floor_key(stage2: Mapping[str, Any]) -> str:
+    """The stage-2 key that carries the floor a verdict is read against:
+    ``delta_min`` for a proposal that registers the interval rule, by
+    either spelling ``loop._stage2_registers_interval`` reads (``rule:
+    "interval"`` or a ``delta_min`` present), and ``threshold``
+    otherwise. The refuter's vacuity check and its repair read the same
+    key, so an interval-rule proposal is judged on its own floor."""
+    if (stage2.get("rule") == GATE_RULE_INTERVAL
+            or stage2.get("delta_min") is not None):
+        return "delta_min"
+    return "threshold"
+
+
+def stage2_measure(stage2: Mapping[str, Any]) -> str:
+    """One line saying what stage 2 measured, for a ledger entry's
+    ``gate_measure`` field (``loop._register``): the threshold rule's
+    ``<metric> >= <threshold> vs matched control``, or the interval
+    rule's interval on the difference of per-block arm means against
+    ``delta_min``."""
+    metric = stage2.get("metric")
+    if _stage2_floor_key(stage2) == "delta_min":
+        return (f"95 percent interval on mean({metric}) per block, arm a "
+                f"minus arm b, wholly above delta_min "
+                f"{stage2.get('delta_min')} (interval rule, "
+                f"src/forge/interval.py)")
+    return f"{metric} >= {stage2.get('threshold')} vs matched control"
+
+
 def null_candidate(arm, wall_id: str, budget: Mapping[str, Any]) -> dict:
     """The in-situ negative control: a ``kind:"knob"`` proposal whose
     knob equals the arm's ``off_value`` (spec Section 3's gate
     anti-vacuity fixture; Section 3's stop-condition text: "The null
     candidate also runs live once per cycle ... a cycle in which it
-    does not read VOID is itself VOID"). Its ``gate.stage2.threshold``
-    is a real positive number (never 0) so ``refute_proposal``'s
-    vacuity check does not itself reject the null candidate before it
-    ever reaches a pilot.
+    does not read VOID is itself VOID"). Its stage-2 floor
+    (``threshold``, or ``delta_min`` under the interval rule) is a real
+    positive number (never 0) so ``refute_proposal``'s vacuity check
+    does not itself reject the null candidate before it ever reaches a
+    pilot.
+
+    This object is the vacuity fixture and nothing else. The other job
+    it used to be asked to do -- standing in as the comparator a
+    between-arm verdict is measured against -- belongs to
+    ``reference_proposal`` below and to the registry's ``baseline``
+    reference arm, which is sampled and scored like any other arm
+    instead of being run once per cycle and required to read VOID. One
+    object doing both is what held the control side at n = 1 however
+    many pilots a cycle ran (``loop.py:914`` taken once and reused at
+    ``loop.py:1036``).
     """
     knobs = {MODE_KEY: arm.off_value}
-    metric = arm.gate_fn.split(">=")[0] if arm.gate_fn else "activity"
-    threshold = 1
-    if arm.gate_fn and ">=" in arm.gate_fn:
-        try:
-            threshold = float(arm.gate_fn.split(">=", 1)[1])
-        except ValueError:
-            threshold = 1
     return {
         "kind": "knob",
         "arm_index": None,
@@ -133,14 +208,69 @@ def null_candidate(arm, wall_id: str, budget: Mapping[str, Any]) -> dict:
         "inertness_mirror": arm.inertness_test,
         "gate": {
             "stage1": "activity_counter FIRED, n_obs>0",
-            "stage2": {"metric": metric, "threshold": threshold,
-                       "vs": "matched_control"},
+            "stage2": _stage2_from_arm(arm, 1),
             "stage3": [],
         },
         "kill": ["counter INERT"],
         "budget": dict(budget),
         "tier3_sentence": None,
         "is_null": True,
+    }
+
+
+def reference_proposal(arm, wall_id: str, budget: Mapping[str, Any], *,
+                        arm_index: Optional[int] = None) -> dict:
+    """The BASELINE reference arm's block: the off configuration run as a
+    scored comparator rather than as a vacuity fixture.
+
+    ``null_candidate`` above and this function are the two halves of the
+    job one object used to do, and they are opposite by design. The null
+    candidate exists to read VOID -- a cycle in which it does not is
+    itself VOID -- so it is a thing built to score nothing. A comparator
+    has to be the reverse: sampled the same number of times as every
+    other arm, under the same code, at the same budget, from the same
+    root, and scored.
+
+    Same knob shape as the null candidate (``{"mode": off_value}``, so
+    ``_default_block_plan`` appends no arm flag) and a real
+    ``gate.stage2`` read off the reference arm's own registered
+    ``gate_fn``, which the shared-channel invariant guarantees names a
+    key the block will actually emit. ``is_null`` is False: this block's
+    reading is a number the grant keeps.
+
+    ``vs`` is ``"arm_means_across_blocks"``, not ``"matched_control"``,
+    because that is what this reading is compared against: the grant's
+    verdict is the argmax over per-arm means of ``S`` across all of a
+    grant's blocks, not a within-cycle pilot-minus-control delta. It
+    comes from ``_stage2_from_arm`` like every other stage 2, so it is
+    the interval rule the reference arm's ``cells>=179.1`` registers and
+    not a value written here.
+    """
+    return {
+        "kind": "knob",
+        "arm_index": arm_index,
+        "knobs": {MODE_KEY: arm.off_value},
+        "wall_class_addressed": "reference",
+        "why_tried_arms_dont_fit": (
+            f"scored reference arm for {wall_id}: every registered "
+            f"mechanism held at its off_value ({arm.off_value!r}), "
+            f"sampled round robin against the treatment arms and ranked "
+            f"with them. It addresses no wall class and claims no "
+            f"mechanism; it is the level the other arms' statistic is "
+            f"measured against."
+        ),
+        "patch": None,
+        "tests_added": [],
+        "inertness_mirror": arm.inertness_test,
+        "gate": {
+            "stage1": "reference arm: no activity counter, exempt by kind",
+            "stage2": _stage2_from_arm(arm, 1),
+            "stage3": [],
+        },
+        "kill": ["block aborted", "watchdog trip"],
+        "budget": dict(budget),
+        "tier3_sentence": None,
+        "is_null": False,
     }
 
 
@@ -159,13 +289,26 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
     table-driven tonight rather than an agentic call; the wall's own
     ``mechanism_class`` names ``wall_class_addressed``).
 
-    Every returned proposal carries a real, satisfiable
-    ``gate.stage2.threshold`` from the arm's registered ``gate_fn`` and
+    Every returned proposal carries a real, satisfiable stage-2 floor
+    from the arm's registered ``gate_fn`` (``threshold``, or
+    ``delta_min`` under the interval rule, see ``_stage2_from_arm``) and
     a ``max_secs``-respecting pin-secs knob, so a well-formed bundle
     never manufactures a proposal that fails the refuter's vacuity or
     budget checks by construction -- those checks exist for a designer
     that drifts, not to make every proposal here fail on arrival.
     """
+    if getattr(arm, "kind", "arm") == REFERENCE_KIND:
+        # A reference arm has no knob space to design over: `knobs` is
+        # empty and `flag` is the empty string, so the mode fallback
+        # below would propose "on" for a flag that does not exist and
+        # `_default_block_plan` would put ["", "on"] on a command line.
+        # Refused loudly rather than silently producing k proposals for
+        # an arm that cannot be parameterized.
+        raise ValueError(
+            f"design_proposals called on reference arm {arm.name!r}: a "
+            f"reference arm has no knob space to design over. Use "
+            f"reference_proposal() instead.")
+
     # The class stamped into `wall_class_addressed` has to be the one
     # that made this arm eligible in `registry.select_arm`, because the
     # ledger entry quotes the field back as the grounds for the
@@ -183,13 +326,7 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
         ranked[0] if ranked else (arm.wall_classes[0]
                                   if arm.wall_classes else "UNKNOWN"))
 
-    metric = arm.gate_fn.split(">=")[0] if arm.gate_fn else "activity"
-    threshold = 8
-    if arm.gate_fn and ">=" in arm.gate_fn:
-        try:
-            threshold = float(arm.gate_fn.split(">=", 1)[1])
-        except ValueError:
-            threshold = 8
+    stage2 = _stage2_from_arm(arm, 8)
 
     max_secs = float(budget.get("max_secs", 1200))
     pin_flags = _pin_secs_flags(arm)
@@ -236,8 +373,7 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
             "inertness_mirror": arm.inertness_test,
             "gate": {
                 "stage1": "activity_counter FIRED, n_obs>0",
-                "stage2": {"metric": metric, "threshold": threshold,
-                           "vs": "matched_control"},
+                "stage2": dict(stage2),
                 "stage3": ["frontier>prior_best replay-verified"],
             },
             "kill": ["throughput cost >40%", "archive >3x cells with no "
@@ -320,13 +456,18 @@ def _redundancy_violation(proposal: Mapping[str, Any],
 
 def _vacuity_violation(proposal: Mapping[str, Any]) -> Optional[str]:
     stage2 = proposal.get("gate", {}).get("stage2", {})
-    threshold = stage2.get("threshold")
     metric = stage2.get("metric")
     if not metric:
         return f"{REFUTER_REASON_VACUITY}: stage2 has no metric name"
-    if not isinstance(threshold, (int, float)) or threshold <= 0:
-        return (f"{REFUTER_REASON_VACUITY}: stage2 threshold "
-                f"{threshold!r} can never fail")
+    # The floor is read under the rule the proposal registered: a
+    # ``delta_min`` for the interval rule, a ``threshold`` otherwise.
+    # A proposal registered under one rule and judged vacuous on the
+    # other's key would reject every interval-rule proposal on arrival.
+    floor_key = _stage2_floor_key(stage2)
+    floor = stage2.get(floor_key)
+    if not isinstance(floor, (int, float)) or floor <= 0:
+        return (f"{REFUTER_REASON_VACUITY}: stage2 {floor_key} "
+                f"{floor!r} can never fail")
     return None
 
 
@@ -382,9 +523,10 @@ def repair_proposal(proposal: Mapping[str, Any],
                     repaired[field] = _ADDRESS_RE.sub("[address-redacted]", text)
         elif reason.startswith(REFUTER_REASON_VACUITY):
             stage2 = repaired.setdefault("gate", {}).setdefault("stage2", {})
-            if not isinstance(stage2.get("threshold"), (int, float)) \
-                    or stage2.get("threshold", 0) <= 0:
-                stage2["threshold"] = 1
+            floor_key = _stage2_floor_key(stage2)
+            if not isinstance(stage2.get(floor_key), (int, float)) \
+                    or stage2.get(floor_key, 0) <= 0:
+                stage2[floor_key] = 1
         elif reason.startswith(REFUTER_REASON_BUDGET):
             max_secs = float(repaired.get("budget", {}).get("max_secs", 1200))
             for flag, value in list(repaired.get("knobs", {}).items()):
@@ -428,7 +570,10 @@ def render_proposal_markdown(proposal: Mapping[str, Any], *, wall_id: str,
         "",
         f"**Gate.** stage1: {gate.get('stage1')}. "
         f"stage2: metric={stage2.get('metric')} "
-        f"threshold={stage2.get('threshold')} vs={stage2.get('vs')}. "
+        + (f"rule={stage2.get('rule')} delta_min={stage2.get('delta_min')} "
+           if _stage2_floor_key(stage2) == "delta_min"
+           else f"threshold={stage2.get('threshold')} ")
+        + f"vs={stage2.get('vs')}. "
         f"stage3: {gate.get('stage3')}.",
         "",
         f"**Kill conditions.** {proposal.get('kill')}",

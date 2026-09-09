@@ -161,6 +161,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
+from src.forge import grant as grant_mod
 from src.utils import parity_gate, run_lock
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -1432,6 +1433,18 @@ def run_block(
     ``<--out>/block_receipt.json`` and recorded its path in the
     dict's own ``receipt_path``.
 
+    Three plan fields beyond that list carry the grant's block ceiling
+    (FORGE-GRANT addenda; the second cv_hall grant's "at most 21
+    blocks"). ``grant_blocks_allowed`` is the count CLAIMS.md grants and
+    is REQUIRED of any plan naming a ``grant_entry``: a plan without it
+    is refused ``grant_blocks_unbounded`` before launch.
+    ``grant_wall_dir`` is where that grant's cycle receipts live
+    (default ``<repo>/runs/forge/<wall_id>``), and
+    ``grant_blocks_in_flight`` is how many blocks the calling cycle has
+    already launched under the grant whose spend is not on disk yet
+    (default 0). A block that would take the running total past the
+    ceiling is refused ``grant_blocks_exhausted``, again before launch.
+
     `repo`, `claims_path`, `grant_state_path`, `launch_fn`,
     `attended_hours_fn`, `run_lock_hours_fn`, `sleep_fn` and
     `wall_clock_fn` all default to the real repo / real clock / real
@@ -1458,6 +1471,20 @@ def run_block(
     injected = bool(plan.get("inject_wrongful_reset", False))
     attended_log = _resolve(repo, plan.get("attended_log")) or DEFAULT_ATTENDED_LOG
     block_index = _resolve(repo, plan.get("block_index")) or DEFAULT_BLOCK_INDEX
+    # The grant's own block count, and where its spend is recorded. The
+    # count is not defaulted: a plan that names a grant must state it
+    # (see the ceiling refusals below), because a default here would be
+    # this runner inventing a bound CLAIMS.md did not grant.
+    grant_blocks_allowed = plan.get("grant_blocks_allowed")
+    grant_wall_dir = (_resolve(repo, plan.get("grant_wall_dir"))
+                      or (repo / "runs" / "forge" / str(wall_id)))
+    # Blocks this cycle has already launched under the grant whose spend
+    # is not on disk yet: a cycle receipt is written once, after its
+    # blocks have run, so the sum over receipts cannot see the cycle
+    # that is still running. `forge_cycle` passes its own running count;
+    # a driver launching one block at a time leaves it 0, which is what
+    # it is.
+    grant_blocks_in_flight = int(plan.get("grant_blocks_in_flight", 0) or 0)
 
     started = _now_iso()
     receipt = {
@@ -1496,6 +1523,11 @@ def run_block(
         # names the evidence instead of leaving it to be found. None on
         # every path that did not move one.
         "quarantined_solutions": None,
+        # The grant ceiling this block ran under, or the refusal it hit:
+        # allowed, already spent, and how many this launch was spending.
+        # None on a block whose plan named no ceiling and on the
+        # positive control, which is not one of the grant's blocks.
+        "grant_ceiling": None,
         "root_state_path": None,
         "root_state_sha256_before": None,
         "root_state_sha256_after": None,
@@ -1533,6 +1565,62 @@ def run_block(
     child_out = _resolve(repo, out_value)
     child_out.mkdir(parents=True, exist_ok=True)
     out_state["dir"] = child_out
+
+    # ---- the grant's block ceiling, before anything launches ---------
+    # CLAIMS.md fixes a block count per grant -- "at most 5 blocks" for
+    # the first cv_hall grant (CLAIMS.md:999) -- and until now nothing
+    # in src/ or scripts/ read it: five hand-rolled drivers each summed
+    # the spend for themselves and each asserted it by hand
+    # (docs/receipts/forge/cv_hall/block5_ortho_20260907T181926/
+    # driver.py:305, :672, :695-700). It held five times out of five
+    # from a script copied into a receipt directory, which is a bet, not
+    # a bound. `src/forge/grant.py` holds that arithmetic in one place;
+    # these two refusals are what make it bind on the runner that
+    # launches the block.
+    #
+    # Placed after the --out flag is read, unlike the two grant checks
+    # above, so a refusal here leaves a block receipt on disk saying so
+    # rather than only in the returned dict. Still before the bank
+    # floor, the root-state copy and the launch: no child starts.
+    #
+    # `grant_blocks_allowed` is required, not defaulted. A plan naming a
+    # grant with no block count stated is refused, because the failure
+    # it prevents is a driver forgetting to pass the ceiling, and a
+    # default would make that silent -- the exact shape of the defect
+    # this whole check exists to close.
+    if grant_blocks_allowed is None:
+        return _refuse("grant_blocks_unbounded")
+    # The positive control is exempt from the room check and from that
+    # alone: it is not one of the grant's blocks (`blocks_under_grant`
+    # in `loop.write_cycle_receipt`, CLAIMS.md addendum of 2026-09-03),
+    # so it cannot take the running total over the ceiling. Keyed on the
+    # plan's own `inject_wrongful_reset` rather than on a tag, for the
+    # same reason the cycle's own tests are: a tag is a label a caller
+    # writes, the injection is what makes this block the control.
+    if not injected:
+        # The runner is the writer of this directory, so "not created
+        # yet" is the first cycle on this wall and reads 0 spent by
+        # construction. `blocks_spent_under_grant` raises on a missing
+        # directory instead, on purpose, for every caller that is NOT
+        # about to write into it (a clean-clone audit must not read
+        # "gitignored and absent" as "grant untouched").
+        grant_wall_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            spent = grant_mod.assert_grant_has_room(
+                grant_wall_dir, grant_entry, allowed=int(grant_blocks_allowed),
+                spending=grant_blocks_in_flight + 1)
+        except grant_mod.GrantExhausted as exc:
+            receipt["grant_ceiling"] = {
+                "grant_entry": exc.grant_entry, "allowed": exc.allowed,
+                "spent": exc.spent, "spending": exc.spending,
+                "wall_dir": str(grant_wall_dir), "refused": True,
+            }
+            return _refuse("grant_blocks_exhausted")
+        receipt["grant_ceiling"] = {
+            "grant_entry": grant_entry, "allowed": int(grant_blocks_allowed),
+            "spent": spent, "spending": grant_blocks_in_flight + 1,
+            "wall_dir": str(grant_wall_dir), "refused": False,
+        }
 
     # Before launch, so every artifact the child writes is strictly
     # after it. A directory that cannot take this marker cannot be

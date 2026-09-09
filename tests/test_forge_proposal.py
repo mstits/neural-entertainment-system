@@ -15,8 +15,14 @@ one-class bundle (cv_hall's) cannot tell the two orderings apart.
 """
 from __future__ import annotations
 
-from src.forge.proposal import design_proposals
-from src.forge.registry import ARMS, select_arm
+import copy
+import dataclasses
+
+from src.forge.proposal import (
+    design_proposals, null_candidate, reference_proposal, refute_proposal,
+    repair_proposal,
+)
+from src.forge.registry import ARMS, NO_GATE_METRIC, REFERENCE_KIND, select_arm
 
 BUDGET = {"max_secs": 1200, "max_steps": 2_000_000, "seed": 1,
           "control": "same seed, flag off"}
@@ -104,6 +110,142 @@ def test_a_class_the_arm_does_not_address_is_never_named():
     proposals = design_proposals(bundle, arm, arm_index, "contra_wall",
                                  k=1, budget=BUDGET)
     assert proposals[0]["wall_class_addressed"] == "SCRIPTED_RELEASE"
+
+
+def test_reference_proposal_is_scored_and_the_null_is_not():
+    """The promotion, in one pair of assertions. `null_candidate` is the
+    anti-vacuity fixture the spec requires and is marked `is_null`;
+    `reference_proposal` is the comparator the grant scores and is not.
+    Both hold their arm at its `off_value`, so neither puts an arm flag
+    on a command line, and that identical shape is exactly why one
+    object was doing both jobs before.
+
+    Revert-verify: set `is_null=True` in `reference_proposal` -- a
+    reference block would then be treated as the cycle's vacuity
+    fixture and required to read VOID, which is the defect the split
+    exists to remove.
+    """
+    _, baseline = _arm("baseline")
+    _, ortho = _arm("ortho")
+    assert baseline.kind == REFERENCE_KIND
+
+    ref = reference_proposal(baseline, "cv_hall", BUDGET, arm_index=3)
+    assert ref["is_null"] is False
+    assert ref["arm_index"] == 3
+    assert ref["knobs"] == {"mode": baseline.off_value}
+    assert ref["wall_class_addressed"] == "reference"
+    # `cells>=179.1` registers the interval rule: the metric is the key
+    # S is built from and the number is the grant's delta_min, so the
+    # frozen stage 2 says `rule: "interval"` and carries no threshold.
+    assert ref["gate"]["stage2"]["metric"] == "cells"
+    assert ref["gate"]["stage2"]["rule"] == "interval"
+    assert ref["gate"]["stage2"]["delta_min"] == 179.1
+    assert "threshold" not in ref["gate"]["stage2"]
+    assert ref["gate"]["stage2"]["vs"] == "arm_means_across_blocks"
+
+    null = null_candidate(ortho, "cv_hall", BUDGET)
+    assert null["is_null"] is True
+    assert null["knobs"] == {"mode": ortho.off_value}
+    # The null candidate's own stage 2 metric now rides the shared
+    # channel too, because it is read off the arm's registered gate_fn.
+    # Before the retirement it was `ortho_cols_improved`, a key the
+    # control cannot emit, so the control's reading was structurally
+    # absent (loop.forge_gate's CONTROL_METRIC_ABSENT).
+    assert null["gate"]["stage2"]["metric"] == "cells"
+    assert null["gate"]["stage2"]["rule"] == "interval"
+    assert null["gate"]["stage2"]["delta_min"] == 179.1
+    assert "threshold" not in null["gate"]["stage2"]
+
+    # Neither is rejected by the four fixed refuter checks: a real
+    # positive floor, no address literal, no pin-secs knob at all.
+    for prop in (ref, null):
+        assert refute_proposal(prop, budget=BUDGET)["rejected"] is False
+
+    # An arm with no registered gate_fn carries the proposal-side
+    # fallback name under the threshold rule. The fallback is not a key
+    # any progress row emits, so the gate reads VOID on it rather than a
+    # verdict, and the refuter still admits it: the floor is real.
+    _, lock = _arm("lock")
+    assert lock.gate_fn is None
+    gateless = null_candidate(lock, "contra_wall", BUDGET)
+    assert gateless["gate"]["stage2"] == {
+        "metric": NO_GATE_METRIC, "threshold": 1, "vs": "matched_control"}
+    assert refute_proposal(gateless, budget=BUDGET)["rejected"] is False
+
+
+def test_design_proposals_refuses_the_reference_arm():
+    """A reference arm has no knob space to design over: `knobs` is
+    empty and `flag` is the empty string, so the mode fallback in
+    `design_proposals` would stamp `{"mode": "on"}` onto an arm whose
+    off_value is "off", and `_default_block_plan` would put `["", "on"]`
+    on a command line.
+
+    Revert-verify: delete the guard -- `design_proposals` returns k
+    proposals carrying `{"mode": "on"}` and nothing downstream notices.
+    """
+    arm_index, baseline = _arm("baseline")
+    bundle = _receipt_shaped_bundle([
+        {"class": "KEY_BLIND", "certainty": "confirmed_by_receipt"},
+    ])
+    try:
+        design_proposals(bundle, baseline, arm_index, "cv_hall", k=3,
+                         budget=BUDGET)
+    except ValueError as exc:
+        assert "reference" in str(exc)
+        assert "baseline" in str(exc)
+    else:
+        raise AssertionError("design_proposals accepted the reference arm")
+
+
+def test_a_designed_proposal_carries_the_rule_its_arm_registered():
+    """One place builds a proposal's stage 2 (`_stage2_from_arm`) and it
+    reads the rule off the registry, so the designed proposals for the
+    real `ortho` entry register the interval rule with delta_min 179.1
+    and no threshold key, and pass the refuter on that floor. An arm
+    whose metric is outside `registry.INTERVAL_GATE_METRICS` keeps the
+    threshold rule in its original shape. The refuter's vacuity check
+    reads the registered rule's own floor: an interval proposal with
+    delta_min 0 is rejected, and its repair lands on delta_min rather
+    than on a threshold it does not carry.
+
+    Revert-verify: make `_vacuity_violation` read `threshold`
+    unconditionally -- every interval-rule proposal is rejected as
+    vacuous on arrival and the first refuter assertion fails.
+    """
+    arm_index, ortho = _arm("ortho")
+    bundle = _receipt_shaped_bundle([
+        {"class": "KEY_BLIND", "certainty": "confirmed_by_receipt"},
+    ])
+    proposals = design_proposals(bundle, ortho, arm_index, "cv_hall",
+                                 k=3, budget=BUDGET)
+    assert len(proposals) == 3
+    for prop in proposals:
+        assert prop["gate"]["stage2"] == {
+            "metric": "cells", "rule": "interval", "delta_min": 179.1,
+            "vs": "arm_means_across_blocks"}
+        assert refute_proposal(prop, budget=BUDGET)["rejected"] is False
+    # Each proposal owns its stage-2 dict, so repairing one cannot edit
+    # the others behind their frozen hashes.
+    assert proposals[0]["gate"]["stage2"] is not proposals[1]["gate"]["stage2"]
+
+    # A metric outside the interval set keeps the threshold rule.
+    threshold_arm = dataclasses.replace(ortho, gate_fn="c_local>=3")
+    prop = design_proposals(bundle, threshold_arm, arm_index, "cv_hall",
+                            k=1, budget=BUDGET)[0]
+    assert prop["gate"]["stage2"] == {
+        "metric": "c_local", "threshold": 3.0, "vs": "matched_control"}
+
+    # Vacuity is judged on the registered rule's own floor.
+    vacuous = copy.deepcopy(proposals[0])
+    vacuous["gate"]["stage2"]["delta_min"] = 0
+    verdict = refute_proposal(vacuous, budget=BUDGET)
+    assert verdict["rejected"] is True
+    assert any(r.startswith("vacuity") and "delta_min" in r
+               for r in verdict["reasons"])
+    repaired = repair_proposal(vacuous, verdict["reasons"])
+    assert repaired["gate"]["stage2"]["delta_min"] == 1
+    assert "threshold" not in repaired["gate"]["stage2"]
+    assert refute_proposal(repaired, budget=BUDGET)["rejected"] is False
 
 
 def test_a_single_class_bundle_is_unchanged():

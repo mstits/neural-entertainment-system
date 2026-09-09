@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from src.forge import block as block_mod  # noqa: E402
 from src.forge import loop as loop_mod  # noqa: E402
 from src.forge import proposal as proposal_mod  # noqa: E402
-from src.forge.registry import Arm  # noqa: E402
+from src.forge.registry import ARMS, Arm  # noqa: E402
 
 FIXTURE_ARM = Arm(
     name="ortho", kind="arm", flag="--ortho", off_value="off",
@@ -275,6 +275,318 @@ def test_stage2_is_unreachable_from_the_five_committed_pilot_readings():
                 f"{gate['verdict']}"
             )
     assert max_delta == 1
+
+
+# ---------------------------------------------------------------------
+# forge_gate stage 2, the registered interval rule and its third verdict
+# (src/forge/interval.py; spec addendum of 2026-09-08). The arithmetic
+# itself is proven in tests/test_forge_interval.py; these six prove the
+# gate reads it, reports it, and refuses to read anything else in its
+# place.
+# ---------------------------------------------------------------------
+
+#: The grant 2 floor: 1.0 sigma_prior, 179.1 cells, 5.6425 percent of
+#: the time-averaged mean. Declared in the grant's CLAIMS.md entry
+#: before its first block, which is why it arrives through the frozen
+#: proposal rather than as a default anywhere in the code.
+DELTA_MIN_CV_HALL = 179.1446
+MEAN_S_CV_HALL = 3174.9176
+
+#: A 7-value pattern with sample mean 0; scaled by its own sample sd it
+#: has sample sd exactly 1, so an arm built from it has a known mean
+#: and a known within-arm sd and the pooled sigma of two such arms is
+#: that sd exactly. 7 because the grant buys 7 blocks an arm.
+_UNIT_BLOCKS = (-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0)
+_UNIT_BLOCKS_SD = (sum(z * z for z in _UNIT_BLOCKS) / (len(_UNIT_BLOCKS) - 1)) ** 0.5
+
+
+def _interval_proposal(delta_min=DELTA_MIN_CV_HALL, metric="cells_time_averaged"):
+    """A proposal whose frozen stage 2 registers the interval rule."""
+    return {"gate": {"stage1": "activity_counter FIRED, n_obs>0",
+                      "stage2": {"metric": metric, "rule": "interval",
+                                 "delta_min": delta_min,
+                                 "vs": "matched_control"},
+                      "stage3": ["frontier>prior_best replay-verified"]}}
+
+
+def _blocks(mean, sigma=DELTA_MIN_CV_HALL):
+    return [mean + sigma * (z / _UNIT_BLOCKS_SD) for z in _UNIT_BLOCKS]
+
+
+def _reading(blocks, stage3_true=False):
+    return {"n_obs": len(blocks), "block_values": list(blocks),
+            "stage3_true": stage3_true}
+
+
+def _committed_block_means():
+    """S per block for the five committed cv_hall ortho pilots: the
+    mean of `cells` over the block's own 17 progress rows, which is the
+    design's decision statistic. Skips rather than fails when the
+    committed receipt tree is not present, matching
+    test_stage2_is_unreachable_from_the_five_committed_pilot_readings.
+    """
+    block_dirs = sorted(
+        ROOT.glob("docs/receipts/forge/cv_hall/block[1-5]_ortho_*")
+    )
+    progress_paths = [d / "pilot_0" / "progress.jsonl" for d in block_dirs]
+    if len(block_dirs) < 5 or not all(p.exists() for p in progress_paths):
+        pytest.skip("docs/receipts/forge/cv_hall block1-5 pilot_0/progress.jsonl "
+                     "receipt tree not present")
+    means = []
+    for progress in progress_paths:
+        rows = [json.loads(line) for line in progress.read_text().splitlines()
+                if line.strip()]
+        assert len(rows) == 17, f"{progress} has {len(rows)} rows, expected 17"
+        means.append(sum(row["cells"] for row in rows) / len(rows))
+    return means
+
+
+def test_interval_rule_reads_indeterminate_on_the_five_committed_readings():
+    """The five committed blocks are one arm against a reference arm at
+    the same mean (each reading reflected about it, so the mean and the
+    sd are identical and the sample is not a copy). D is exactly zero
+    and the interval is [-261.27, +261.27] on 8 degrees of freedom, so
+    it straddles delta_min 179.14: MECHANISM_INDETERMINATE. That is the
+    reading the third verdict exists for. Before it, this same data
+    read MECHANISM_FAIL, which says the mechanism was ruled out by five
+    blocks that in fact could not separate it from its own reference at
+    a difference of zero.
+
+    Corrupt: collapse the straddle branch into the FAIL branch (`elif
+    ci_high < delta_min` becomes `else`, the pre-2026-09-08 two-valued
+    rule) -- this reads MECHANISM_FAIL and fails here. The same
+    corruption is invisible to the three synthetic readings below,
+    because each of those sits wholly on one side of delta_min.
+    """
+    means = _committed_block_means()
+    published = [3122.9412, 3472.6471, 3087.6471, 3187.4706, 3003.8824]
+    for got, want in zip(means, published):
+        assert abs(got - want) < 1e-4, f"S reads {got}, receipt gives {want}"
+
+    mean_of_means = sum(means) / len(means)
+    assert abs(mean_of_means - MEAN_S_CV_HALL) < 1e-3
+    reference = [2.0 * mean_of_means - s for s in means]
+
+    gate = loop_mod.forge_gate(_interval_proposal(), _reading(means),
+                                _reading(reference))
+
+    assert gate["stage1"] == "ARMED"
+    assert gate["reason"] is None
+    assert gate["stage2"] == "MECHANISM_INDETERMINATE"
+    assert gate["verdict"] == "MECHANISM_INDETERMINATE"
+
+    interval = gate["stage2_interval"]
+    assert (interval["n_blocks"], interval["k_arms"], interval["df"]) == (10, 2, 8)
+    assert abs(interval["d"]) < 1e-9
+    assert abs(interval["sigma_pool"] - DELTA_MIN_CV_HALL) < 5e-4
+    assert interval["ci_low"] < DELTA_MIN_CV_HALL < interval["ci_high"]
+    assert abs(interval["half_width"] - 261.2726) < 5e-3
+
+
+def test_interval_rule_validates_a_three_sigma_gap_at_seven_blocks_an_arm():
+    """Seven blocks an arm, a true gap of 3 sigma: D 537.43, half-width
+    208.64 on 12 degrees of freedom, interval [328.80, 746.07], wholly
+    above delta_min 179.14. MECHANISM_VALIDATED.
+
+    Corrupt: take the t multiplier at 1 degree of freedom rather than
+    `n - k` (a df computed off one arm instead of the pool) -- t rises
+    from 2.17881 to 12.70620, the half-width to 1216.7 cells, the
+    interval to [-679.3, 1754.1], and this reads
+    MECHANISM_INDETERMINATE instead of MECHANISM_VALIDATED.
+    """
+    pilot = _blocks(MEAN_S_CV_HALL + 3.0 * DELTA_MIN_CV_HALL)
+    control = _blocks(MEAN_S_CV_HALL)
+
+    gate = loop_mod.forge_gate(_interval_proposal(), _reading(pilot),
+                                _reading(control))
+
+    assert gate["verdict"] == "MECHANISM_VALIDATED"
+    interval = gate["stage2_interval"]
+    assert (interval["m_pilot"], interval["m_control"], interval["df"]) == (7, 7, 12)
+    assert abs(interval["d"] - 3.0 * DELTA_MIN_CV_HALL) < 1e-9
+    assert abs(interval["half_width"] - 208.6362) < 5e-3
+    assert interval["ci_low"] > DELTA_MIN_CV_HALL
+
+
+def test_interval_rule_fails_a_gap_of_minus_two_sigma():
+    """The same seven blocks an arm with the gap the other way, minus 2
+    sigma: interval [-566.93, -149.65], wholly below delta_min.
+    MECHANISM_FAIL, and this is the branch that lets a grant retire an
+    arm at all.
+
+    Corrupt: drop the FAIL branch so anything not wholly above
+    delta_min reads MECHANISM_INDETERMINATE -- an arm measured as
+    clearly worse than its control would then never be ruled out, and
+    this reads MECHANISM_INDETERMINATE instead of MECHANISM_FAIL.
+    """
+    pilot = _blocks(MEAN_S_CV_HALL - 2.0 * DELTA_MIN_CV_HALL)
+    control = _blocks(MEAN_S_CV_HALL)
+
+    gate = loop_mod.forge_gate(_interval_proposal(), _reading(pilot),
+                                _reading(control))
+
+    assert gate["verdict"] == "MECHANISM_FAIL"
+    interval = gate["stage2_interval"]
+    assert abs(interval["d"] + 2.0 * DELTA_MIN_CV_HALL) < 1e-9
+    assert interval["ci_high"] < DELTA_MIN_CV_HALL
+    assert abs(interval["ci_high"] + 149.6530) < 5e-3
+
+
+def test_interval_rule_is_indeterminate_at_a_gap_of_exactly_delta_min():
+    """A true gap of exactly delta_min: D 179.1446, interval
+    [-29.49, 387.78], which straddles delta_min because half of it lies
+    below by construction. MECHANISM_INDETERMINATE, at every block
+    count and not only this one. That is the design's own 0.025 result
+    (`design-r2.md` section 1): the power of this rule at a gap of
+    exactly delta_min is the size of the test at its own null, 2.5
+    percent, for m 7 and for m 1000 alike, so no budget buys
+    MECHANISM_VALIDATED here and the grant must not promise one.
+
+    Corrupt: compare the point estimate against the floor and skip the
+    interval (`d > delta_min` -> VALIDATED, `d < delta_min` -> FAIL) --
+    a gap of exactly delta_min reads MECHANISM_FAIL, and a gap one cell
+    over reads MECHANISM_VALIDATED off a single block-pair difference
+    with no interval anywhere in it. This test reads MECHANISM_FAIL
+    instead of MECHANISM_INDETERMINATE and fails.
+    """
+    pilot = _blocks(MEAN_S_CV_HALL + DELTA_MIN_CV_HALL)
+    control = _blocks(MEAN_S_CV_HALL)
+
+    gate = loop_mod.forge_gate(_interval_proposal(), _reading(pilot),
+                                _reading(control))
+
+    assert gate["verdict"] == "MECHANISM_INDETERMINATE"
+    interval = gate["stage2_interval"]
+    assert abs(interval["d"] - DELTA_MIN_CV_HALL) < 1e-9
+    assert interval["ci_low"] < DELTA_MIN_CV_HALL < interval["ci_high"]
+    assert abs(interval["ci_low"] + 29.4916) < 5e-3
+
+
+def test_interval_rule_voids_a_block_whose_metric_was_never_emitted():
+    """The BL-2 absent-metric reading (commit 8bda65b) on the block
+    series: one block whose progress rows never carried the metric key
+    arrives as a None among the block values, and the gate VOIDs naming
+    which arm it was, rather than averaging the None away or scoring
+    the arm on the blocks that did emit.
+
+    Corrupt: drop the None scan over `block_values` -- `_as_blocks`
+    still refuses the value, so the gate still VOIDs, but the reason
+    degrades from PILOT_METRIC_ABSENT to INTERVAL_INPUT_INVALID and
+    the receipt can no longer say which arm could not emit the metric.
+    This test asserts the reason, not only the verdict, and fails.
+    """
+    proposal = _interval_proposal()
+    control = _reading(_blocks(MEAN_S_CV_HALL))
+
+    pilot_blocks = _blocks(MEAN_S_CV_HALL + 3.0 * DELTA_MIN_CV_HALL)
+    pilot_blocks[2] = None
+    gate = loop_mod.forge_gate(proposal, _reading(pilot_blocks), control)
+    assert gate["verdict"] == "VOID"
+    assert gate["stage2"] is None
+    assert gate["reason"] == "PILOT_METRIC_ABSENT"
+
+    control_blocks = _blocks(MEAN_S_CV_HALL)
+    control_blocks[0] = None
+    gate = loop_mod.forge_gate(
+        proposal, _reading(_blocks(MEAN_S_CV_HALL + 3.0 * DELTA_MIN_CV_HALL)),
+        _reading(control_blocks))
+    assert gate["verdict"] == "VOID"
+    assert gate["reason"] == "CONTROL_METRIC_ABSENT"
+
+
+def test_a_proposal_registering_delta_min_never_falls_back_to_the_threshold():
+    """A proposal frozen under the interval rule, handed the scalar
+    readings the threshold rule takes: VOID, naming the arm whose block
+    series is missing. A proposal is judged by the rule it registered
+    before its pilot or it is not judged at all.
+
+    Corrupt: fall back to the threshold rule when `block_values` is
+    absent -- these readings (pilot 100, control 10, no threshold
+    registered so it defaults to 0) read MECHANISM_VALIDATED off a
+    delta of 90 that the registered rule never asked for, and this
+    fails.
+    """
+    proposal = _interval_proposal()
+    pilot = {"n_obs": 5, "metric_value": 100, "stage3_true": False}
+    control = {"n_obs": 5, "metric_value": 10, "stage3_true": False}
+
+    gate = loop_mod.forge_gate(proposal, pilot, control)
+
+    assert gate["verdict"] == "VOID"
+    assert gate["stage2"] is None
+    assert gate["reason"] == "PILOT_BLOCK_VALUES_ABSENT"
+    assert "stage2_interval" not in gate
+
+    # The pool is the grant's arms, not the pair: a third arm handed in
+    # with no block series is the same refusal, under its own reason.
+    gate = loop_mod.forge_gate(
+        proposal, _reading(_blocks(MEAN_S_CV_HALL + 3.0 * DELTA_MIN_CV_HALL)),
+        _reading(_blocks(MEAN_S_CV_HALL)),
+        pooled_readings=[_reading(_blocks(MEAN_S_CV_HALL)), control])
+    assert gate["verdict"] == "VOID"
+    assert gate["reason"] == "POOLED_BLOCK_VALUES_ABSENT"
+
+
+def test_a_registered_pool_arm_reaches_the_interval_rule_through_its_own_proposal():
+    """End to end across the seam the grant 2 pieces met at. The
+    registry's `ortho` entry (`gate_fn="cells>=179.1"`) becomes, through
+    `proposal.design_proposals`, a frozen stage 2 registering the
+    interval rule with delta_min 179.1, and `forge_gate` reads that
+    proposal under the interval rule: a 3 sigma gap over 7 blocks an arm
+    is MECHANISM_VALIDATED with `stage2_interval["delta_min"]` 179.1,
+    and the same proposal handed scalar readings is VOID at
+    PILOT_BLOCK_VALUES_ABSENT rather than an end-of-block `cells` delta
+    against 179.1, a comparison the grant never registered. An arm whose
+    metric is outside `registry.INTERVAL_GATE_METRICS` (this file's own
+    FIXTURE_ARM, `ortho_cols_improved>=8`) still designs a threshold-rule
+    proposal and still reads the threshold rule.
+
+    Corrupt: make `registry.gate_rule` return the threshold rule for
+    every metric -- the designed proposal carries `threshold: 179.1` and
+    no `delta_min`, the block readings' missing `metric_value` coerces
+    to a delta of 0 under the threshold rule, and the first verdict
+    reads MECHANISM_FAIL instead of MECHANISM_VALIDATED.
+    """
+    ortho = ARMS[0]
+    assert ortho.name == "ortho" and ortho.gate_fn == "cells>=179.1"
+    prop = proposal_mod.design_proposals(BUNDLE, ortho, 0, "cv_hall", k=1,
+                                         budget=BUDGET)[0]
+    stage2 = prop["gate"]["stage2"]
+    assert stage2["rule"] == loop_mod.STAGE2_RULE_INTERVAL
+    assert stage2["delta_min"] == 179.1
+    assert "threshold" not in stage2
+    assert proposal_mod.refute_proposal(prop, budget=BUDGET)["rejected"] is False
+
+    pilot = _reading(_blocks(MEAN_S_CV_HALL + 3.0 * DELTA_MIN_CV_HALL))
+    control = _reading(_blocks(MEAN_S_CV_HALL))
+    gate = loop_mod.forge_gate(prop, pilot, control)
+    assert gate["verdict"] == "MECHANISM_VALIDATED"
+    assert gate["stage2_interval"]["delta_min"] == 179.1
+    assert gate["stage2_interval"]["ci_low"] > 179.1
+
+    scalar_pilot = {"n_obs": 5, "metric_value": 4800, "stage3_true": False}
+    scalar_control = {"n_obs": 5, "metric_value": 4200, "stage3_true": False}
+    gate = loop_mod.forge_gate(prop, scalar_pilot, scalar_control)
+    assert gate["verdict"] == "VOID"
+    assert gate["reason"] == "PILOT_BLOCK_VALUES_ABSENT"
+
+    # The null candidate for the same arm registers the same rule and
+    # still reads VOID at stage 1 on an inert counter, as it must.
+    null = proposal_mod.null_candidate(ortho, "cv_hall", BUDGET)
+    assert null["gate"]["stage2"]["rule"] == loop_mod.STAGE2_RULE_INTERVAL
+    inert = {"n_obs": 0, "block_values": _blocks(MEAN_S_CV_HALL),
+             "stage3_true": False}
+    assert loop_mod.forge_gate(null, inert, inert)["verdict"] == "VOID"
+
+    # A metric outside the interval set keeps the threshold rule.
+    threshold_prop = proposal_mod.design_proposals(
+        BUNDLE, FIXTURE_ARM, 0, "cv_hall", k=1, budget=BUDGET)[0]
+    assert threshold_prop["gate"]["stage2"] == {
+        "metric": "ortho_cols_improved", "threshold": 8.0,
+        "vs": "matched_control"}
+    gate = loop_mod.forge_gate(threshold_prop, scalar_pilot, scalar_control)
+    assert gate["verdict"] == "MECHANISM_VALIDATED"
+    assert "stage2_interval" not in gate
 
 
 # ---------------------------------------------------------------------
@@ -896,6 +1208,7 @@ def test_cycle_receipt_is_written_naming_every_block_receipt(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=inert_reading,
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        grant_blocks_allowed=5,
         root_state_sha="00a93d0aae5b27d2", k=1, commit="4174d76",
         date="2026-09-02")
 
@@ -1172,6 +1485,7 @@ def test_cycle_runs_the_positive_control_as_its_own_block_before_the_null(tmp_pa
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        grant_blocks_allowed=5,
         root_state_sha="00a93d0aae5b27d2", k=1, commit="bc0211a",
         date="2026-09-03")
 
@@ -1360,6 +1674,7 @@ def test_positive_control_block_does_not_count_against_the_grant(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        grant_blocks_allowed=5,
         root_state_sha="00a93d0aae5b27d2", k=1)
 
     receipt = json.loads(
@@ -1638,6 +1953,7 @@ def test_cycle_can_stop_after_the_positive_control_with_no_block_under_grant(
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
+        grant_blocks_allowed=5,
         root_state_sha="00a93d0aae5b27d2", k=1,
         stop_after_positive_control=True)
 
@@ -1697,3 +2013,136 @@ def test_stopping_after_the_control_cannot_carry_a_control_that_failed(tmp_path)
     assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
     assert result["stop_reason"] != loop_mod.STOP_CONTROL_ONLY
     assert len(runner.calls) == 1
+
+
+# ---------------------------------------------------------------------
+# The grant's block ceiling at the cycle level (PROPOSAL.md line 8 of
+# the second cv_hall grant). ``run_block``'s own ceiling is the one that
+# binds per block -- tests/test_forge_block.py owns that -- and these
+# two prove the cycle refuses before it spends a positive control
+# finding out.
+# ---------------------------------------------------------------------
+
+CV_HALL_GRANT = "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01"
+
+
+def _spend_grant(wall_dir: Path, grant_entry: str, blocks: int) -> None:
+    """``blocks`` cycle receipts under ``wall_dir``, one granted block
+    each: the shape ``src/forge/grant.py::blocks_spent_under_grant``
+    sums, and the shape ``write_cycle_receipt`` writes."""
+    wall_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(blocks):
+        cycle = wall_dir / f"spent{i + 1:02d}"
+        cycle.mkdir(parents=True, exist_ok=True)
+        (cycle / "cycle_receipt.json").write_text(json.dumps({
+            "grant_entry": grant_entry, "blocks_under_grant": 1}))
+
+
+def test_a_cycle_under_a_spent_grant_launches_nothing_at_all(tmp_path):
+    """A grant with no room left costs no machine time. The positive
+    control runs before every under-grant block and is exempt from the
+    ceiling, so without this cycle-level check a cycle under a spent
+    grant would still burn a control block to discover it had none.
+
+    Five blocks already spent of five allowed: VOID at
+    ``grant_blocks_exhausted``, ``runner.calls`` empty, and the refusal
+    is still a receipted cycle naming what it refused against.
+
+    Revert-verify: delete the ceiling block in ``forge_cycle`` -- the
+    cycle then runs its control and its null, ``runner.calls`` is
+    non-empty and ``stop_reason`` is not ``grant_blocks_exhausted``.
+    """
+    runner = _counting_block_runner()
+    _spend_grant(Path(tmp_path) / "cv_hall", CV_HALL_GRANT, 5)
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_spent",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
+        root_state_sha="00a93d0aae5b27d2", k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_GRANT_EXHAUSTED
+    assert runner.calls == []
+    assert result["grant_ceiling"]["allowed"] == 5
+    assert result["grant_ceiling"]["spent"] == 5
+    assert result["grant_ceiling"]["refused"] is True
+
+    receipt = json.loads(Path(result["cycle_receipt_path"]).read_text())
+    assert receipt["grant_ceiling"]["refused"] is True
+    assert receipt["blocks_under_grant"] == 0
+
+    # Anti-vacuity: four spent of five leaves room, and the same cycle
+    # runs. A check that refused every cycle would pass the half above.
+    runner2 = _counting_block_runner()
+    _room = Path(tmp_path) / "room"
+    _spend_grant(_room / "cv_hall", CV_HALL_GRANT, 4)
+    result2 = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_room",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=_room, block_runner=runner2, reading_fn=_inert_reading,
+        grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
+        root_state_sha="00a93d0aae5b27d2", k=1)
+
+    assert result2["stop_reason"] != loop_mod.STOP_GRANT_EXHAUSTED
+    assert runner2.calls, "a grant with room left must still run its blocks"
+    assert result2["grant_ceiling"]["spent"] == 4
+    assert result2["grant_ceiling"]["refused"] is False
+
+
+def test_a_cycle_naming_a_grant_with_no_block_count_refuses(tmp_path):
+    """``grant_blocks_allowed`` is required whenever ``grant_entry`` is
+    set. The alternative is a cycle running under a grant whose size
+    nothing in the process knows, which is the first grant's arrangement
+    exactly: "at most 5 blocks" at CLAIMS.md:999 and nowhere in code.
+
+    Revert-verify: default the parameter (``grant_blocks_allowed: int =
+    21``) on ``forge_cycle`` -- the cycle runs, ``runner.calls`` is
+    non-empty and ``stop_reason`` is not ``grant_ceiling_unset``.
+    """
+    runner = _counting_block_runner()
+
+    result = loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_unset",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry=CV_HALL_GRANT,
+        root_state_sha="00a93d0aae5b27d2", k=1)
+
+    assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
+    assert result["stop_reason"] == loop_mod.STOP_GRANT_CEILING_UNSET
+    assert runner.calls == []
+    assert result["grant_ceiling"]["allowed"] is None
+    assert Path(result["cycle_receipt_path"]).exists()
+
+
+def test_every_plan_a_cycle_builds_carries_the_grants_block_ceiling(tmp_path):
+    """``run_block`` refuses a plan that names a grant with no block
+    count, so a cycle that did not carry the ceiling into its plans
+    would have every one of its blocks refused. Each plan also carries
+    the blocks this cycle has already launched under the grant, which
+    is the spend no cycle receipt can show yet: the control is not one
+    of them, the null is the first, and the pilot is the third.
+
+    Revert-verify: drop ``**_grant_plan_kwargs()`` from the pilot's
+    ``_default_block_plan`` call -- the pilot plan's
+    ``grant_blocks_allowed`` reads None and this fails by name.
+    """
+    runner = _counting_block_runner()
+
+    loop_mod.forge_cycle(
+        "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_plans",
+        budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
+        out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
+        grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
+        root_state_sha="00a93d0aae5b27d2", k=1)
+
+    assert [p["cycle_id"].rsplit("-", 1)[-1] for p in runner.calls] == [
+        "positive_control", "null", "control", "pilot_0"]
+    for plan in runner.calls:
+        assert plan["grant_blocks_allowed"] == 5
+        assert plan["grant_wall_dir"] == str(Path(tmp_path) / "cv_hall")
+    # The control counts nothing; each later block counts the ones
+    # before it, control excluded.
+    assert [p["grant_blocks_in_flight"] for p in runner.calls] == [0, 0, 1, 2]

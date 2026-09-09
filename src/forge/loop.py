@@ -4,14 +4,31 @@ Section 3). Piece (d) calls piece (f)'s ``run_block`` for every pilot;
 
 ``forge_gate`` is the deterministic three-stage split-verdict gate
 (never a model): stage 1 ARMED/VOID on the arm's own activity counter,
-stage 2 MECHANISM_VALIDATED/MECHANISM_FAIL on the pre-registered metric
-beating a matched control by a pre-registered threshold, stage 3
-PREMISE_CROSSED/PREMISE_STALE reported but never required for
+stage 2 on the pre-registered metric read against a matched control,
+stage 3 PREMISE_CROSSED/PREMISE_STALE reported but never required for
 registration. ``forge_cycle`` orchestrates one cycle over a wall's
 registry selection: a null candidate (in-situ negative control, must
 read VOID or the whole cycle is VOID), up to ``k`` designed proposals
 each refuted/repaired/piloted/gated, and registration of the first
 MECHANISM_VALIDATED survivor.
+
+Stage 2 reads one of two rules, and the proposal's own registration
+says which. The threshold rule is the original: one pilot reading
+against one control reading, MECHANISM_VALIDATED when the delta
+clears the pre-registered threshold and MECHANISM_FAIL when it does
+not. The interval rule is the grant 2 registration
+(``src/forge/interval.py``, spec addendum of 2026-09-08): a confidence
+interval on the difference of per-block arm means against the grant's
+pre-registered ``delta_min``, which reads MECHANISM_VALIDATED wholly
+above it, MECHANISM_FAIL wholly below it, and MECHANISM_INDETERMINATE
+when it straddles. The third verdict is the one a grant needs to say
+"these blocks did not settle it": under the threshold rule that
+reading came out as MECHANISM_FAIL, which claims the mechanism was
+ruled out, and no budget makes a two-valued rule able to say
+otherwise. A proposal that registers ``delta_min`` (or
+``rule: "interval"``) and hands the gate scalar readings reads VOID
+rather than falling back to the threshold rule, for the reason the
+absent-metric check exists: a rule that was not run has not failed.
 
 Every proposal is frozen (``proposal.freeze_proposal``) immediately
 before its pilot and re-verified (``proposal.verify_frozen``)
@@ -99,6 +116,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from src.forge import grant as grant_mod
 from src.forge import proposal as proposal_mod
 from src.forge import registry as registry_mod
 from src.forge.block import RATIO_FLOOR as _RATIO_FLOOR
@@ -106,6 +124,10 @@ from src.forge.block import RATIO_REASON_NO_DECLARATION as _NO_DECLARATION
 from src.forge.block import resolve_attended_hours as _resolve_attended_hours
 from src.forge.block import positive_control_caught as _positive_control_caught
 from src.forge.block import run_block as _real_run_block
+from src.forge.interval import DEFAULT_CONFIDENCE as _DEFAULT_CONFIDENCE
+from src.forge.interval import IntervalInputError as _IntervalInputError
+from src.forge.interval import VERDICT_FAIL, VERDICT_INDETERMINATE, VERDICT_VALIDATED
+from src.forge.interval import interval_verdict as _interval_verdict
 from src.forge.ledger import render_entry as _real_render_entry
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -131,8 +153,53 @@ STAGE3_CROSSED = "PREMISE_CROSSED"
 STAGE3_STALE = "PREMISE_STALE"
 
 VERDICT_VOID = "VOID"
-VERDICT_VALIDATED = "MECHANISM_VALIDATED"
-VERDICT_FAIL = "MECHANISM_FAIL"
+#: VERDICT_VALIDATED, VERDICT_FAIL and VERDICT_INDETERMINATE are
+#: imported from ``src/forge/interval.py`` rather than re-declared
+#: here: the module that decides a stage-2 verdict is the one place
+#: its spelling lives, so a third verdict cannot arrive under two
+#: names. VOID stays here because it is this module's own reading, set
+#: at stage 1 and on every rule-not-run path, never by the rule.
+
+#: The stage-2 verdicts a gate can return, in one tuple a receipt
+#: writer or a caller can check membership against. Three since the
+#: spec addendum of 2026-09-08; the threshold rule still returns only
+#: the first two, and INDETERMINATE reaches a receipt only from a
+#: proposal that registered the interval rule.
+STAGE2_VERDICTS = (VERDICT_VALIDATED, VERDICT_FAIL, VERDICT_INDETERMINATE)
+
+#: The key a reading carries its per-block statistic under, one number
+#: per block, for the interval rule. Blocks are the unit of
+#: replication and rows are not (``src/forge/interval.py``), so this
+#: is a list with one entry per block and never one per progress row.
+BLOCK_VALUES_KEY = "block_values"
+
+#: The ``gate.stage2.rule`` spelling that registers the interval rule.
+#: A registered ``delta_min`` also selects it, because a proposal that
+#: names a floor has registered the rule that uses one. The spelling is
+#: the registry's (``registry.GATE_RULE_INTERVAL``): ``proposal.py``
+#: stamps it from ``registry.gate_rule``, so the string a proposal
+#: registers and the string this gate matches are one constant.
+STAGE2_RULE_INTERVAL = registry_mod.GATE_RULE_INTERVAL
+
+#: Reasons for a VOID the interval rule reads before it runs. Separate
+#: strings from the absent-metric pair below, because "this arm's
+#: progress rows never carried the metric" and "this proposal
+#: registered the interval rule and was handed a scalar reading" are
+#: different defects with different owners: the first is the solver's
+#: telemetry, the second is the runner that assembled the readings.
+REASON_PILOT_BLOCKS_ABSENT = "PILOT_BLOCK_VALUES_ABSENT"
+REASON_CONTROL_BLOCKS_ABSENT = "CONTROL_BLOCK_VALUES_ABSENT"
+REASON_POOLED_BLOCKS_ABSENT = "POOLED_BLOCK_VALUES_ABSENT"
+REASON_DELTA_MIN_ABSENT = "INTERVAL_DELTA_MIN_ABSENT"
+REASON_INTERVAL_INPUT = "INTERVAL_INPUT_INVALID"
+
+#: Reasons for a VOID on an absent metric (BL-2, commit 8bda65b).
+#: Read by both stage-2 rules: under the threshold rule a scalar
+#: ``metric_value`` of None is the progress row lacking the key, and
+#: under the interval rule a None anywhere in ``block_values`` is the
+#: same defect in one of the blocks.
+REASON_PILOT_METRIC_ABSENT = "PILOT_METRIC_ABSENT"
+REASON_CONTROL_METRIC_ABSENT = "CONTROL_METRIC_ABSENT"
 
 CYCLE_VALIDATED = "MECHANISM_VALIDATED"
 CYCLE_ALL_VOID_OR_FAIL = "ALL_VOID_OR_FAIL"
@@ -180,17 +247,135 @@ STOP_RATIO_BELOW_FLOOR = "leverage_ratio_below_floor"
 #: two land on the same verdict.
 STOP_CONTROL_ONLY = "stopped_after_positive_control"
 
+#: Stop reasons for the grant's block ceiling (FORGE-GRANT addenda; the
+#: second cv_hall grant's "at most 21 blocks"). Two strings, because the
+#: two states a reader has to tell apart are "this cycle runs under a
+#: grant and nobody told it the grant's size" and "the grant's blocks
+#: are spent". The first is a caller defect and costs nothing; the
+#: second is the ceiling doing its job.
+STOP_GRANT_CEILING_UNSET = "grant_ceiling_unset"
+STOP_GRANT_EXHAUSTED = "grant_blocks_exhausted"
+
+
+def _stage2_registers_interval(stage2_cfg: Mapping[str, Any]) -> bool:
+    """True when the proposal's own frozen stage 2 registers the
+    interval rule, by either spelling: ``rule: "interval"``, or a
+    ``delta_min`` (a proposal that pre-registers a floor has registered
+    the rule that reads one). Read off the frozen proposal and never
+    off the readings, so which rule a gate ran is fixed before the
+    pilot launches rather than by what the runner happened to hand it.
+    """
+    return (stage2_cfg.get("rule") == STAGE2_RULE_INTERVAL
+            or stage2_cfg.get("delta_min") is not None)
+
+
+def _stage2_threshold(stage2_cfg: Mapping[str, Any],
+                       pilot_reading: Mapping[str, Any],
+                       control_reading: Mapping[str, Any]) -> tuple:
+    """The original stage-2 rule, unchanged: one scalar pilot reading
+    against one scalar control reading, MECHANISM_VALIDATED iff the
+    delta clears the pre-registered threshold. Returns
+    ``(stage2, interval, reason)`` where ``interval`` is always None
+    and a None ``stage2`` means VOID with that reason.
+    """
+    threshold = stage2_cfg.get("threshold", 0)
+    pilot_metric_value = pilot_reading.get("metric_value", 0)
+    control_metric_value = control_reading.get("metric_value", 0)
+    # A reading whose metric_value is None means the progress row never
+    # carried the metric key at all -- distinct from a real zero. Caught
+    # here, before the "or 0" coercion below would silently fold it into
+    # a zero delta and let a control that cannot emit the metric score
+    # as MECHANISM_VALIDATED against an unrelated pilot reading.
+    if pilot_metric_value is None or control_metric_value is None:
+        reason = (REASON_PILOT_METRIC_ABSENT if pilot_metric_value is None
+                   else REASON_CONTROL_METRIC_ABSENT)
+        return None, None, reason
+    pilot_metric = pilot_metric_value or 0
+    control_metric = control_metric_value or 0
+    delta = pilot_metric - control_metric
+    if isinstance(threshold, (int, float)) and delta >= threshold:
+        return VERDICT_VALIDATED, None, None
+    return VERDICT_FAIL, None, None
+
+
+def _stage2_interval(stage2_cfg: Mapping[str, Any],
+                      pilot_reading: Mapping[str, Any],
+                      control_reading: Mapping[str, Any],
+                      pooled_readings: Optional[Sequence[Mapping[str, Any]]]) -> tuple:
+    """The registered interval rule (``src/forge/interval.py``): a
+    confidence interval on ``mean(S_a) - mean(S_b)`` over BLOCKS against
+    the grant's ``delta_min``, reading MECHANISM_VALIDATED wholly above
+    it, MECHANISM_FAIL wholly below it and MECHANISM_INDETERMINATE when
+    it straddles. Returns ``(stage2, interval, reason)``; a None
+    ``stage2`` means VOID with that reason.
+
+    Every VOID path here is a rule that could not be read, never a
+    mechanism that failed. A missing ``delta_min``, a reading with no
+    ``block_values``, a None inside them, or a pool with no degrees of
+    freedom all read VOID rather than falling back to the threshold
+    rule, because a proposal registered under one rule and judged under
+    another has been judged by a rule it never pre-registered.
+    """
+    delta_min = stage2_cfg.get("delta_min")
+    if delta_min is None:
+        return None, None, REASON_DELTA_MIN_ABSENT
+    confidence = stage2_cfg.get("confidence", _DEFAULT_CONFIDENCE)
+
+    pilot_blocks = pilot_reading.get(BLOCK_VALUES_KEY)
+    control_blocks = control_reading.get(BLOCK_VALUES_KEY)
+    if not pilot_blocks:
+        return None, None, REASON_PILOT_BLOCKS_ABSENT
+    if not control_blocks:
+        return None, None, REASON_CONTROL_BLOCKS_ABSENT
+    # The BL-2 absent-metric reading (commit 8bda65b), on the block
+    # series rather than a scalar: one block whose progress rows never
+    # carried the metric key is a None in this list, and averaging it
+    # away would be the same silent coercion in a longer form.
+    if any(value is None for value in pilot_blocks):
+        return None, None, REASON_PILOT_METRIC_ABSENT
+    if any(value is None for value in control_blocks):
+        return None, None, REASON_CONTROL_METRIC_ABSENT
+
+    pooled_blocks = None
+    if pooled_readings is not None:
+        pooled_blocks = [reading.get(BLOCK_VALUES_KEY)
+                          for reading in pooled_readings]
+        for blocks in pooled_blocks:
+            if not blocks or any(value is None for value in blocks):
+                return None, None, REASON_POOLED_BLOCKS_ABSENT
+
+    try:
+        interval = _interval_verdict(pilot_blocks, control_blocks, delta_min,
+                                      pooled_blocks=pooled_blocks,
+                                      confidence=confidence)
+    except _IntervalInputError as exc:
+        return None, {"error": str(exc)}, REASON_INTERVAL_INPUT
+    return interval["verdict"], interval, None
+
 
 def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
                 control_reading: Mapping[str, Any], *,
-                auditable: bool = True) -> dict:
+                auditable: bool = True,
+                pooled_readings: Optional[Sequence[Mapping[str, Any]]] = None) -> dict:
     """The three-stage split verdict (spec Section 3).
 
     ``pilot_reading``/``control_reading``: ``{"n_obs": int,
-    "metric_value": number, "stage3_true": bool}`` -- readings this
+    "metric_value": number, "stage3_true": bool}`` under the threshold
+    rule, and ``{"n_obs": int, "block_values": [number, ...],
+    "stage3_true": bool}`` under the interval rule -- readings this
     function treats as already-extracted telemetry (never itself reads
     a file); ``forge_cycle`` below is what extracts them from a block
-    receipt.
+    receipt. ``block_values`` carries one number per BLOCK, never one
+    per progress row (``src/forge/interval.py``).
+
+    ``pooled_readings``: every arm's reading in the grant, used only
+    for the interval rule's ``sigma_pool`` and its ``n - k`` degrees of
+    freedom. Left None, the pool is the two arms in hand, which is the
+    k = 2 reading of the same formula and is reported as such in
+    ``stage2_interval["k_arms"]`` and ``["df"]``. The grant's own
+    figures are k = 3 numbers, so a runner comparing two of three arms
+    passes all three here or reports a wider interval than the grant
+    was sized for.
 
     ``auditable=False`` (the arm has no ``activity_counter`` to read at
     all -- registry.py's UNAUDITABLE) forces stage 1 VOID before
@@ -200,7 +385,10 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
 
     Returns ``{"stage1": "ARMED"|"VOID", "stage2": ...|None,
     "stage3": ...|None, "control_crossed": bool, "falsifier": bool,
-    "verdict": "VOID"|"MECHANISM_VALIDATED"|"MECHANISM_FAIL"}``.
+    "verdict": "VOID"|"MECHANISM_VALIDATED"|"MECHANISM_FAIL"|
+    "MECHANISM_INDETERMINATE"}``, plus ``"stage2_interval"`` carrying
+    D, ``sigma_pool``, SE, the t multiplier, the interval and the
+    block/arm/df counts whenever the interval rule ran.
     """
     n_obs = pilot_reading.get("n_obs", 0)
     if not auditable or not isinstance(n_obs, (int, float)) or n_obs <= 0:
@@ -213,29 +401,22 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
     stage1 = "ARMED"
 
     stage2_cfg = proposal.get("gate", {}).get("stage2", {})
-    threshold = stage2_cfg.get("threshold", 0)
-    pilot_metric_value = pilot_reading.get("metric_value", 0)
-    control_metric_value = control_reading.get("metric_value", 0)
-    # A reading whose metric_value is None means the progress row never
-    # carried the metric key at all -- distinct from a real zero. Caught
-    # here, before the "or 0" coercion below would silently fold it into
-    # a zero delta and let a control that cannot emit the metric score
-    # as MECHANISM_VALIDATED against an unrelated pilot reading.
-    if pilot_metric_value is None or control_metric_value is None:
-        reason = ("PILOT_METRIC_ABSENT" if pilot_metric_value is None
-                   else "CONTROL_METRIC_ABSENT")
-        return {
+    if _stage2_registers_interval(stage2_cfg):
+        stage2, interval, reason = _stage2_interval(
+            stage2_cfg, pilot_reading, control_reading, pooled_readings)
+    else:
+        stage2, interval, reason = _stage2_threshold(
+            stage2_cfg, pilot_reading, control_reading)
+
+    if stage2 is None:
+        void = {
             "stage1": stage1, "stage2": None, "stage3": None,
             "control_crossed": False, "falsifier": False,
             "verdict": VERDICT_VOID, "reason": reason,
         }
-    pilot_metric = pilot_metric_value or 0
-    control_metric = control_metric_value or 0
-    delta = pilot_metric - control_metric
-    if isinstance(threshold, (int, float)) and delta >= threshold:
-        stage2 = VERDICT_VALIDATED
-    else:
-        stage2 = VERDICT_FAIL
+        if interval is not None:
+            void["stage2_interval"] = interval
+        return void
     verdict = stage2
 
     pilot_crossed = bool(pilot_reading.get("stage3_true"))
@@ -246,11 +427,14 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
     # which is derived from stage 2 alone.
     falsifier = pilot_crossed and control_crossed
 
-    return {
+    result = {
         "stage1": stage1, "stage2": stage2, "stage3": stage3,
         "control_crossed": control_crossed, "falsifier": falsifier,
         "verdict": verdict, "reason": None,
     }
+    if interval is not None:
+        result["stage2_interval"] = interval
+    return result
 
 
 def _now_iso() -> str:
@@ -267,7 +451,10 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
                          out_dir: Path, cmd_prefix: Sequence[str],
                          inject_wrongful_reset: bool = False,
                          attended_log: Optional[Path] = None,
-                         block_index: Optional[Path] = None) -> dict:
+                         block_index: Optional[Path] = None,
+                         grant_blocks_allowed: Optional[int] = None,
+                         grant_wall_dir: Optional[Path] = None,
+                         grant_blocks_in_flight: int = 0) -> dict:
     """The block plan for one pilot/control/null run. ``cmd_prefix`` is
     the caller-supplied solver invocation (script path, ``--config``,
     ``--root-state``, ``--seed``) this function appends the arm's flag
@@ -281,6 +468,13 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
     builder in the tree. It is a parameter now, and exactly one caller
     passes True -- ``forge_cycle``'s own control block, which runs
     before any block whose result the grant reads.
+
+    The three ``grant_*`` parameters are the grant's block ceiling,
+    carried into the plan because ``run_block`` is what refuses a block
+    that would exceed it and a plan is all it gets. ``forge_cycle``
+    passes its own running count of under-grant blocks as
+    ``grant_blocks_in_flight``, because this cycle's spend is not in a
+    cycle receipt until the cycle ends.
     """
     cmd = list(cmd_prefix) + ["--out", str(out_dir)]
     mode = prop.get("knobs", {}).get(proposal_mod.MODE_KEY)
@@ -302,6 +496,14 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
         # are in here, so the two files travel together.
         "block_index": str(block_index or DEFAULT_BLOCK_INDEX),
         "inject_wrongful_reset": bool(inject_wrongful_reset),
+        # The grant's block count and where its spend is recorded, read
+        # by ``run_block``'s pre-launch ceiling refusals. None here is
+        # not "unlimited": a plan that names a grant_entry with no
+        # allowance is refused ``grant_blocks_unbounded`` before launch.
+        "grant_blocks_allowed": grant_blocks_allowed,
+        "grant_wall_dir": (str(grant_wall_dir)
+                            if grant_wall_dir is not None else None),
+        "grant_blocks_in_flight": int(grant_blocks_in_flight),
     }
 
 
@@ -313,6 +515,15 @@ def _default_reading_fn(block_receipt: dict, *, arm, prop: dict,
     hand-build readings directly; exists so ``forge_cycle`` is usable
     against a real solver child once a grant exists, without every
     caller having to write its own extractor.
+
+    It returns a scalar ``metric_value`` from the block's LAST row and
+    no ``block_values``, so a proposal that registers the interval rule
+    (every arm carrying ``cells>=179.1`` in ``registry.ARMS``) reads
+    VOID at ``PILOT_BLOCK_VALUES_ABSENT`` through this function rather
+    than an end-of-block threshold verdict. That is the named gap of
+    spec Clause F, stated here where the reading is made: the grant 2
+    runner assembles one time-averaged ``S`` per block and passes the
+    series, and nothing in the tree does so yet.
     """
     progress = out_dir / "progress.jsonl"
     row: dict = {}
@@ -572,7 +783,11 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     under the grant. The control's own trip is reported separately, in
     ``positive_control_watchdog_trips``, and the unsplit total stays
     available as ``watchdog_trips_sum_all_blocks`` so nothing is hidden,
-    only labelled.
+    only labelled. ``grant_ceiling`` is the other half of that
+    accounting: what the grant allowed and what was already spent when
+    this cycle opened, so ``blocks_under_grant`` can be read against the
+    bound it was actually checked against rather than against a number
+    in prose.
     """
     rows = [_block_row(tag, receipt) for tag, receipt in blocks]
     under_grant = [r for r in rows if r["tag"] != POSITIVE_CONTROL_TAG]
@@ -612,6 +827,12 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
         "unreviewed_blocks": lev["unreviewed_blocks"],
         "blocks_under_grant": len(under_grant),
         "blocks_under_grant_tags": [r["tag"] for r in under_grant],
+        # The ceiling this cycle opened on: allowed, already spent
+        # before it, and whether it was refused. None on a cycle run
+        # outside any grant. Without it a receipt reading
+        # ``blocks_under_grant: 0`` cannot say whether the cycle was
+        # refused by the ceiling or never asked to spend anything.
+        "grant_ceiling": result.get("grant_ceiling"),
         "positive_control_block": (control_rows[0] if control_rows else None),
         "watchdog_trips_sum": sum(
             int(_num(r["watchdog_trips"])) for r in under_grant),
@@ -659,6 +880,7 @@ def forge_cycle(
     budget: Mapping[str, Any],
     cmd_prefix: Sequence[str],
     grant_entry: Optional[str] = None,
+    grant_blocks_allowed: Optional[int] = None,
     root_state_sha: Optional[str] = None,
     arms_tried: Sequence[Mapping[str, Any]] = (),
     k: int = 3,
@@ -738,6 +960,19 @@ def forge_cycle(
     it can end a cycle early, it can never let one past a control that
     did not catch, and a cycle stopped this way registers nothing and
     banks nothing for the same reason every other VOID path does.
+
+    ``grant_blocks_allowed`` is the grant's block count and is required
+    whenever ``grant_entry`` is set (VOID, ``grant_ceiling_unset``, with
+    no block launched). A cycle with no room left for even one
+    under-grant block is VOID at ``grant_blocks_exhausted`` before the
+    positive control runs, so an exhausted grant costs no machine time
+    at all; the ceiling is then re-checked per block by ``run_block``
+    itself, which is what refuses the block a mid-cycle overrun would
+    launch (that reads as an aborted block and voids the cycle the way
+    any other pre-launch refusal does). The two levels are deliberate:
+    the cycle's check saves the control block, the runner's check is the
+    one that binds, including on a driver that calls ``run_block``
+    directly the way all five blocks of the first grant did.
     """
     block_runner = block_runner or _real_run_block
     reading_fn = reading_fn or _default_reading_fn
@@ -748,6 +983,12 @@ def forge_cycle(
     discards_path = cycle_dir / "discards.jsonl"
     arm = arms[arm_index]
 
+    #: Where this grant's spend is recorded: one cycle receipt per
+    #: cycle directory under it. The same directory this cycle writes
+    #: its own receipt into, so the ceiling is read from the file the
+    #: spend is written to.
+    grant_wall_dir = out_base / wall_id
+
     result: dict = {
         "wall_id": wall_id, "cycle_id": cycle_id, "arm": arm.name,
         "cycle_verdict": None, "stop_reason": None,
@@ -755,6 +996,10 @@ def forge_cycle(
         "null": None, "control": None, "proposals": [],
         "registration": None, "cycle_receipt_path": None,
         "leverage": None,
+        # The ceiling reading this cycle opened on, or the refusal it
+        # hit. Carried into the cycle receipt, so a cycle that refused
+        # to start says on disk what it refused against.
+        "grant_ceiling": None,
     }
 
     # The declaration log and the block index the cycle's blocks write
@@ -771,6 +1016,18 @@ def forge_cycle(
     #: The cycle receipt is built from these, so a cycle that stops
     #: early still names the blocks that did run.
     blocks: list = []
+
+    def _grant_plan_kwargs() -> dict:
+        """The grant-ceiling fields every plan this cycle builds carries.
+        ``grant_blocks_in_flight`` is recomputed at each call from the
+        blocks already launched, excluding the positive control, which
+        is not one of the grant's blocks: it is the spend ``run_block``
+        cannot see, because this cycle's receipt is written once, after
+        its blocks have run."""
+        in_flight = len([t for t, _r in blocks if t != POSITIVE_CONTROL_TAG])
+        return {"grant_blocks_allowed": grant_blocks_allowed,
+                "grant_wall_dir": grant_wall_dir,
+                "grant_blocks_in_flight": in_flight}
 
     def _finish() -> dict:
         result["leverage"] = leverage(
@@ -796,6 +1053,55 @@ def forge_cycle(
         still running is seen and one declared afterwards is not."""
         return leverage(blocks, attended_log=attended_log,
                         block_index=block_index)["stop_reason"]
+
+    # --- the grant's block ceiling: refused before any block launches --
+    # First of the two pre-launch refusals, because it is the question
+    # of whether this cycle may run at all: an arm's auditability is a
+    # property of the arm, the ceiling is the grant's own authority.
+    # "At most 5 blocks" lived at CLAIMS.md:999 and nowhere in src/ or
+    # scripts/, and held five times out of five from a script copied
+    # into a receipt directory. `src/forge/grant.py` holds the
+    # arithmetic; this is the cycle-level call, and `run_block`'s own
+    # (block.py, before its launch) is the one that binds per block.
+    #
+    # Checked here as well as there for one reason: the positive control
+    # runs before every under-grant block and is exempt from the ceiling
+    # (it is not one of the grant's blocks), so without this a cycle
+    # under a spent grant would still burn a control block to find out.
+    if grant_entry is not None:
+        if grant_blocks_allowed is None:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = STOP_GRANT_CEILING_UNSET
+            result["grant_ceiling"] = {
+                "grant_entry": grant_entry, "allowed": None,
+                "spent": None, "spending": 1,
+                "wall_dir": str(grant_wall_dir), "refused": True,
+            }
+            return _finish()
+        # The runner is the writer of this directory (its own cycle
+        # receipt lands under it), so "not created yet" is the first
+        # cycle on this wall and reads 0 spent. `blocks_spent_under_grant`
+        # raises on a missing directory for every other caller on
+        # purpose -- see its module docstring.
+        grant_wall_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            spent = grant_mod.assert_grant_has_room(
+                grant_wall_dir, grant_entry,
+                allowed=int(grant_blocks_allowed), spending=1)
+        except grant_mod.GrantExhausted as exc:
+            result["cycle_verdict"] = CYCLE_VOID
+            result["stop_reason"] = STOP_GRANT_EXHAUSTED
+            result["grant_ceiling"] = {
+                "grant_entry": exc.grant_entry, "allowed": exc.allowed,
+                "spent": exc.spent, "spending": exc.spending,
+                "wall_dir": str(grant_wall_dir), "refused": True,
+            }
+            return _finish()
+        result["grant_ceiling"] = {
+            "grant_entry": grant_entry, "allowed": int(grant_blocks_allowed),
+            "spent": spent, "spending": 1,
+            "wall_dir": str(grant_wall_dir), "refused": False,
+        }
 
     # --- arm auditability: refused before any block launches -----------
     # ``forge_gate(auditable=False)`` returns VOID before ``n_obs`` is
@@ -844,7 +1150,7 @@ def forge_cycle(
         grant_entry=grant_entry, root_state_sha=root_state_sha,
         out_dir=pc_out, cmd_prefix=cmd_prefix,
         attended_log=attended_log, block_index=block_index,
-        inject_wrongful_reset=True)
+        inject_wrongful_reset=True, **_grant_plan_kwargs())
     pc_receipt = block_runner(pc_plan)
     blocks.append((POSITIVE_CONTROL_TAG, pc_receipt))
     pc_check = check_positive_control(pc_receipt)
@@ -878,7 +1184,8 @@ def forge_cycle(
         prop=null_prop, budget=budget, grant_entry=grant_entry,
         root_state_sha=root_state_sha, out_dir=null_out,
         cmd_prefix=cmd_prefix,
-        attended_log=attended_log, block_index=block_index)
+        attended_log=attended_log, block_index=block_index,
+        **_grant_plan_kwargs())
     null_receipt = block_runner(null_plan)
     blocks.append(("null", null_receipt))
     if not proposal_mod.verify_frozen(null_prop, null_frozen_sha256):
@@ -921,7 +1228,8 @@ def forge_cycle(
         prop=null_prop, budget=budget, grant_entry=grant_entry,
         root_state_sha=root_state_sha, out_dir=control_out,
         cmd_prefix=cmd_prefix,
-        attended_log=attended_log, block_index=block_index)
+        attended_log=attended_log, block_index=block_index,
+        **_grant_plan_kwargs())
     control_receipt = block_runner(control_plan)
     blocks.append(("control", control_receipt))
     if not proposal_mod.verify_frozen(null_prop, control_frozen_sha256):
@@ -1022,7 +1330,8 @@ def forge_cycle(
             arm=arm, prop=prop, budget=budget, grant_entry=grant_entry,
             root_state_sha=root_state_sha, out_dir=pilot_out,
             cmd_prefix=cmd_prefix,
-            attended_log=attended_log, block_index=block_index)
+            attended_log=attended_log, block_index=block_index,
+            **_grant_plan_kwargs())
         pilot_receipt = block_runner(pilot_plan)
         blocks.append((f"pilot_{index}", pilot_receipt))
 
@@ -1094,6 +1403,15 @@ def forge_cycle(
 
         stage = "gate"
         entry_row["discard_stage"] = stage
+        # A MECHANISM_INDETERMINATE proposal discards here beside VOID
+        # and MECHANISM_FAIL: the cycle registers a MECHANISM_VALIDATED
+        # survivor and nothing else, and "these blocks did not settle
+        # it" is not one. The reason carried into the discards row is
+        # the verdict itself, so the row says which of the three it
+        # was. The cycle-level stop string below still reads
+        # ALL_VOID_OR_FAIL, which is the pre-2026-09-08 vocabulary and
+        # is cited in landed receipts; renaming it is a separate
+        # ruling, not an edit (spec Section 6, one-way doors).
         entry_row["discard_reason"] = [gate.get("reason") or gate["verdict"]]
         _write_discard(discards_path, {
             "proposal_index": index, "stage": stage,
@@ -1178,9 +1496,11 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
                f"inertness_mirror={prop.get('inertness_mirror')}",
         "telemetry": telemetry,
         "gate_met": True,
-        "gate_measure": f"{prop.get('gate', {}).get('stage2', {}).get('metric')} "
-                        f">= {prop.get('gate', {}).get('stage2', {}).get('threshold')} "
-                        f"vs matched control",
+        # Rule-aware: the threshold rule's "metric >= threshold vs
+        # matched control", or the interval rule's interval against
+        # delta_min (proposal.stage2_measure owns both spellings).
+        "gate_measure": proposal_mod.stage2_measure(
+            prop.get("gate", {}).get("stage2", {})),
         "citable_as": f"{arm.name} MECHANISM_VALIDATED on {wall_id}; no "
                       f"clear may be attributed to it.",
         "addenda": [],
