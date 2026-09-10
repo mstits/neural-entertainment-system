@@ -134,7 +134,7 @@ EXEMPT = (
     (".claude/skills/**", WHOLE_FILE,
      "skill text that names the tool it runs in is documentation of that "
      "tool, not authorship attribution"),
-    ("automation/pair/packets/*/inputs/**", WHOLE_FILE,
+    ("automation/pair/packets/*/inputs/*", WHOLE_FILE,
      "a verbatim slice of a named commit, pinned by the packet's inputs "
      "MANIFEST.json sha256, quotes pre-existing text rather than writing it; "
      "the slice must stay byte-identical to what the model is handed"),
