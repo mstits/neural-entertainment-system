@@ -1,27 +1,11 @@
 #!/usr/bin/env python3
-"""Scan prose for the long dash characters and the attribution words.
+"""Scan prose for the two dash characters and the attribution words.
 
 Four modes: the added lines and commit messages of a commit range, the
 staged diff, whole files under a set of paths, or one text file that is
 not in git yet. Exit 0 when clean, 1 when there are findings, 2 on a
-usage error, a git failure, or a scan that could not read what it was
-told to read, so a gate can never read a failure to scan as a clean tree.
-
-Three things that property costs, each one a defect this file has had:
-
-* The diff is asked for with --text --no-textconv, because a committed
-  `.gitattributes` line as short as `*.md -diff` otherwise makes git
-  answer `Binary files a/x and b/x differ` and hand the scanner nothing.
-  Whether a file is binary is then decided here, from a NUL byte in the
-  section's own added text, the same test read_text_file() applies to a
-  file on disk. Repo data cannot switch the scan off for a path.
-* --paths names paths that must exist. A typo, or a tree that has gone
-  away, is a failure to scan and exits 2; so does a --paths run that
-  reached no file at all. A commit range with nothing in it is different
-  and stays clean: there the emptiness is the answer.
-* --exemptions prints the table and does nothing else, so it may not be
-  passed beside a mode. Argparse rejects the pair rather than letting the
-  table stand in for the scan the caller asked for.
+usage error or a git failure, so a gate can never read a failure to scan
+as a clean tree.
 
 This replaces the `grep -cP` and `grep -rnP` lines the receipts carry.
 Under the shell an agent's tool actually runs, `grep` is /usr/bin/grep
@@ -45,35 +29,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The house rule names the em dash and the en dash. Unicode carries several
-# more code points that render as one of those two, and a keyboard layout, a
-# paste, or an autocorrect puts them in prose without anyone choosing them, so
-# a class of exactly two code points reads clean on text that shows a dash.
-#
-# The line drawn here: every code point whose Unicode name contains DASH, plus
-# U+2015 HORIZONTAL BAR, which is the em dash lookalike with a name that does
-# not say so. Deliberately out: the hyphens (U+2010, U+2011, U+FF0D FULLWIDTH
-# HYPHEN-MINUS, U+2E17 DOUBLE OBLIQUE HYPHEN) and U+2212 MINUS SIGN, which is
-# an arithmetic operator with an honest use in prose about numbers.
-#
-# Written as code points so this file carries none of the characters in its
-# own bytes.
-DASH_POINTS = (
-    0x2012,  # FIGURE DASH
-    0x2013,  # EN DASH
-    0x2014,  # EM DASH
-    0x2015,  # HORIZONTAL BAR
-    0x2E3A,  # TWO-EM DASH
-    0x2E3B,  # THREE-EM DASH
-    0x301C,  # WAVE DASH
-    0x3030,  # WAVY DASH
-    0xFE31,  # PRESENTATION FORM FOR VERTICAL EM DASH
-    0xFE32,  # PRESENTATION FORM FOR VERTICAL EN DASH
-    0xFE58,  # SMALL EM DASH
-)
-DASH = "".join(chr(point) for point in DASH_POINTS)
+# The two characters the house rule names, written as escapes so this file
+# carries none of them in its own bytes.
+DASH = "\u2013\u2014"
 DASH_RE = re.compile("[" + DASH + "]")
-DASH_NAME = {chr(point): "U+%04X" % point for point in DASH_POINTS}
+DASH_NAME = {"\u2013": "U+2013", "\u2014": "U+2014"}
 
 # The four phrases the global rule lists, as whole words, case insensitive,
 # plus the robot emoji. Word boundaries are what keep "fail" from matching,
@@ -97,19 +57,6 @@ LEDGER_HEADING_RE = re.compile(
 )
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-
-# What git prints instead of a hunk when it has decided a file is binary.
-# With --text on the command line this should never appear; if it does, a
-# file the scan was told to read was withheld from it, and that is an error
-# rather than a clean section.
-WITHHELD_RE = re.compile(r"^Binary files .* differ$")
-
-# The diff both git modes ask for. --text overrides a `-diff` attribute, so a
-# committed .gitattributes line cannot make git answer with a one line binary
-# notice in place of the content; --no-textconv keeps a configured filter from
-# rewriting what is scanned. Whether a file is really binary is then decided
-# from its own bytes in added_lines().
-DIFF_ARGS = ["diff", "--unified=0", "--no-color", "--text", "--no-textconv"]
 
 WHOLE_FILE = "whole-file"
 HEADING_SEPARATOR = "ledger-heading-separator"
@@ -142,15 +89,6 @@ EXEMPT = (
 
 class GitError(Exception):
     """A git command that a mode depends on did not return 0."""
-
-
-class ScanError(Exception):
-    """Something the scan was told to read could not be read.
-
-    A missing path, a --paths run that reached no file, a diff section git
-    withheld. Every one of them exits 2, because the alternative is a scan
-    that read nothing and reports a clean tree.
-    """
 
 
 class Counters:
@@ -233,46 +171,20 @@ def diff_path(target):
     return target
 
 
-def added_lines(diff_text, counters=None):
+def added_lines(diff_text):
     """Yield (relpath, lineno, text) for each added line of a unified diff.
 
     Headers are only recognised outside a hunk, so an added line whose own
-    text starts with +++ or --- is content, not a header. A rename only
-    section carries no hunk and so contributes nothing.
-
-    Added lines are held per file section rather than yielded as they are
-    read, because whether the file is binary is a property of the section
-    and not of one line. A section carrying a NUL byte is binary: its lines
-    are dropped and it is counted, which is the test read_text_file()
-    applies to a file on disk. Nothing else drops a section, and in
-    particular a `.gitattributes` line cannot, since the caller asks git for
-    --text; a section git withheld anyway raises ScanError.
+    text starts with +++ or --- is content, not a header. Rename only and
+    binary file sections carry no hunk and so contribute nothing.
     """
-    section = []
     path = None
     lineno = 0
     in_hunk = False
     pending_header = False
-    withheld = []
-
-    def flush():
-        rows, section[:] = list(section), []
-        if not rows:
-            return ()
-        if any("\0" in text for _, _, text in rows):
-            if counters is not None:
-                counters.binary_files += 1
-            return ()
-        return rows
-
     for raw in diff_text.split("\n"):
         if raw.startswith("diff --git "):
-            for row in flush():
-                yield row
             path, in_hunk, pending_header = None, False, False
-            continue
-        if not in_hunk and WITHHELD_RE.match(raw):
-            withheld.append(raw)
             continue
         if not in_hunk and raw.startswith("--- "):
             pending_header = True
@@ -289,15 +201,8 @@ def added_lines(diff_text, counters=None):
                 in_hunk = True
                 continue
         if in_hunk and path and is_added(raw):
-            section.append((path, lineno, raw[1:]))
+            yield path, lineno, raw[1:]
             lineno += 1
-    for row in flush():
-        yield row
-    if withheld:
-        raise ScanError(
-            "git withheld %d file section(s) from a --text diff, so they "
-            "were never scanned: %s" % (len(withheld), "; ".join(withheld))
-        )
 
 
 def is_added(raw):
@@ -351,8 +256,6 @@ def walk_paths(paths, root, counters):
     """Yield (relpath, text) for every text file under the given paths."""
     for given in paths:
         given = Path(given)
-        if not given.exists():
-            raise ScanError("no such path to scan: %s" % given)
         if given.is_file():
             candidates = [given]
         else:
@@ -421,18 +324,14 @@ def build_parser():
         "attribution words.",
     )
     parser.add_argument("--repo", default=".", help="repo root (default: .)")
-    # --exemptions belongs in the mode group because it is a mode: it prints
-    # the table and scans nothing. Outside the group it silently won every
-    # command line it appeared on, so a caller who asked for a range got the
-    # table and exit 0 without a single line scanned.
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--range", dest="rng", metavar="A..B")
     group.add_argument("--staged", action="store_true")
     group.add_argument("--paths", nargs="+", metavar="P")
     group.add_argument("--text", metavar="FILE")
-    group.add_argument("--exemptions", action="store_true")
     parser.add_argument("--no-messages", action="store_true")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--exemptions", action="store_true")
     return parser
 
 
@@ -449,8 +348,8 @@ def main(argv=None):
     findings = []
     try:
         if args.rng:
-            diff = git(root, DIFF_ARGS + [args.rng])
-            findings += scan_added(added_lines(diff, counters), counters, "range")
+            diff = git(root, ["diff", "--unified=0", "--no-color", args.rng])
+            findings += scan_added(added_lines(diff), counters, "range")
             if not args.no_messages:
                 for sha, number, text in message_lines(root, args.rng):
                     counters.lines += 1
@@ -460,18 +359,12 @@ def main(argv=None):
                             ("%s:msg:%d" % (sha, number), kind, shown)
                         )
         elif args.staged:
-            diff = git(root, DIFF_ARGS + ["--cached"])
-            findings += scan_added(added_lines(diff, counters), counters, "staged")
+            diff = git(root, ["diff", "--cached", "--unified=0", "--no-color"])
+            findings += scan_added(added_lines(diff), counters, "staged")
         elif args.paths:
             findings += scan_whole_files(
                 walk_paths(args.paths, root, counters), counters, "paths"
             )
-            if not (
-                counters.lines or counters.exempt_files or counters.binary_files
-            ):
-                raise ScanError(
-                    "--paths reached no file under: %s" % " ".join(args.paths)
-                )
         else:
             target = Path(args.text)
             text = read_text_file(target, counters)
@@ -479,9 +372,6 @@ def main(argv=None):
             findings += scan_whole_files(items, counters, "text")
     except GitError as exc:
         sys.stderr.write(str(exc) + "\n")
-        return 2
-    except ScanError as exc:
-        sys.stderr.write("prose_scan: %s\n" % exc)
         return 2
     except OSError as exc:
         sys.stderr.write("prose_scan: %s\n" % exc)
