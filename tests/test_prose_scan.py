@@ -1,9 +1,9 @@
 """Tests for scripts/prose_scan.py.
 
-Nine tests, one per behaviour the scanner is relied on for. Each docstring
-names the corruption it catches, and the corruption is one the assertions
-below it distinguish: a scanner that stops doing that one thing fails this
-test and no other.
+Twelve tests, one per behaviour the scanner is relied on for, and one check
+of the tree it runs over. Each docstring names the corruption it catches,
+and the corruption is one the assertions below it distinguish: a scanner
+that stops doing that one thing fails this test and no other.
 
 Every fixture repo is built with GIT_CONFIG_GLOBAL=/dev/null,
 GIT_CONFIG_NOSYSTEM=1 and a HOME under tmp_path, with the author and
@@ -291,6 +291,129 @@ def test_exit_codes_and_a_git_failure_is_2(repo, capsys):
     assert code == 2
     assert out == []
     assert "git" in err
+
+
+def test_a_committed_gitattributes_line_cannot_hide_added_prose(repo, capsys):
+    """Catches: the range and staged diffs asked for without --text, which
+    lets a committed `*.md -diff` line make git answer with a one line binary
+    notice and hand the scanner a section with nothing in it.
+
+    The control after it is a real binary file whose bytes spell an em dash:
+    it must still be skipped and counted, because the fix decides binary from
+    a NUL byte in the content and never from the attributes file. A scanner
+    that reaches the content by dropping the binary test fails on that half.
+    """
+    _write(repo, "notes.md", "base\n")
+    first = _commit(repo, "base")
+    _write(repo, ".gitattributes", "*.md -diff\n")
+    _write(
+        repo,
+        "notes.md",
+        "base\nan em dash %s right here\n%s\n" % (EM, TRAILER),
+    )
+    second = _commit(repo, "add prose behind a gitattributes wall")
+
+    code, out, err = _range(capsys, repo, first, second, "--no-messages")
+    assert code == 1, err
+    assert len(out) == 2, out
+    assert out[0] == "notes.md:2: DASH an em dash U+2014 right here"
+    assert out[1].startswith("notes.md:3: ATTRIB"), out
+    assert "0 binary files skipped" in err
+
+    (repo / "art.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00" + EM.encode() + b"\x00")
+    third = _commit(repo, "add a real binary file")
+    code, out, err = _range(capsys, repo, second, third, "--no-messages")
+    assert code == 0, out
+    assert out == []
+    assert "1 binary files skipped" in err
+
+    with pytest.raises(prose_scan.ScanError):
+        list(
+            prose_scan.added_lines(
+                "diff --git a/x.md b/x.md\n"
+                "Binary files a/x.md and b/x.md differ\n"
+            )
+        )
+
+
+def test_a_scan_that_read_nothing_is_an_error_not_a_clean_tree(repo, capsys):
+    """Catches: --paths swallowing a path that is not there or a tree with no
+    file in it, and --exemptions accepted beside a mode, each of which prints
+    a clean summary and exits 0 with nothing scanned at all.
+
+    The empty range at the end is the case that must stay clean: there the
+    scan read the range and the range was empty, so a blanket "nothing
+    scanned is an error" rule fails this test rather than passing it.
+    """
+    _write(
+        repo,
+        "docs/receipts/x.md",
+        "an em dash %s here\n%s\n" % (EM, TRAILER),
+    )
+    first = _commit(repo, "seed a dirty receipt")
+    receipts = str(repo / "docs" / "receipts")
+
+    code, out, err = _scan(capsys, "--repo", str(repo), "--paths", receipts)
+    assert code == 1, err
+    assert len(out) == 2, out
+
+    typo = str(repo / "docs" / "reciepts")
+    code, out, err = _scan(capsys, "--repo", str(repo), "--paths", typo)
+    assert code == 2, out
+    assert out == []
+    assert "no such path" in err
+
+    empty = repo / "docs" / "empty"
+    empty.mkdir(parents=True)
+    code, out, err = _scan(capsys, "--repo", str(repo), "--paths", str(empty))
+    assert code == 2, out
+    assert "reached no file" in err
+
+    with pytest.raises(SystemExit) as caught:
+        prose_scan.main(
+            [
+                "--repo",
+                str(repo),
+                "--range",
+                "%s..%s" % (first, first),
+                "--exemptions",
+            ]
+        )
+    assert caught.value.code == 2
+    capsys.readouterr()
+
+    code, out, _ = _scan(capsys, "--exemptions")
+    assert code == 0
+    assert any("prose_scan.py" in line for line in out), out
+
+    code, out, err = _range(capsys, repo, first, first, "--no-messages")
+    assert code == 0, err
+    assert out == []
+
+
+def test_dash_lookalikes_past_the_two_named_points_are_found(repo, capsys):
+    """Catches: DASH narrowed back to U+2013 and U+2014, which passes every
+    other code point that renders as one of those two.
+
+    The hyphens and the minus sign in the second string are the line the
+    class stops at, so widening it to all of Unicode's dash punctuation fails
+    this test rather than passing it.
+    """
+    reported = (
+        "\u2012\u2013\u2014\u2015\u2e3a\u2e3b"
+        "\u301c\u3030\ufe31\ufe32\ufe58"
+    )
+    passed = "\u2010\u2011\u2e17\u2212\uff0d"
+    draft = repo / "draft.md"
+    rows = ["a line %s here" % char for char in reported + passed]
+    draft.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    code, out, err = _scan(capsys, "--repo", str(repo), "--text", str(draft))
+    assert code == 1, err
+    assert len(out) == len(reported), out
+    for line, char in zip(out, reported):
+        assert ("U+%04X" % ord(char)) in line, line
+    assert prose_scan.DASH_RE.search(passed) is None
 
 
 def _grep_p_hits(root):
