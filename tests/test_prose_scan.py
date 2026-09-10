@@ -329,3 +329,27 @@ def test_no_shell_in_the_tree_calls_grep_dash_p(tmp_path):
 
     hits = _grep_p_hits(ROOT)
     assert hits == [], hits
+
+
+def test_the_dot_directory_is_a_path_not_an_attribution(repo, capsys):
+    """Catches: the .claude/ carve-out dropped, which reports every skill path
+    and every transcript path under ~/.claude/projects, or widened past the
+    directory, which lets the bare word through."""
+    _write(repo, "notes.md", "base\n")
+    first = _commit(repo, "base")
+    _write(repo, "notes.md",
+           "base\nthe skill lives in .claude/skills/local-llm/SKILL.md\n"
+           "journals under /Users/x/.claude/projects/y/subagents\n")
+    second = _commit(repo, "name two paths")
+    code, out, _ = _range(capsys, repo, first, second, "--no-messages")
+    assert code == 0, out
+    assert out == []
+
+    _write(repo, "notes.md",
+           "base\nthe skill lives in .claude/skills/local-llm/SKILL.md\n"
+           "journals under /Users/x/.claude/projects/y/subagents\nreviewed by claude\n")
+    third = _commit(repo, "name the tool as an author")
+    code, out, _ = _range(capsys, repo, second, third, "--no-messages")
+    assert code == 1
+    assert len(out) == 1
+    assert out[0].startswith("notes.md:4: ATTRIB ")

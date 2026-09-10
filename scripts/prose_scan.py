@@ -46,7 +46,11 @@ DASH_NAME = {"\u2013": "U+2013", "\u2014": "U+2014"}
 # attribution the reference is usually explaining. The carve-out is the exact
 # filename; "Claude" anywhere else still reports.
 ATTRIB_RE = re.compile(
-    r"\b(?:claude(?!\.md\b)|anthropic|co-authored|generated with)\b|\U0001f916",
+    r"\b(?:(?<!\.)claude(?!\.md\b)(?!/)|anthropic|co-authored|generated with)\b|\U0001f916",
+# The tool's name is a path in two places and an attribution everywhere else: the
+# rules file CLAUDE.md, and the .claude/ directory that holds skills, projects and
+# settings (.claude/skills/x, ~/.claude/projects/y). Both are carved out by shape;
+# the bare word, and the word as an author, still report.
     re.IGNORECASE,
 )
 
