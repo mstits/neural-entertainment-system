@@ -35,8 +35,6 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.utils import box_lock  # noqa: E402
-
 # NOTE: the heavy `Trainer` import (pulls in torch + nes_core) is deferred
 # into `main()` so the light-weight ROM resolver + setup helpers below can
 # be imported — and unit-tested — without loading the whole training stack.
@@ -590,7 +588,6 @@ def _check_disk_floor(path: Path, *, allow_low_disk: bool = False) -> bool:
 
 
 def main() -> int:
-    box_lock.guard("train_game")
     parser = argparse.ArgumentParser(
         description="Single-command headless training launcher per game.",
     )

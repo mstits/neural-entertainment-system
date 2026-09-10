@@ -21,15 +21,10 @@ import argparse
 import hashlib
 import json
 import random
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
-
-from src.utils import box_lock  # noqa: E402
 
 # (label, rom, start-state, {name: addr}, noop_steps, random_steps)
 PROBES = [
@@ -160,7 +155,6 @@ def probe_one(label, rom, state, addrs, noop_steps, random_steps, seed):
 
 
 def main() -> int:
-    box_lock.guard("probe_unwitnessed_bytes")
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=20260827)
     ap.add_argument("--out", default="docs/receipts/purity/"

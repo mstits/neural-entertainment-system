@@ -56,7 +56,6 @@ sys.path.insert(0, str(REPO))
 
 import nes_core  # noqa: E402
 from scripts import demo_catalog  # noqa: E402
-from src.utils import box_lock  # noqa: E402
 
 SHOW_SCRIPT = REPO / "scripts" / "live_solve_show.py"
 CONFIGS = REPO / "configs"
@@ -1470,7 +1469,6 @@ def _self_test() -> int:
 
 
 def main() -> int:
-    box_lock.guard("show_launcher")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list", action="store_true",
                     help="print the demo catalog and exit")

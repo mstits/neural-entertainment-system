@@ -40,7 +40,6 @@ from src.gui.play_window import PlayWindow
 from src.gui.replay_window import ReplayWindow
 from src.gui.reward_tuning_window import RewardTuningWindow
 from src.gui.training_dashboard import TrainingDashboardWindow
-from src.utils import box_lock
 
 
 def _run_trainer(
@@ -943,7 +942,6 @@ class AppController:
 
 
 def main() -> int:
-    box_lock.guard("gui")
     import argparse
     import logging
     logging.basicConfig(

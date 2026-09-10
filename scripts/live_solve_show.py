@@ -52,7 +52,6 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 import nes_core  # noqa: E402
-from src.utils import box_lock  # noqa: E402
 from scripts.go_explore_solve import (  # noqa: E402
     Solver, make_game, resolve_hw_flags, update_stall)
 from scripts.go_explore_chain import extract_next_entrance  # noqa: E402
@@ -1465,7 +1464,6 @@ class LiveSolveWindow(QMainWindow):
 
 
 def main() -> int:
-    box_lock.guard("live_solve_show")
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", default=str(DEFAULT_PROFILE),
                     help="Game profile; non-SMB profiles need a verified "
