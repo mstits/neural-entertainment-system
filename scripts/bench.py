@@ -26,6 +26,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+
+from src.utils import box_lock  # noqa: E402
+
 
 BASELINE_PATH = Path(__file__).resolve().parent.parent / "bench_baseline.json"
 REGRESSION_TOL = 0.10  # fail if 10% slower than baseline
@@ -117,6 +123,7 @@ def bench_bc_pretrain_step() -> float:
 
 
 def main() -> int:
+    box_lock.guard("bench")
     p = argparse.ArgumentParser()
     p.add_argument("--update-baseline", action="store_true")
     args = p.parse_args()

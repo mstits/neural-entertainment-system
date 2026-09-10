@@ -45,6 +45,7 @@ from src.emulation.frame_utils import FrameStacker, TileFeatureStacker  # noqa: 
 from src.models.policy_network import PolicyNetwork  # noqa: E402
 from src.models.tile_policy import build_tile_policy_from_checkpoint  # noqa: E402
 from src.utils.reward_functions import build_reward_function  # noqa: E402
+from src.utils import box_lock  # noqa: E402
 from src.training.profile_utils import (  # noqa: E402
     action_space_to_bitmasks, derive_checkpoint_dir, resolve_encoder,
 )
@@ -188,6 +189,7 @@ def demo(game: str, profile_path: Path, rom_path: str, max_steps: int,
 
 
 def main() -> int:
+    box_lock.guard("demo_game")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--game", required=True,
                    help=f"Game logical name: {sorted(set(DEFAULT_PROFILES))}")

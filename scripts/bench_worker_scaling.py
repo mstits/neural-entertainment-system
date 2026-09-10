@@ -31,6 +31,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 import nes_core
+from src.utils import box_lock
 
 
 def bench_at_scale(rom: str, workers: int, frame_skip: int, steps: int) -> float:
@@ -46,6 +47,7 @@ def bench_at_scale(rom: str, workers: int, frame_skip: int, steps: int) -> float
 
 
 def main() -> int:
+    box_lock.guard("bench_worker_scaling")
     rom = str(_REPO / "roms" / "zelda.nes")
     if not Path(rom).exists():
         print(f"ROM not found: {rom}", file=sys.stderr)

@@ -33,6 +33,7 @@ sys.path.insert(0, str(REPO))
 
 import nes_core  # noqa: E402
 from src.utils.frame_mode import HW_ANCHOR, MODES, recorded_frame_mode  # noqa: E402
+from src.utils import box_lock  # noqa: E402
 
 ROM = REPO / "roms/Super Mario Bros. (World).nes"
 TAPE = REPO / "docs/receipts/full_run/full_tape.npy"
@@ -77,6 +78,7 @@ def configure_frame_mode(env, frame_mode: str) -> str:
 
 
 def main() -> int:
+    box_lock.guard("verify_full_run")
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None,
                      help="output path (default: "

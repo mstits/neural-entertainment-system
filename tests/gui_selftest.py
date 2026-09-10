@@ -25,6 +25,11 @@ def run() -> None:
     # Make `src.` imports resolve when run from repo root
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+    # Run outside pytest, so tests/conftest.py's session hook never
+    # fires here. Constructing the GUI is a heavy job like any other.
+    from src.utils import box_lock
+    box_lock.guard("gui_selftest")
+
     app = QApplication.instance() or QApplication(sys.argv)
 
     from src.gui.emulator_grid import EmulatorGrid
