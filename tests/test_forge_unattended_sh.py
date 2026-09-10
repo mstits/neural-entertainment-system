@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.utils import box_lock  # noqa: E402
+from src.utils import proc_shape  # noqa: E402
 
 # The two modules step 1 runs. They are copied into the throwaway tree
 # by _make_repo, because the scripts resolve them under their own repo
@@ -120,8 +122,16 @@ out="$(awk -F'|' -v p="$pat" '$1 == p { print $2 }' "$table")"
 printf '%s\n' "$out"
 exit 0
 """,
+    # `pmset` is the launch script's step 2, which is to say a point
+    # part way through the window between step 0b reading the live-run
+    # marker and step 4 writing it. A test that needs something to
+    # happen INSIDE that window drops an executable `hook_pmset` in the
+    # shim directory; every other test leaves it absent and the shim is
+    # what it always was. The hook runs before any output, so what it
+    # does is in place for the rest of the launch.
     "pmset": r"""#!/bin/bash
 printf 'pmset %s\n' "$*" >> "$SHIM_LOG"
+[ -x "$SHIM_DIR/hook_pmset" ] && "$SHIM_DIR/hook_pmset"
 if [ "${2:-}" = "custom" ]; then
   [ -f "$SHIM_DIR/pmset_custom.out" ] && cat "$SHIM_DIR/pmset_custom.out"
 else
@@ -150,13 +160,15 @@ exit 0
 """,
     # Two shapes are asked of `ps` here. The close script asks for one
     # pid (`ps -p PID -o command=`); src/utils/proc_shape.py asks for the
-    # whole table (`ps -axo pid=,command=`) and rejoins the continuation
-    # lines of a multi-line argument list. The fixture file is one
+    # whole table (`ps -axo pid=,command=`). The fixture file is one
     # `pid|command` row per line, the command is everything after the
     # FIRST bar (so a command may contain bars, as a shell running a
     # pipeline does), and the two-character sequence \n inside a command
-    # becomes a real newline, which is how a fixture reproduces the
-    # multi-line argv that the 2026-09-08 record split into twelve rows.
+    # becomes a real newline. A real macOS ps does NOT print that shape:
+    # it escapes an embedded newline as \012 and keeps the process on
+    # one line. The fixture exercises proc_shape's portability rejoin
+    # against a listing that prints newlines raw, which is what
+    # `pgrep -fl` did in the 2026-09-08 record.
     "ps": r"""#!/bin/bash
 printf 'ps %s\n' "$*" >> "$SHIM_LOG"
 pid=""
@@ -308,6 +320,21 @@ def _run(script: Path, env: dict, *args: str) -> subprocess.CompletedProcess:
         ["/bin/bash", str(script), *args],
         env=env, cwd=str(script.parent.parent),
         capture_output=True, text=True, timeout=120,
+    )
+
+
+def _spawn(script: Path, env: dict, *args: str) -> subprocess.Popen:
+    """The same launch, started and not waited on.
+
+    The returned Popen's `pid` IS the launched shell's `$$`, because the
+    script is run as an argument to /bin/bash rather than through a
+    wrapper, so a test can assert that the other launch's refusal names
+    this exact process.
+    """
+    return subprocess.Popen(
+        ["/bin/bash", str(script), *args],
+        env=env, cwd=str(script.parent.parent),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
 
 
@@ -502,6 +529,115 @@ def test_launch_refuses_a_second_run_while_one_is_live(tmp_path):
     assert "forge_unattended_close.sh" in out
     assert _log(shim).count("launchctl bootout") == 1
     assert len(_launched_lines(shim)) == 1
+
+
+def test_launch_refuses_a_launch_started_inside_another_launchs_window(
+        tmp_path):
+    """Catches two launches going through at once.
+
+    The refusal above is the marker one, and the marker is not written
+    until step 4. Everything between step 0b reading it and step 4
+    writing it was, until 2026-09-09, guarded by nothing: measured on
+    82dcef0, 5 of 5 concurrent pairs exited 0 and 0 with two detach
+    launches into one shared run directory, and widening the window
+    gave two run directories both recorded as launched with CURRENT
+    naming only one. The other run is then invisible to the close
+    script, which is the state the E3 entry is about.
+
+    The window is widened here rather than raced for: launch A sleeps
+    four seconds inside step 2, launch B starts one second later. Under
+    the corruption (the launch claim removed, or moved to after the run
+    directory is named) B gets all the way through, and the assertions
+    below see two run directories, two bootouts and two launches.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    _write(shim / "hook_pmset", """#!/bin/bash
+[ -f "$SHIM_DIR/slept" ] && exit 0
+touch "$SHIM_DIR/slept"
+/bin/sleep 4
+exit 0
+""", executable=True)
+    env = _env(repo, shim, tmp_path)
+    script = repo / "scripts" / "forge_unattended.sh"
+
+    first = _spawn(script, env)
+    try:
+        # Long enough that A is inside the widened window, short enough
+        # that it is still there when B arrives.
+        deadline = time.time() + 15
+        while not (shim / "slept").exists() and time.time() < deadline:
+            time.sleep(0.05)
+        assert (shim / "slept").exists(), "launch A never reached step 2"
+        second = _spawn(script, env)
+        out_b, err_b = second.communicate(timeout=60)
+    finally:
+        out_a, err_a = first.communicate(timeout=60)
+
+    both = out_a + err_a + out_b + err_b
+    assert sorted([first.returncode, second.returncode]) == [0, 4], both
+    assert second.returncode == 4, out_b + err_b
+    assert "launch.lock" in err_b
+    # The refusal names the shell that holds it, and Popen.pid is that
+    # shell's $$.
+    assert str(first.pid) in err_b, err_b
+
+    run_dir = _run_dir(tmp_path)
+    assert _log(shim).count("launchctl bootout") == 1, _log(shim)
+    assert len(_launched_lines(shim)) == 1, _log(shim)
+    marker = tmp_path / "runs" / "CURRENT"
+    assert marker.read_text().strip() == str(run_dir)
+    assert _record(tmp_path)["status"] == "launched"
+    # The refused launch created no run directory of its own and left
+    # nothing behind but the lock the other one still held.
+    assert not (tmp_path / "runs" / "launch.lock").exists()
+
+
+def test_launch_refuses_to_clobber_a_marker_that_appeared_mid_launch(
+        tmp_path):
+    """Catches a live run being overwritten by a launch that started
+    before it.
+
+    Step 0b reads the marker and step 4 writes it, and the write was a
+    plain `>`: whatever the marker said at that moment was replaced. A
+    run that went live in between (a hand, a close script that had not
+    finished, a launch under a different runs root that shares this
+    one's marker path) is then a live driver with no marker at all, and
+    the close script finds only the run that clobbered it.
+
+    The hook writes the marker during step 2, which is inside the
+    window and before anything has been booted out. Under the
+    corruption (`set -o noclobber` removed from the marker write) the
+    launch exits 0, the marker names its own run, and the engine agent
+    is booted out on top of a run that was already live.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    _write(shim / "hook_pmset", """#!/bin/bash
+[ -f "$SHIM_DIR/hooked" ] && exit 0
+touch "$SHIM_DIR/hooked"
+mkdir -p "$FORGE_UNATTENDED_ROOT"
+printf '%s\n' "$FORGE_UNATTENDED_ROOT/somebody-elses-run" \
+    > "$FORGE_UNATTENDED_ROOT/CURRENT"
+exit 0
+""", executable=True)
+    res = _run(repo / "scripts" / "forge_unattended.sh",
+               _env(repo, shim, tmp_path))
+    out = _all_output(res)
+
+    assert res.returncode == 4, out
+    marker = tmp_path / "runs" / "CURRENT"
+    assert marker.read_text().strip() == str(
+        tmp_path / "runs" / "somebody-elses-run"), (
+        "the marker of a run that was already live must be left alone"
+    )
+    assert "launchctl bootout" not in _log(shim), _log(shim)
+    assert "launchctl disable" not in _log(shim), _log(shim)
+    assert _launched_lines(shim) == [], _log(shim)
+    assert str(marker) in out
+    record = _record(tmp_path)
+    assert record["status"] == "refused"
+    assert record["exit_code"] == 4
 
 
 # ------------------------------------------- launch: the recorded fields
@@ -931,7 +1067,12 @@ def test_launch_ignores_a_shell_whose_argv_quotes_the_solver_word(tmp_path):
     assert res.returncode == 0, out
     record = _record(tmp_path)
     assert record["preflight_matches"] == 0
-    assert record["busy_kinds"] == "solver,trainer,suite,build"
+    # Derived, not spelled out: the script asks proc_shape which kinds own
+    # the machine instead of carrying its own list. A literal here would
+    # freeze the same drift the list did, and would go on passing on the
+    # day a new heavy script stopped being checked for.
+    assert record["busy_kinds"] == ",".join(proc_shape.HEAVY)
+    assert "bench" in record["busy_kinds"]
     assert "38013" not in out
 
 

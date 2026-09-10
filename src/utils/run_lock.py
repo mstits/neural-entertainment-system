@@ -29,6 +29,18 @@ same protection via the CLI:
 
 which acquires (or exits 75 if a live holder exists), runs the command,
 and releases on exit.
+
+A shell whose protected span is its own body cannot pass itself as that
+command without re-executing, so it claims and releases in two steps:
+
+    python -m src.utils.run_lock --claim runs/foo/.launch.lock --pid $$
+    trap 'python -m src.utils.run_lock --release runs/foo/.launch.lock' EXIT
+
+`--pid $$` is the load-bearing part. Without it the lock records the
+throwaway interpreter's PID, that PID is dead a moment later, and the
+next claimer reads the lock as stale and takes it: the span is
+unguarded and looks guarded. scripts/forge_unattended.sh uses this form
+to keep two launches out of each other's window.
 """
 from __future__ import annotations
 
@@ -103,7 +115,8 @@ def read_lock(path: Path) -> Optional[LockHolder]:
     return LockHolder(pid=pid, start=start, raw=raw)
 
 
-def acquire(path: Path, extra: str = "") -> Optional[LockHolder]:
+def acquire(path: Path, extra: str = "",
+            pid: Optional[int] = None) -> Optional[LockHolder]:
     """Try to take the lock. Returns None on success, or the live
     holder that refused us.
 
@@ -113,12 +126,21 @@ def acquire(path: Path, extra: str = "") -> Optional[LockHolder]:
     stale lock (dead PID, PID-reuse mismatch, or unparseable content)
     is unlinked and the create retried once.
 
+    `pid` names the process the lock stands for, and defaults to this
+    one. It exists for callers that are not themselves the holder: a
+    shell claiming a lock through the CLI runs a throwaway interpreter,
+    and a lock written under that interpreter's PID is dead the instant
+    it exits, so the next acquirer reclaims it as stale and the lock
+    guards nothing. Such a caller passes its own `$$`, and the lock
+    then lives exactly as long as the process it stands for.
+
     Raises OSError only for filesystem failures on the create itself —
     callers decide whether that's fatal (a watcher should refuse; a
     trainer historically warns and continues).
     """
     path = Path(path)
-    body = f"{os.getpid()}\n{pid_start_time(os.getpid()) or ''}\n{extra}"
+    owner = os.getpid() if pid is None else int(pid)
+    body = f"{owner}\n{pid_start_time(owner) or ''}\n{extra}"
     if extra and not body.endswith("\n"):
         body += "\n"
     for attempt in (1, 2):
@@ -190,11 +212,77 @@ def release_resource(name: str) -> None:
     release(_resource_lock_path(name))
 
 
+USAGE = (
+    "usage: python -m src.utils.run_lock <lockfile> -- <command> [args...]\n"
+    "       python -m src.utils.run_lock --claim <lockfile> "
+    "[--pid N] [--extra TEXT]\n"
+    "       python -m src.utils.run_lock --release <lockfile>"
+)
+
+
+def _span_main(argv: list) -> int:
+    """`--claim` / `--release`: hold a lock across a span this process
+    does not run itself.
+
+    The wrapper form below covers a command: acquire, run it, release.
+    A shell script whose protected span is its own body cannot be run as
+    that command without re-executing itself, so it claims the lock at
+    the top and releases it from an EXIT trap. `--pid` is what makes
+    that honest: the lock records the SHELL's pid, so a shell killed
+    mid-span leaves a lock whose recorded pid is dead, and the next
+    claimer reclaims it as stale instead of finding the box wedged.
+
+    Exit codes are the wrapper's: 0 claimed (or released), 75 held by a
+    live process, 2 bad arguments. A caller that needs to tell "held"
+    apart from "the lock could not be written" reads those, so nothing
+    here returns 1.
+    """
+    mode = argv[0]
+    rest = argv[1:]
+    if not rest or rest[0].startswith("--"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    lock_path = Path(rest[0])
+    pid: Optional[int] = None
+    extra = ""
+    i = 1
+    while i < len(rest):
+        flag = rest[i]
+        if flag in ("--pid", "--extra") and i + 1 < len(rest):
+            if flag == "--pid":
+                try:
+                    pid = int(rest[i + 1])
+                except ValueError:
+                    print("run_lock: --pid wants an integer, got %r"
+                          % rest[i + 1], file=sys.stderr)
+                    return 2
+            else:
+                extra = rest[i + 1]
+            i += 2
+            continue
+        print("run_lock: unexpected argument %r" % flag, file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        return 2
+    if mode == "--release":
+        release(lock_path)
+        return 0
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    holder = acquire(lock_path, extra=extra, pid=pid)
+    if holder is None:
+        return 0
+    print("[run_lock] %s is held by live PID %d:"
+          % (lock_path, holder.pid), file=sys.stderr)
+    for line in holder.raw.splitlines():
+        print("    %s" % line, file=sys.stderr)
+    return EXIT_HELD
+
+
 def main(argv: Optional[list] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ("--claim", "--release"):
+        return _span_main(argv)
     if len(argv) < 3 or argv[1] != "--":
-        print("usage: python -m src.utils.run_lock <lockfile> -- "
-              "<command> [args...]", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     lock_path = Path(argv[0])
     cmd = argv[2:]

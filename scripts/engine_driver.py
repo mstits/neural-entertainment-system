@@ -173,11 +173,15 @@ def emulator_busy() -> Optional[int]:
         # unreadable process table is an engine that does nothing for the
         # rest of the three weeks.
         return -1
-    # The kinds are the seven scripts the old substring list named,
-    # grouped by what they are. `engine` is deliberately not among them,
-    # which is what the old `if "engine_driver" in cmd: continue` did, and
-    # `suite` is not either: a suite check is token-bound, not physics.
-    hits = proc_shape.busy(rows, kinds=("solver", "trainer", "campaign"),
+    # EMULATOR is the group that holds the machine: solver, trainer,
+    # campaign, show, bench. Naming the GROUP rather than listing its
+    # kinds is what makes a script added to proc_shape's table reach this
+    # check; the hand-written list here read `make bench-hot` and `make
+    # show` as an idle box until 2026-09-09. `engine` is deliberately
+    # outside the group, which is what the old `if "engine_driver" in
+    # cmd: continue` did, and so is `suite`: a suite check is token
+    # bound, not physics.
+    hits = proc_shape.busy(rows, kinds=proc_shape.EMULATOR,
                            exclude_pids=(os.getpid(),))
     return hits[0][0] if hits else None
 
