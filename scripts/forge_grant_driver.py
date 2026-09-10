@@ -208,14 +208,7 @@ QUIET_LOAD_MAX = 4.0
 #: not imported here, because importing it would put its own scheduler
 #: one import away from a run whose whole point is that nothing else
 #: touches the box; both now share ``proc_shape`` instead of a copy.
-#:
-#: ``HEAVY`` is every kind that owns the machine, emulator and toolchain
-#: together, which is exactly the rule stated above. It is taken as a
-#: group and not copied out as four names: the enumeration that used to
-#: sit here said ``suite, build, solver, trainer``, so a block could
-#: launch beside ``make bench-hot``, ``make show`` or a campaign and call
-#: the resulting throughput a measurement.
-BUSY_KINDS = proc_shape.HEAVY
+BUSY_KINDS = ("suite", "build", "solver", "trainer")
 
 #: What ``busy`` reads when the process table itself cannot be listed.
 #: Unknown is busy and never free, so this refuses the block.

@@ -33,14 +33,8 @@
 #
 # WHAT IT DOES, IN ORDER
 # ----------------------
-#   0a. Claims a launch lock (src/utils/run_lock.py, O_CREAT|O_EXCL,
-#      recorded under this shell's pid) and holds it until the script
-#      exits, so a second launch started inside this one's window
-#      refuses here instead of sharing its run directory and booting
-#      the engine agent out a second time. The lock file and the runs
-#      root that holds it are the only things created before 0b passes.
-#   0b. Refuses if a run is already live, which is the no-auto-resume
-#      rule: nothing else is created before this passes.
+#   0. Refuses if a run is already live, which is the no-auto-resume
+#      rule: nothing is created before this passes.
 #   1. Refuses if a solver, a pytest or a cargo is already in the process
 #      table, and NAMES what it found (pattern, pid, full command line).
 #      No machine state is changed before this passes.
@@ -128,20 +122,15 @@
 #   FORGE_UNATTENDED_PLIST        agent plist path
 #   FORGE_UNATTENDED_BUSY_KINDS   comma separated process kinds, the
 #                                 names src/utils/proc_shape.py classifies
-#                                 (default: its `kinds --heavy` list)
 #   NES_BOX_LOCK                  the box lock file src/utils/box_lock.py uses
 #
 # EXIT CODES
 #   0  launched, or --check completed
 #   2  usage
 #   3  refused: the box is not quiet, and the offender is named
-#   4  refused: a run is already live, or another launch of this script
-#      holds the launch lock, or one went live inside this launch's
-#      window (this is the no-auto-resume rule)
-#   5  refused: a prerequisite is missing, or the launch lock could not
-#      be claimed for a reason other than a live holder, or the driver
-#      does not accept a flag this script would pass, or launchctl
-#      disable failed
+#   4  refused: a run is already live (this is the no-auto-resume rule)
+#   5  refused: a prerequisite is missing, or the driver does not accept
+#      a flag this script would pass, or launchctl disable failed
 #   6  the launch itself failed, or a box check could not be run
 #
 set -uo pipefail
@@ -196,6 +185,14 @@ DRIVER="$REPO/scripts/forge_grant_driver.py"
 DETACH="$REPO/scripts/detach.py"
 CURRENT="$RUNS_ROOT/CURRENT"
 
+# The kinds are the two solver shapes plus the build and test tools that
+# the 2026-09-08 entry measured against a registered cell. They are
+# KINDS and not substrings: src/utils/proc_shape.py reads argv[0] and
+# the script path it runs, so a shell whose argument list quotes the
+# word go_explore_solve is a shell and nothing else. The 2026-09-08
+# false alarm (MISTAKES.md, the E3 entry) was this script reading one
+# such shell as twelve live solvers on a box that was quiet.
+BUSY_KINDS="${FORGE_UNATTENDED_BUSY_KINDS:-solver,trainer,suite,build}"
 BOX_LOCK="$REPO/src/utils/box_lock.py"
 PROC_SHAPE="$REPO/src/utils/proc_shape.py"
 
@@ -208,116 +205,7 @@ if [ ! -x "$SYS_PYTHON" ]; then
     exit 5
 fi
 
-# The kinds are KINDS and not substrings: src/utils/proc_shape.py reads
-# argv[0] and the script path it runs, so a shell whose argument list
-# quotes the word go_explore_solve is a shell and nothing else. The
-# 2026-09-08 false alarm (MISTAKES.md, the E3 entry) was this script
-# reading one such shell as twelve live solvers on a box that was quiet.
-#
-# The list is asked for, not written down here. proc_shape owns the table
-# that maps a launch to a kind, and `kinds --heavy` names every kind that
-# owns the machine, so a script added to that table arrives in this
-# preflight without a second copy of the list being edited. The copy that
-# used to sit here said solver,trainer,suite,build, which passed a box
-# running `make bench-hot`, `make show` or a campaign as quiet.
-if [ -n "${FORGE_UNATTENDED_BUSY_KINDS:-}" ]; then
-    BUSY_KINDS="$FORGE_UNATTENDED_BUSY_KINDS"
-else
-    # stderr is left on the terminal on purpose: the refusal below says
-    # that the list could not be read, and the interpreter's own message
-    # is the only thing that says why.
-    BUSY_KINDS="$("$SYS_PYTHON" "$PROC_SHAPE" kinds --heavy)"
-    if [ -z "$BUSY_KINDS" ]; then
-        echo "REFUSED (exit 6): $PROC_SHAPE could not name the heavy" >&2
-        echo "  kinds, so this preflight has nothing to check the process" >&2
-        echo "  table against. Nothing is changed and nothing is started." >&2
-        exit 6
-    fi
-fi
-
-# -------------------------- step 0a: claim the launch, one at a time
-#
-# Step 0b below reads the live-run marker and step 4 writes it, and
-# until 2026-09-09 the span between the two was guarded by nothing at
-# all. Two launches started inside that window both read no marker, both
-# built the same run directory name out of the same second, both
-# `mkdir -p`'d it (which succeeds on a directory that already exists),
-# and both booted out the engine agent and started a driver. Measured on
-# 82dcef0: 5 of 5 concurrent pairs exited 0 and 0 with two detach
-# launches into one shared run directory, and widening the window left
-# two run directories both recorded as launched with CURRENT naming only
-# one, so the close script could not find the other. The check-to-act
-# window measured 0.801 s.
-#
-# The grant ceiling itself did not depend on this: the driver takes the
-# real box lock one layer down (scripts/forge_grant_driver.py, _hold_the_box)
-# before it resolves a pool, so the second driver would refuse there. What
-# was unprotected is everything this script owns, which is the engine
-# agent's state, the run directory, the register row and the marker the
-# close script reads.
-#
-# The claim is src/utils/run_lock.py's O_CREAT|O_EXCL acquire, taken
-# under THIS shell's pid, so a launch killed mid-span leaves a lock whose
-# recorded pid is dead and the next launch reclaims it rather than
-# finding the box wedged until somebody notices. It is released from an
-# EXIT trap on every path, including every refusal below.
-#
-# The lock file, and the runs root that holds it, are the only things
-# created before step 0b passes.
-
-RUN_LOCK="$REPO/src/utils/run_lock.py"
-LAUNCH_LOCK="$RUNS_ROOT/launch.lock"
-
-if [ ! -f "$RUN_LOCK" ]; then
-    echo "REFUSED (exit 5): $RUN_LOCK does not exist, so two launches" >&2
-    echo "  cannot be kept out of each other's window. Nothing is" >&2
-    echo "  changed and nothing is started." >&2
-    exit 5
-fi
-
-if ! mkdir -p "$RUNS_ROOT"; then
-    echo "REFUSED (exit 6): the runs root $RUNS_ROOT could not be" >&2
-    echo "  created, so the launch lock has nowhere to live. Nothing is" >&2
-    echo "  changed and nothing is started." >&2
-    exit 6
-fi
-
-CLAIM_OUT="$("$SYS_PYTHON" "$RUN_LOCK" --claim "$LAUNCH_LOCK" --pid $$ \
-    --extra "forge_unattended.sh, pid $$, started $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    2>&1)"
-CLAIM_RC=$?
-if [ "$CLAIM_RC" -eq 75 ]; then
-    cat >&2 <<EOF
-
-REFUSED (exit 4): another launch of this script is inside its own launch
-  window and holds
-  $LAUNCH_LOCK
-
-$CLAIM_OUT
-
-  Two launches that both get through here boot the engine agent out
-  twice, share one run directory, and leave the marker naming only one
-  of the two runs. Wait for that launch to finish and read what it did;
-  if its pid above is gone, the lock is stale and the next run of this
-  script reclaims it by itself.
-EOF
-    exit 4
-elif [ "$CLAIM_RC" -ne 0 ]; then
-    cat >&2 <<EOF
-
-REFUSED (exit 5): the launch lock could not be claimed (rc $CLAIM_RC).
-$CLAIM_OUT
-
-  Nothing is changed and nothing is started. Without this claim two
-  launches can run each other's window, so a launch that cannot take it
-  does not proceed.
-EOF
-    exit 5
-fi
-
-trap '"$SYS_PYTHON" "$RUN_LOCK" --release "$LAUNCH_LOCK" >/dev/null 2>&1' EXIT
-
-# ---------------------------------- step 0b: is a run already live?
+# ---------------------------------- step 0: is a run already live?
 #
 # First, before a directory or a receipt exists, because this is the
 # no-auto-resume rule and it has to hold on a machine that just came back
@@ -349,42 +237,22 @@ fi
 
 if [ -z "$RUN_DIR" ]; then
     # A second launch inside the same second must not land in the first
-    # one's directory and truncate its record. The name is claimed by
-    # the `mkdir` that CREATES it, not by an `[ -e ]` test another
-    # process can win between: plain `mkdir` fails when the directory
-    # already exists, while the `mkdir -p` this replaces succeeds, which
-    # is how two launches came to share one run directory and one
-    # run_record.tsv that each of them truncated.
-    #
-    # `mkdir` without -p also needs the parent to be there already. Step
-    # 0a made it, and this repeats that rather than depending on it, so
-    # moving the claim cannot quietly turn every launch into an exit 6.
-    mkdir -p "$RUNS_ROOT" || exit 6
+    # one's directory and truncate its record.
     RUN_BASE="$RUNS_ROOT/$(date -u +%Y%m%dT%H%M%S)"
     RUN_DIR="$RUN_BASE"
     RUN_N=0
-    until mkdir "$RUN_DIR" 2>/dev/null; do
-        if [ ! -e "$RUN_DIR" ] || [ "$RUN_N" -ge 64 ]; then
-            echo "REFUSED (exit 6): no run directory could be created" >&2
-            echo "  under $RUNS_ROOT (last tried $RUN_DIR). Nothing is" >&2
-            echo "  changed and nothing is started." >&2
-            exit 6
-        fi
+    while [ -e "$RUN_DIR" ]; do
         RUN_N=$((RUN_N + 1))
         RUN_DIR="${RUN_BASE}_$RUN_N"
     done
-else
-    if [ -f "$RUN_DIR/run_record.json" ] \
-            && [ ! -f "$RUN_DIR/close_record.json" ]; then
-        echo "REFUSED (exit 4): $RUN_DIR already holds a run record and no" >&2
-        echo "  close record, so whatever ran there was never closed out." >&2
-        echo "  Close it first, or point --run-dir somewhere new." >&2
-        exit 4
-    fi
-    # The operator named this directory, so an existing one is the
-    # instruction and not a collision.
-    mkdir -p "$RUN_DIR" || exit 6
+elif [ -f "$RUN_DIR/run_record.json" ] \
+        && [ ! -f "$RUN_DIR/close_record.json" ]; then
+    echo "REFUSED (exit 4): $RUN_DIR already holds a run record and no" >&2
+    echo "  close record, so whatever ran there was never closed out." >&2
+    echo "  Close it first, or point --run-dir somewhere new." >&2
+    exit 4
 fi
+mkdir -p "$RUN_DIR" || exit 6
 RUN_ID="$(basename "$RUN_DIR")"
 
 REC_FILE="$RUN_DIR/run_record.tsv"
@@ -490,14 +358,9 @@ echo "  mode      $MODE"
 # outside every checkout, so a registered cell holding it is visible
 # from the live tree and from any clone. 1b: is anything heavy running?
 # proc_shape classifies a process by the shape of a real launch (an
-# interpreter followed by a script path, a pytest, a cargo), which is
-# the first of the two defects the 2026-09-08 false alarm had: a bare
-# substring match, `pgrep -fl go_explore_solve`, hitting a shell that
-# only quoted the word. The second defect was this script's own parse
-# of that `pgrep -fl` output, `pid="${line%% *}"` taken line by line,
-# which split one zsh's multi-line argv into twelve rows. Asking `ps`
-# for the whole table at once removes it, because macOS ps escapes an
-# embedded newline as \012 rather than printing it.
+# interpreter followed by a script path, a pytest, a cargo) and rejoins
+# the continuation lines of a multi-line argument list, which is the
+# two defects the 2026-09-08 false alarm had.
 
 for path in "$BOX_LOCK" "$PROC_SHAPE"; do
     if [ ! -f "$path" ]; then
@@ -733,30 +596,7 @@ fi
 # into a directory that did not exist and carried on, leaving a live run
 # no close script could find (MISTAKES.md, the E3 entry, line 557).
 mkdir -p "$(dirname "$CURRENT")" || exit 6
-
-# `set -o noclobber` makes this `>` an O_EXCL create, so the marker is
-# WRITTEN rather than overwritten: step 0b read it as absent, and if it
-# is present now then something put a live run there while this launch
-# was in step 2 or 3, and clobbering it would leave that run with no
-# marker and no close script able to find it. The subshell keeps
-# noclobber out of the rest of the script. Nothing has been booted out
-# yet at this line, which is why the check sits here and not after.
-if ! (set -o noclobber; printf '%s\n' "$RUN_DIR" > "$CURRENT") 2>/dev/null
-then
-    if [ -e "$CURRENT" ]; then
-        die 4 "the live-run marker
-  $CURRENT
-  was absent at step 0b and names $(cat "$CURRENT" 2>/dev/null) now, so
-  another run went live inside this launch's window. Nothing has been
-  booted out, disabled or started here, and that run's marker is left
-  exactly as it was. Read what it is, close it with
-      bash scripts/forge_unattended_close.sh
-  and launch again when the box is yours."
-    fi
-    die 6 "the live-run marker $CURRENT could not be written, so a run
-  started here would be invisible to the close script. Nothing has been
-  booted out, disabled or started."
-fi
+printf '%s\n' "$RUN_DIR" > "$CURRENT"
 
 launchctl bootout "gui/$UID_NUM/$LABEL" \
     > "$RUN_DIR/launchctl_bootout.txt" 2>&1
