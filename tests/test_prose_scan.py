@@ -476,3 +476,27 @@ def test_the_dot_directory_is_a_path_not_an_attribution(repo, capsys):
     assert code == 1
     assert len(out) == 1
     assert out[0].startswith("notes.md:4: ATTRIB ")
+
+
+def test_a_packet_input_slice_is_exempt_whole_file(repo, capsys):
+    """Catches: the packets inputs exemption dropped, which reports every dash
+    a pinned verbatim slice carries and blocks the packet from landing, or
+    widened to the packet directory, which lets a dash in task.md through."""
+    _write(repo, "notes.md", "base\n")
+    first = _commit(repo, "base")
+    _write(repo, "automation/pair/packets/2026-09-10-x-0000/inputs/slice.py",
+           "# a quoted line with a dash \u2014 inside\n")
+    _write(repo, "automation/pair/packets/2026-09-10-x-0000/task.md",
+           "# Ask\nno dash here\n")
+    second = _commit(repo, "a packet with a verbatim slice")
+    code, out, _ = _range(capsys, repo, first, second, "--no-messages")
+    assert code == 0, out
+    assert out == []
+
+    _write(repo, "automation/pair/packets/2026-09-10-x-0000/task.md",
+           "# Ask\na dash \u2014 in the ask\n")
+    third = _commit(repo, "a dash in the ask")
+    code, out, _ = _range(capsys, repo, second, third, "--no-messages")
+    assert code == 1
+    assert len(out) == 1
+    assert out[0].startswith("automation/pair/packets/2026-09-10-x-0000/task.md:2: DASH ")
