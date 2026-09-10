@@ -69,6 +69,12 @@ if [[ -z "${OBJDUMP}" ]]; then
     exit 2
 fi
 
+# One heavy job on this box at a time. This gate builds a cargo
+# example, so it refuses the same way `make box-free` does whether it
+# is reached through make or run directly. See src/utils/box_lock.py.
+"${REPO}/.venv/bin/python" "${REPO}/src/utils/box_lock.py" \
+    require-free --me ppu_layout_check
+
 MODE="${1:-check}"
 
 build_ref() {

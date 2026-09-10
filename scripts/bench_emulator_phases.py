@@ -28,6 +28,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 import nes_core
+from src.utils import box_lock
 
 
 def bench_single_env(rom: str, frame_skip: int, steps: int, skip_render_all: bool) -> float:
@@ -58,6 +59,7 @@ def bench_single_env(rom: str, frame_skip: int, steps: int, skip_render_all: boo
 
 
 def main() -> int:
+    box_lock.guard("bench_emulator_phases")
     rom = str(_REPO / "roms" / "zelda.nes")
     if not Path(rom).exists():
         print(f"ROM not found: {rom}", file=sys.stderr)

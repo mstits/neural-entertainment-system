@@ -72,6 +72,12 @@ import traceback
 from collections import Counter, defaultdict
 from pathlib import Path
 
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+
+from src.utils import box_lock  # noqa: E402
+
 
 # -----------------------------------------------------------------------------
 # Per-ROM probe (runs in a subprocess so panics are isolated).
@@ -565,6 +571,7 @@ def write_summary(results: list[dict], path: Path,
 # -----------------------------------------------------------------------------
 
 def main() -> int:
+    box_lock.guard("rom_library_scan")
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     repo = Path(__file__).resolve().parents[1]

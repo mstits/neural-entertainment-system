@@ -45,6 +45,7 @@ from src.emulation.frame_utils import FrameStacker
 from src.models.policy_network import PolicyNetwork, get_best_device
 from src.training.depth_tracker import DepthTracker
 from src.training.narrator import Narrator
+from src.utils import box_lock
 from src.utils.reward_functions import build_reward_function
 
 
@@ -53,6 +54,7 @@ def _now_ms() -> float:
 
 
 def main() -> int:
+    box_lock.guard("bench_hot_path")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--rom", default=str(_REPO / "roms" / "zelda.nes"))
     p.add_argument("--profile", default=str(_REPO / "configs" / "zelda.yaml"))

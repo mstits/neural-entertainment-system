@@ -58,22 +58,22 @@ help:
 #   make train GAME=zelda
 GAME ?= mario
 
-setup-check:
+setup-check: box-free
 	. .venv/bin/activate && python scripts/train_game.py --setup-check
 
-setup-game:
+setup-game: box-free
 	. .venv/bin/activate && python scripts/train_game.py --setup-game --game $(GAME)
 
-train:
+train: box-free
 	. .venv/bin/activate && python scripts/train_game.py --game $(GAME)
 
-eval:
+eval: box-free
 	. .venv/bin/activate && python scripts/eval_game.py --game $(GAME)
 
-demo:
+demo: box-free
 	. .venv/bin/activate && python scripts/demo_game.py --game $(GAME)
 
-gui:
+gui: box-free
 	. .venv/bin/activate && python src/gui/main.py
 
 # Live-solve campaign window (streaming entry). The default PROFILE below is
@@ -86,14 +86,14 @@ PROFILE ?= configs/smb_4_4_micro.yaml
 # a show override when it's given on the command line -- otherwise `make show`
 # stays byte-identical, launching --profile $(PROFILE).
 GAME_ARG := $(if $(filter command line,$(origin GAME)),--game $(GAME),--profile $(PROFILE))
-show:
+show: box-free
 	. .venv/bin/activate && caffeinate -dis python scripts/live_solve_show.py $(GAME_ARG)
 
 # The show control panel: a persistent settings GUI over the catalog
 # (browse every game, its start-state thumbnail + banked wins, edit every
 # show/profile knob, save/load self-contained profiles, then Launch the
 # show in Live Solve or Replay mode as a non-blocking subprocess).
-launcher control-panel:
+launcher control-panel: box-free
 	. .venv/bin/activate && python scripts/show_launcher.py
 
 scoreboard:
@@ -104,8 +104,22 @@ scoreboard:
 # or a build started in a scratch clone sees the registered run holding
 # the live tree. Exit 3 means held; the holder line names the owner and
 # the reason. See src/utils/box_lock.py.
+#
+# Every target below that starts heavy work names this as a
+# prerequisite, and make is not the only door: the heavy entry points
+# call `box_lock.guard` themselves, so a bare
+# `python scripts/live_solve_show.py` and the launcher's own
+# subprocess.Popen refuse on the same evidence. Adding a heavy target
+# without `box-free` fails tests/test_box_entry_point_guards.py.
+#
+# box_lock.py and run_lock.py are stdlib only, so the guard resolves an
+# interpreter rather than requiring the venv: a scratch clone has no
+# .venv, and a scratch clone is exactly the case this lock was written
+# for. If neither the venv python nor python3 on PATH exists the recipe
+# still exits nonzero, so the guard stays fail-closed.
 box-free:
-	@.venv/bin/python src/utils/box_lock.py require-free --me make
+	@if [ -x .venv/bin/python ]; then BOX_PY=.venv/bin/python; else BOX_PY=python3; fi; \
+	"$$BOX_PY" src/utils/box_lock.py require-free --me make
 
 rust-check: box-free
 	cd nes_core && cargo check --lib
@@ -161,7 +175,7 @@ mechanism-check:
 # (the only ones that DRIVE each reward arm through the byte its ledger row
 # names, and prove the disarmed arms cannot report success) were not in any
 # default gate. They run in well under two seconds.
-purity-check:
+purity-check: box-free
 	@.venv/bin/python tests/purity_engine_scan.py --check
 	@cd nes_core && cargo test --lib win_witness_guard --quiet
 
@@ -170,7 +184,7 @@ purity-check:
 # bytes.py). DO-10 hash-pinned: every receipt records the rom_sha256 and
 # start_state_sha256 it actually read, so a swapped ROM with the same
 # filename cannot stand in for the receipt undetected.
-probe-purity:
+probe-purity: box-free
 	@.venv/bin/python scripts/probe_unwitnessed_bytes.py
 
 mistakes-check:
@@ -218,7 +232,7 @@ test: box-free rust-check unsafe-inventory-check clear-lint purity-check mistake
 test-fast: box-free
 	. .venv/bin/activate && pytest tests/ -q -m "not slow" --timeout=120
 
-selftest-learning:
+selftest-learning: box-free
 	. .venv/bin/activate && pytest tests/test_learning_regression.py -q -m slow --timeout=180 -s
 
 parity: box-free
@@ -243,7 +257,7 @@ rom-scan: box-free
 	. .venv/bin/activate && python scripts/rom_library_scan.py \
 	  --roms-dir roms --out scan_results --workers 8
 
-rom-scan-static-selftest:
+rom-scan-static-selftest: box-free
 	. .venv/bin/activate && pytest tests/test_rom_library_scan_static.py -v
 
 # `asm_cpu` (AArch64 6502 fast path) is ON by default here, and that is a
@@ -268,7 +282,7 @@ build-pgo-apply: box-free
 # Rung-0 layout gate: fail if a rung changed the machine code of the hot
 # Ppu::tick body. Regenerate the golden only on an intentional,
 # gate-passing tick change: bash scripts/ppu_layout_check.sh regen
-ppu_layout_check:
+ppu_layout_check: box-free
 	bash scripts/ppu_layout_check.sh check
 
 # Rung-0 batchable-fraction measurement for one ROM+state. Example:
@@ -280,29 +294,29 @@ ppu-batch-profile: box-free
 	PROF_ROM="$(ROM)" PROF_STATE="$(STATE)" \
 	  nes_core/target/release/examples/ppu_batch_profile
 
-bench:
+bench: box-free
 	. .venv/bin/activate && python scripts/bench.py
 
-bench-hot:
+bench-hot: box-free
 	. .venv/bin/activate && python scripts/bench_hot_path.py --workers 16 --steps 200 --frame-skip 16
 
-bench-scaling:
+bench-scaling: box-free
 	. .venv/bin/activate && python scripts/bench_worker_scaling.py
 
-bench-phases:
+bench-phases: box-free
 	. .venv/bin/activate && python scripts/bench_emulator_phases.py
 
 bench-all: bench-hot bench-scaling bench-phases
 	@echo "=== done; see docs/proposals/pgo_results.md for the perf shape ==="
 
-selftest:
+selftest: box-free
 	. .venv/bin/activate && QT_QPA_PLATFORM=offscreen python tests/gui_selftest.py
 
 clean:
 	rm -rf .pytest_cache __pycache__ **/__pycache__ **/**/__pycache__
 	find . -name "*.pyc" -delete
 
-clean-rust:
+clean-rust: box-free
 	cd nes_core && cargo clean
 
 # Provenance gate for Learned-ledger training inputs (see CLAIMS.md):
@@ -323,5 +337,5 @@ provenance-check:
 # dated JSON receipt with full build provenance. Takes 2-4 minutes; not a
 # `test` prerequisite for that reason. Run after any nes_core change that
 # could touch emulation fidelity.
-verify-full-run:
+verify-full-run: box-free
 	.venv/bin/python scripts/verify_full_run.py

@@ -63,6 +63,7 @@ from src.emulation.frame_utils import FrameStacker, TileFeatureStacker  # noqa: 
 from src.models.policy_network import PolicyNetwork  # noqa: E402
 from src.models.tile_policy import build_tile_policy_from_checkpoint  # noqa: E402
 from src.utils.reward_functions import build_reward_function  # noqa: E402
+from src.utils import box_lock  # noqa: E402
 from src.training.profile_utils import (  # noqa: E402
     action_space_to_bitmasks, derive_checkpoint_dir, resolve_encoder,
 )
@@ -1329,6 +1330,7 @@ def eval_one_game(
 
 
 def main() -> int:
+    box_lock.guard("eval_game")
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", type=str, required=True,
                         help=f"Game logical name: {sorted(set(DEFAULT_PROFILES))}")
