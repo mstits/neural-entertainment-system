@@ -95,6 +95,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -164,6 +165,29 @@ BLOCK_STEPS = 2_000_000
 #: gate_opener is still K0-HALTED, so the pool reads k = 2.
 GRANT_BLOCKS_BY_K = {3: 21, 2: 20}
 BLOCKS_PER_ARM_BY_K = {3: 7, 2: 10}
+
+#: The pool size that is the entry's fallback rather than its signed
+#: pool. The entry says the fallback "is landed as a dated addendum to
+#: this entry before block 1 rather than run at a pool the entry does
+#: not describe". Grant 2 ran all twenty blocks at k = 2 with that
+#: addendum written at closeout, seven hours after block 1
+#: (MISTAKES.md, 2026-09-09): the k = 3 branch had a lift phase in the
+#: night script and the k = 2 branch had no step at all. The step is
+#: here now: ``resolve_pool`` reads the addendum off the grant's own
+#: CLAIMS.md section before block 1 and refuses the launch without it.
+FALLBACK_K = 2
+
+#: The paragraph the addendum-writer lands in the grant's CLAIMS.md
+#: section, on its own line under the ``#### <grant>`` heading, before
+#: block 1. Its bold lead names the date, ``k = 2`` and the word
+#: fallback, the way the 2026-09-08 waiver addendum names its subject
+#: in its lead. Only the lead is read, never the body: the waiver
+#: addendum's body already says "its k = 2 fallback" in passing, and a
+#: body match would have read that as the record the closeout says
+#: never landed.
+ADDENDUM_LEAD = re.compile(
+    r"^ {0,3}\*\*Addendum, (?P<date>\d{4}-\d{2}-\d{2}), "
+    r"(?P<lead>[^*\n]+)\*\*", re.MULTILINE)
 
 #: The designed ``--ortho-pin-secs`` all five spent blocks ran, from
 #: their own committed plans. The redundancy waiver below says these
@@ -535,26 +559,97 @@ def disk_gate(path: Path, *, free_gb_fn=None) -> dict:
 # The pool, and the one frozen proposal per arm
 # --------------------------------------------------------------------
 
-def resolve_pool(*, arms=None, wall_class=WALL_CLASS) -> dict:
+def grant_section(claims_text: str, grant: str) -> str | None:
+    """The text of ``grant``'s own entry in CLAIMS.md: from the ATX
+    heading reading its fragment to the next heading of any level, or
+    None when no such heading exists. The heading form is the one
+    ``block._grant_anchor_present`` accepts, so a grant the block runner
+    would refuse as unanchored has no section here either."""
+    anchor = grant.split("#", 1)[-1] if "#" in grant else grant
+    heading = re.compile(
+        r"^ {0,3}#{1,6}[ \t]+" + re.escape(anchor) + r"[ \t]*$",
+        re.MULTILINE)
+    found = heading.search(claims_text)
+    if found is None:
+        return None
+    rest = claims_text[found.end():]
+    nxt = re.search(r"^ {0,3}#{1,6}[ \t]+\S", rest, re.MULTILINE)
+    return rest if nxt is None else rest[:nxt.start()]
+
+
+def fallback_addendum(claims_text: str, *, grant: str, k: int,
+                      date: str) -> dict | None:
+    """The dated addendum recording that ``grant`` runs at the fallback
+    pool size ``k``, read off the grant's own section, or None.
+
+    An addendum counts when it matches ``ADDENDUM_LEAD``, its lead names
+    ``k = <k>`` and the word fallback, and its date is on or before
+    ``date``, the run's start. A line dated after the run started is a
+    closeout, not the record the entry requires before block 1."""
+    section = grant_section(claims_text, grant)
+    if section is None:
+        return None
+    names_k = re.compile(r"\bk = " + str(int(k)) + r"\b")
+    for found in ADDENDUM_LEAD.finditer(section):
+        lead = found.group("lead")
+        if (names_k.search(lead) and "fallback" in lead.lower()
+                and found.group("date") <= date):
+            return {"date": found.group("date"), "lead": lead}
+    return None
+
+
+def resolve_pool(*, arms=None, wall_class=WALL_CLASS, grant=None,
+                 claims_path=None, date=None) -> dict:
     """The arm pool this grant samples, read from the registry rather
     than written down: ``grant_pool`` puts every reference arm first,
     then every arm registered for the class whose status is not halted.
 
-    Returns ``{"pool", "arm_names", "k", "allowed", "per_arm"}``.
-    ``allowed`` is the grant's block count for that k, and a k the grant
-    never priced raises: the entry pre-registers 21 blocks at k = 3 and
-    20 at k = 2 and nothing else."""
+    Returns ``{"pool", "arm_names", "k", "allowed", "per_arm",
+    "fallback_addendum"}``. ``allowed`` is the grant's block count for
+    that k, and a k the grant never priced raises: the entry
+    pre-registers 21 blocks at k = 3 and 20 at k = 2 and nothing else.
+
+    With ``grant`` given, a pool that resolves to ``FALLBACK_K`` raises
+    unless ``claims_path`` carries the dated addendum for it under the
+    grant's heading, dated on or before ``date``; the addendum found is
+    returned under ``fallback_addendum`` so the start event records it.
+    The driver's preflight always passes its grant. Without ``grant``
+    the reading is the pool alone, which is what a test of the pool's
+    arithmetic asks for and never what a launch asks for."""
     arms = registry_mod.ARMS if arms is None else arms
     pool = registry_mod.grant_pool(wall_class, arms)
     k = len(pool)
+    names = [arms[i].name for i in pool]
     if k not in GRANT_BLOCKS_BY_K:
         raise ValueError(
-            f"REFUSE: pool size k={k} ({[arms[i].name for i in pool]}) is "
+            f"REFUSE: pool size k={k} ({names}) is "
             f"not a size this grant priced; the entry registers "
             f"{sorted(GRANT_BLOCKS_BY_K)} only")
-    return {"pool": pool, "arm_names": [arms[i].name for i in pool],
+    addendum = None
+    if k == FALLBACK_K and grant is not None:
+        path = Path(claims_path) if claims_path is not None else (
+            REPO / "CLAIMS.md")
+        date = date or time.strftime("%Y-%m-%d")
+        try:
+            text = path.read_text()
+        except OSError as exc:
+            raise ValueError(
+                f"REFUSE: pool resolved to the k = {k} fallback ({names}) "
+                f"and {path} could not be read ({exc}); the dated addendum "
+                f"that records the fallback lives there, under the "
+                f"{grant} heading")
+        addendum = fallback_addendum(text, grant=grant, k=k, date=date)
+        if addendum is None:
+            raise ValueError(
+                f"REFUSE: pool resolved to the k = {k} fallback ({names}) "
+                f"and {path} carries no dated addendum for it under the "
+                f"{grant} heading; the entry requires a line reading "
+                f"`**Addendum, YYYY-MM-DD, ... k = {k} ... fallback ...**` "
+                f"dated on or before {date}, landed before block 1")
+    return {"pool": pool, "arm_names": names,
             "k": k, "allowed": GRANT_BLOCKS_BY_K[k],
-            "per_arm": BLOCKS_PER_ARM_BY_K[k]}
+            "per_arm": BLOCKS_PER_ARM_BY_K[k],
+            "fallback_addendum": addendum}
 
 
 def pin_secs_of(prop) -> float | None:
@@ -1360,7 +1455,11 @@ class GrantDriver:
             raise ValueError(
                 f"REFUSE: {self.grant_state_path} exists, the grant has "
                 f"ended")
-        pool = resolve_pool(arms=self.arms, wall_class=self.wall_class)
+        claims = (Path(self.claims_path) if self.claims_path is not None
+                  else self.repo / "CLAIMS.md")
+        pool = resolve_pool(arms=self.arms, wall_class=self.wall_class,
+                            grant=self.grant, claims_path=claims,
+                            date=self.date)
         return pool
 
     def _refused(self, exc) -> int:

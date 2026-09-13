@@ -290,6 +290,144 @@ def test_the_pool_is_read_from_the_registry_and_prices_only_two_sizes():
         driver_mod.resolve_pool(arms=one_arm)
 
 
+#: A CLAIMS.md with the grant's own section in it, cut to the three
+#: things the gate reads: the heading, the sentence that requires the
+#: addendum, and the 2026-09-08 waiver addendum whose BODY mentions the
+#: fallback in passing. The waiver is here so the test proves the gate
+#: reads leads and not bodies: a body grep would take the waiver as the
+#: record the closeout says never landed.
+GRANT2_SECTION = (
+    "#### FORGE-GRANT-cv_hall-2026-09-08\n"
+    "\n"
+    "**FORGE-GRANT, cv_hall, second grant.** If gate_opener reads inert\n"
+    "the pool is k = 2, baseline against ortho, 20 blocks. That fallback\n"
+    "is landed as a dated addendum to this entry before block 1.\n"
+    "\n"
+    "**Addendum, 2026-09-08, the redundancy refuter is waived for "
+    "replicate blocks and a reboot is a stop, SIGNED by Matthew.** The "
+    "k = 3 arm pool and its k = 2 fallback stand exactly as stated.\n"
+    "\n")
+
+QUARANTINE = "## Quarantine\n\nNothing under it.\n"
+
+
+def _fallback_addendum(date):
+    return (f"**Addendum, {date}, the gate_opener smoke block read inert "
+            f"and this grant runs at its k = 2 fallback, baseline against "
+            f"ortho, 20 blocks, ten per arm.** Receipt at "
+            f"docs/receipts/forge/smoke/gate_opener_2026-09-08/.\n\n")
+
+
+def test_the_fallback_pool_refuses_at_launch_without_its_dated_addendum(
+        tmp_path):
+    """The grant says the k = 2 fallback "is landed as a dated addendum
+    to this entry before block 1", and grant 2 ran twenty blocks with
+    that addendum written at closeout (MISTAKES.md, 2026-09-09). So a
+    pool that resolves to k = 2 is refused in preflight, before the
+    control block and before any launch, unless the grant's own section
+    of CLAIMS.md carries an addendum whose lead names the fallback and
+    is dated on or before the run's start; the addendum found is what
+    the start event records. Corrupt: drop the `k == FALLBACK_K` branch
+    from `resolve_pool` -- the first driver below runs its block on a
+    fallback nobody recorded, exactly as 2026-09-08 did, and this test
+    fails on the missing refusal.
+    """
+    claims = tmp_path / "CLAIMS.md"
+    claims.write_text(GRANT2_SECTION + QUARANTINE)
+
+    # No addendum: refused, nothing launched, the refusal names the
+    # addendum shape, the grant heading and the file.
+    run_block = fake_run_block()
+    cycle = fake_forge_cycle()
+    driver, _s = make_driver(tmp_path, arms=K2_ARMS, run_block=run_block,
+                             cycle=cycle, max_blocks=1)
+    assert driver.run() == driver_mod.EXIT_REFUSED
+    assert run_block.calls == [] and cycle.calls == []
+    reason = driver.record["exit_reason"]
+    assert "k = 2 fallback" in reason
+    assert "**Addendum, YYYY-MM-DD, ... k = 2 ... fallback ...**" in reason
+    assert driver_mod.GRANT in reason and str(claims) in reason
+    assert "on or before 2026-09-08" in reason
+    assert list(driver.out_dir.glob("refused_*.json"))
+    assert not (driver.out_dir / driver_mod.RUN_SUMMARY_NAME).exists()
+
+    # The dry run is the same preflight, so it refuses too.
+    dry, _s = make_driver(tmp_path, arms=K2_ARMS, out_dir=tmp_path / "dry")
+    assert dry.dry_run() == driver_mod.EXIT_REFUSED
+    assert "k = 2 fallback" in dry.record["exit_reason"]
+
+    # An addendum dated after the run started is a closeout, not the
+    # record required before block 1.
+    claims.write_text(GRANT2_SECTION + _fallback_addendum("2026-09-09")
+                      + QUARANTINE)
+    late, _s = make_driver(tmp_path, arms=K2_ARMS, out_dir=tmp_path / "late",
+                           max_blocks=1)
+    assert late.run() == driver_mod.EXIT_REFUSED
+    assert "k = 2 fallback" in late.record["exit_reason"]
+
+    # An addendum dated the day of the run, inside the grant's own
+    # section: the run starts, and the start event carries it.
+    claims.write_text(GRANT2_SECTION + _fallback_addendum("2026-09-08")
+                      + QUARANTINE)
+    run_block = fake_run_block()
+    cycle = fake_forge_cycle()
+    ok, _s = make_driver(tmp_path, arms=K2_ARMS, run_block=run_block,
+                         cycle=cycle, out_dir=tmp_path / "ok", max_blocks=1)
+    assert ok.run() == driver_mod.EXIT_CLEAN
+    assert len(run_block.calls) == 1
+    found = ok.record["pool"]["fallback_addendum"]
+    assert found["date"] == "2026-09-08"
+    assert "k = 2 fallback" in found["lead"]
+    start = [e for e in ok.record["events"] if e["kind"] == "start"]
+    assert start[0]["pool"]["fallback_addendum"] == found
+
+    # The same addendum under a different grant's heading is not this
+    # grant's record.
+    claims.write_text("#### FORGE-GRANT-cv_hall-2026-09-01\n\n"
+                      + _fallback_addendum("2026-09-08")
+                      + GRANT2_SECTION + QUARANTINE)
+    other, _s = make_driver(tmp_path, arms=K2_ARMS,
+                            out_dir=tmp_path / "other", max_blocks=1)
+    assert other.run() == driver_mod.EXIT_REFUSED
+
+    # No CLAIMS.md at all: refused, naming the file it could not read.
+    claims.unlink()
+    gone, _s = make_driver(tmp_path, arms=K2_ARMS, out_dir=tmp_path / "gone",
+                           max_blocks=1)
+    assert gone.run() == driver_mod.EXIT_REFUSED
+    assert "could not be read" in gone.record["exit_reason"]
+    assert str(claims) in gone.record["exit_reason"]
+
+    # The signed k = 3 pool needs no addendum and records none.
+    signed, _s = make_driver(tmp_path, out_dir=tmp_path / "signed",
+                             max_blocks=1)
+    assert signed.run() == driver_mod.EXIT_CLEAN
+    assert signed.record["pool"]["fallback_addendum"] is None
+
+
+def test_the_real_ledger_carries_no_fallback_addendum_for_grant_two():
+    """What the 2026-09-09 closeout recorded, read by the gate off the
+    committed CLAIMS.md: grant 2's section has no dated addendum for the
+    k = 2 fallback, and its waiver addendum's body says "its k = 2
+    fallback" in passing. So the gate must read leads, not bodies, or
+    the waiver stands in for a record the closeout says never landed.
+    Corrupt: match `k = 2` and `fallback` anywhere in the addendum's
+    paragraph instead of its lead -- the waiver matches and the first
+    assertion fails. If a later addendum to grant 2 is ever dated before
+    block 1, the closeout's own sentence is what this test contradicts.
+    """
+    text = (ROOT / "CLAIMS.md").read_text()
+    section = driver_mod.grant_section(text, driver_mod.GRANT)
+    assert section is not None
+    assert "its k = 2 fallback" in section
+    leads = [m.group("lead")
+             for m in driver_mod.ADDENDUM_LEAD.finditer(section)]
+    assert any("redundancy refuter is waived" in lead for lead in leads)
+    assert driver_mod.fallback_addendum(
+        text, grant=driver_mod.GRANT, k=2, date="2026-09-09") is None
+    assert driver_mod.grant_section(text, "CLAIMS.md#FORGE-GRANT-nope") is None
+
+
 def test_twenty_one_blocks_rotate_the_three_arms_seven_each(tmp_path):
     """The arm for block n is `round_robin_pick(grant_pool(...), n)`,
     so a full grant is baseline, ortho, gate_opener repeated seven
