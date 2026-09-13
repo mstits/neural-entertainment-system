@@ -1478,6 +1478,86 @@ def test_close_clears_the_live_marker_so_the_next_launch_is_allowed(tmp_path):
     assert again.returncode == 0, _all_output(again)
 
 
+def test_close_refuses_when_bootstrap_fails(tmp_path):
+    """Catches a close that reports a restored agent it did not load.
+
+    The enable half of the restoration was already a refusal on a
+    non-zero rc; the bootstrap half printed its rc and exited 0. A plist
+    that moved during a five-day window would then read as "bootstrapped
+    (rc 1)" in a close that said it succeeded, with the marker cleared
+    and the engine's recurring work silently stopped.
+    """
+    shim = _make_shims(tmp_path)
+    _write(shim / "launchctl_list.out", "-\t0\t%s\n" % LABEL)
+    _write(shim / "launchctl_print_disabled.out", '\t"%s" => false\n' % LABEL)
+    repo = _make_repo(tmp_path)
+    env = _env(repo, shim, tmp_path, FAKE_DRIVER_PID="0")
+    launch = _run(repo / "scripts" / "forge_unattended.sh", env)
+    assert launch.returncode == 0, _all_output(launch)
+    (shim / "shim.log").write_text("")
+    run_dir = _run_dir(tmp_path)
+    _summary(run_dir, {"blocks_run": 21, "wall_hours": 9.48, "voids": 0})
+    _write(shim / "rc_bootstrap", "1\n")
+
+    res = _run(repo / "scripts" / "forge_unattended_close.sh", env)
+    out = _all_output(res)
+    assert res.returncode == 5, out
+    assert "launchctl bootstrap gui/501" in out
+    assert "rc 1" in out
+    assert str(run_dir / "launchctl_bootstrap.txt") in out
+    log = _log(shim)
+    assert "launchctl enable gui/501/%s" % LABEL in log
+    assert "launchctl bootstrap gui/501 %s" % env[
+        "FORGE_UNATTENDED_PLIST"] in log
+    # Nothing downstream of the refusal ran: no close record, no history
+    # row, and the marker still says the run is live.
+    assert not (run_dir / "close_record.json").exists()
+    assert not (run_dir / "close_records.jsonl").exists()
+    assert (tmp_path / "runs" / "CURRENT").exists()
+
+
+def test_a_second_close_keeps_the_first_closes_record(tmp_path):
+    """Catches a second close overwriting what the first one recorded.
+
+    The live marker is gone after the first close, so a second close of
+    the same run is an explicit --run-dir, which is the script's own
+    re-entry path. Before this, step 8 rewrote close_record.json and the
+    first close's waited_secs and closed_at were lost. The first close
+    here waits on a real process; the second waits for nothing, so the
+    two rows are told apart by the value the overwrite used to destroy.
+    """
+    pid = _orphan(3)
+    repo, shim, env, run_dir = _launched(tmp_path,
+                                         FAKE_DRIVER_PID=str(pid))
+    _write(shim / "ps_table",
+           "%d|caffeinate -i python scripts/forge_grant_driver.py\n" % pid)
+    _summary(run_dir, {"blocks_run": 3, "wall_hours": 1.35, "voids": 0})
+
+    first = _run(repo / "scripts" / "forge_unattended_close.sh", env,
+                 "--poll-secs", "1", "--wait-secs", "60")
+    assert first.returncode == 0, _all_output(first)
+    assert not (tmp_path / "runs" / "CURRENT").exists()
+    first_record = json.loads((run_dir / "close_record.json").read_text())
+    assert first_record["waited_secs"] >= 1
+
+    second = _run(repo / "scripts" / "forge_unattended_close.sh", env,
+                  "--run-dir", str(run_dir))
+    out = _all_output(second)
+    assert second.returncode == 0, out
+
+    rows = [json.loads(ln) for ln in
+            (run_dir / "close_records.jsonl").read_text().splitlines()]
+    assert len(rows) == 2, rows
+    assert rows[0]["waited_secs"] == first_record["waited_secs"]
+    assert rows[0]["closed_at"] == first_record["closed_at"]
+    assert rows[1]["waited_secs"] == 0
+    assert all(r["run_id"] == first_record["run_id"] for r in rows)
+    assert all(r["schema"] == "forge_unattended_close_record/1" for r in rows)
+    latest = json.loads((run_dir / "close_record.json").read_text())
+    assert latest == rows[1]
+    assert "2 close(s)" in out
+
+
 @pytest.mark.parametrize("script", ["forge_unattended.sh",
                                     "forge_unattended_close.sh"])
 def test_neither_script_ever_runs_sudo_or_signals_the_driver(script):

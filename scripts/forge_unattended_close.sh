@@ -27,13 +27,20 @@
 #   5. Restores the engine agent from run_record.json, exactly as
 #      recorded: a pre-existing disable override is left alone, an
 #      unparsed one is a refusal rather than a guess, and an agent that
-#      was not loaded before the run is not bootstrapped now.
+#      was not loaded before the run is not bootstrapped now. A
+#      `launchctl enable` or `launchctl bootstrap` that returns non-zero
+#      is a refusal: the script must not report a restored machine it
+#      did not restore.
 #   6. Prints blocks, hours and VOIDs from the driver's own summary file,
 #      and then that file verbatim, so a key name this script does not
 #      know cannot turn into a confident wrong number.
 #   7. Prints the sudo line that puts AutomaticallyInstallMacOSUpdates
 #      back to its recorded value. Prints it. Never runs it.
-#   8. Clears the live marker, so the next launch is allowed.
+#   8. Writes the close record and clears the live marker, so the next
+#      launch is allowed. Every close appends its record as one row to
+#      close_records.jsonl; close_record.json holds the latest close. A
+#      second close of the same run therefore adds a row and loses
+#      nothing of the first.
 #
 # USAGE
 #   bash scripts/forge_unattended_close.sh [--run-dir DIR]
@@ -49,7 +56,8 @@
 #   2  usage
 #   3  no live run found
 #   4  the driver was still alive at the deadline; nothing was restored
-#   5  the agent could not be restored from the record
+#   5  the agent could not be restored from the record, or launchctl
+#      refused the enable or the bootstrap
 #   6  the driver left no summary file (the agent IS restored first)
 #
 set -uo pipefail
@@ -263,7 +271,17 @@ if [ "$REC_ENGINE_WAS_LOADED" = "true" ]; then
     launchctl bootstrap "gui/$UID_NUM" "$REC_ENGINE_PLIST" \
         > "$RUN_DIR/launchctl_bootstrap.txt" 2>&1
     BOOTSTRAP_RC=$?
-    echo "  engine agent: bootstrapped from $REC_ENGINE_PLIST (rc $BOOTSTRAP_RC)"
+    if [ "$BOOTSTRAP_RC" -ne 0 ]; then
+        echo "REFUSED (exit 5): launchctl bootstrap gui/$UID_NUM" >&2
+        echo "  $REC_ENGINE_PLIST failed (rc $BOOTSTRAP_RC); see" >&2
+        echo "  $RUN_DIR/launchctl_bootstrap.txt. The agent is enabled" >&2
+        echo "  but NOT loaded, so it will not run until it is" >&2
+        echo "  bootstrapped. Fix the cause (the plist path or label the" >&2
+        echo "  record names) and run this close again; the driver is" >&2
+        echo "  already gone, so the second close waits for nothing." >&2
+        exit 5
+    fi
+    echo "  engine agent: bootstrapped from $REC_ENGINE_PLIST (rc 0)"
 else
     BOOTSTRAP_RC="skipped"
     echo "  engine agent: it was NOT loaded before this run, so it is not"
@@ -356,9 +374,15 @@ else
 fi
 echo "  This script never runs sudo and never writes a defaults key."
 
-# --------------------------------------- step 8: clear the live marker
+# ------------------- step 8: write the close record, clear the marker
+#
+# A run can be closed more than once on purpose: a person checking the
+# close, or finishing one that was interrupted. Each close appends one
+# row to close_records.jsonl, so the first close's waited_secs and
+# closed_at survive the second. close_record.json is the latest close;
+# the launch script reads its existence to know the run was closed.
 
-cat > "$RUN_DIR/close_record.json" <<EOF
+CLOSE_RECORD="$(cat <<EOF
 {
   "schema": "forge_unattended_close_record/1",
   "run_id": "$REC_RUN_ID",
@@ -373,6 +397,15 @@ cat > "$RUN_DIR/close_record.json" <<EOF
   "sudo_line_run_by_script": false
 }
 EOF
+)"
+printf '%s\n' "$CLOSE_RECORD" > "$RUN_DIR/close_record.json"
+"$SYS_PYTHON" - "$RUN_DIR/close_record.json" <<'PY' >> "$RUN_DIR/close_records.jsonl"
+import json
+import sys
+
+with open(sys.argv[1]) as fh:
+    print(json.dumps(json.load(fh), sort_keys=True))
+PY
 
 if [ -e "$CURRENT" ]; then
     MARKED="$(cat "$CURRENT")"
@@ -388,6 +421,7 @@ if [ -e "$CURRENT" ]; then
 fi
 
 echo "  close record $RUN_DIR/close_record.json"
+echo "  close history $RUN_DIR/close_records.jsonl ($(wc -l < "$RUN_DIR/close_records.jsonl" | tr -d ' ') close(s))"
 echo "  engine agent restore: $RESTORE_NOTE"
 
 if [ "$SUMMARY_OK" != "true" ]; then
