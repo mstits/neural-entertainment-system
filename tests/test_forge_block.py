@@ -3000,3 +3000,75 @@ def test_the_positive_control_is_not_one_of_the_grants_blocks(tmp_path):
     assert receipt["stop"] == "complete"
     assert receipt["abort_reason"] is None
     assert receipt["grant_ceiling"] is None
+
+
+class InjectedKill(BaseException):
+    """Stands in for SIGKILL landing in the middle of a receipt write.
+    A ``BaseException`` so nothing in the writer's ``except Exception``
+    paths can swallow it, the same way a real kill cannot be caught."""
+
+
+def _kill_mid_write(monkeypatch):
+    """Make every ``Path.write_text`` write the first half of its data
+    and then die. Returns the list of paths the kill landed in, so a
+    test can check the half-written file is the temp file and not the
+    receipt a reader opens."""
+    real = Path.write_text
+    torn = []
+
+    def half_then_die(self, data, *args, **kwargs):
+        real(self, data[: len(data) // 2], *args, **kwargs)
+        torn.append(Path(self))
+        raise InjectedKill(f"killed mid-write of {self}")
+
+    monkeypatch.setattr(Path, "write_text", half_then_die)
+    return torn
+
+
+def test_block_receipt_killed_mid_write_is_never_half_on_disk(
+        tmp_path, monkeypatch):
+    """BL-64. A reader of ``block_receipt.json`` sees the whole receipt
+    or no receipt, never a torn one. The write goes through a temp file
+    in the same directory and lands by ``os.replace``, the pattern
+    ``forge_grant_driver.py::write_json`` already uses for
+    ``run_summary.json``; the driver rewrites the block receipt a second
+    time after ``run_block`` wrote it, and the close script reads it
+    while the run is live.
+
+    Two kills are injected: one in the first write, after which the
+    receipt must not exist at all; one in a rewrite over a complete
+    receipt, after which the file on disk must still parse and still
+    say what the first write said.
+
+    Revert-verify: put ``path.write_text(...)`` back in
+    ``write_block_receipt`` and the first kill leaves a half-written
+    ``block_receipt.json`` (``exists()`` is true), and the second leaves
+    one ``json.loads`` refuses.
+    """
+    whole = {f: None for f in GRANT_RECEIPT_FIELDS}
+    whole["positive_control"] = {f: None for f in GRANT_POSITIVE_CONTROL_FIELDS}
+    whole["stop"] = "complete"
+    out = tmp_path / "out"
+    path = out / "block_receipt.json"
+
+    torn = _kill_mid_write(monkeypatch)
+    with pytest.raises(InjectedKill):
+        write_block_receipt(dict(whole), out)
+    assert torn and torn[0].parent == out and torn[0] != path, (
+        "the kill did not land in a temp file beside the receipt")
+    assert not path.exists(), "a half-written receipt is on disk"
+    monkeypatch.undo()
+
+    first = write_block_receipt(dict(whole), out)
+    assert first == path
+    before = json.loads(path.read_text())
+    assert before["stop"] == "complete"
+
+    torn = _kill_mid_write(monkeypatch)
+    rewrite = dict(whole)
+    rewrite["stop"] = "rewritten"
+    with pytest.raises(InjectedKill):
+        write_block_receipt(rewrite, out)
+    assert torn and torn[0] != path
+    after = json.loads(path.read_text())
+    assert after == before, "a torn rewrite reached the receipt a reader opens"

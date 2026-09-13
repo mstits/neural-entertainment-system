@@ -344,6 +344,22 @@ class ReceiptFieldError(ValueError):
             + ", ".join(self.missing))
 
 
+def write_json_atomic(path: Path, obj) -> Path:
+    """Write ``obj`` as JSON through a temp file in the same directory
+    and ``os.replace`` it into place, so a reader that opens ``path``
+    while it is being written or rewritten sees the previous whole file
+    or the new whole file, never a torn one. Same pattern as
+    ``scripts/forge_grant_driver.py::write_json``; the receipts this
+    module and ``loop.py`` write are read live by the close script and
+    by ``grant.py::blocks_spent_under_grant``, which parses them with
+    nothing catching a half-written record."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+    return path
+
+
 def write_block_receipt(receipt: dict, out_dir: Path) -> Path:
     """Write ``receipt`` to ``<out_dir>/block_receipt.json`` and return
     the path, after checking it carries every field the grant fixes.
@@ -354,7 +370,9 @@ def write_block_receipt(receipt: dict, out_dir: Path) -> Path:
     would be indistinguishable from a block that recorded them as
     absent. ``receipt["receipt_path"]`` is set to the path before the
     write, so the file names itself and the returned dict carries the
-    same string.
+    same string. The write is atomic (``write_json_atomic``): the
+    driver rewrites this file after ``run_block`` wrote it, and a
+    reader in between must never see half of either.
     """
     missing = [f for f in GRANT_RECEIPT_FIELDS if f not in receipt]
     control = receipt.get("positive_control")
@@ -370,8 +388,7 @@ def write_block_receipt(receipt: dict, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / BLOCK_RECEIPT_NAME
     receipt["receipt_path"] = str(path)
-    path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-    return path
+    return write_json_atomic(path, receipt)
 
 
 class AttendedSourceError(ValueError):

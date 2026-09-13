@@ -2312,3 +2312,61 @@ def test_a_clean_cycles_receipt_keeps_its_shape_and_its_own_stop_reason(
     assert receipt["blocks_under_grant"] == 3
     assert grant_mod.blocks_spent_under_grant(
         Path(tmp_path) / "cv_hall", CV_HALL_GRANT) == 3
+
+
+class InjectedKill(BaseException):
+    """Stands in for SIGKILL landing in the middle of a receipt write."""
+
+
+def test_cycle_receipt_killed_mid_write_is_never_half_on_disk(
+        tmp_path, monkeypatch):
+    """BL-64. ``cycle_receipt.json`` is what ``blocks_spent_under_grant``
+    reads through ``json.loads`` with nothing catching a torn file, so
+    the write lands by temp file plus ``os.replace``: a kill in the
+    middle of the write leaves either the previous whole receipt or
+    nothing, never a half-written one.
+
+    Revert-verify: put ``path.write_text(...)`` back in
+    ``write_cycle_receipt`` and the first kill leaves a half-written
+    ``cycle_receipt.json`` on disk, and the second leaves one
+    ``json.loads`` refuses.
+    """
+    real = Path.write_text
+    torn = []
+
+    def half_then_die(self, data, *args, **kwargs):
+        real(self, data[: len(data) // 2], *args, **kwargs)
+        torn.append(Path(self))
+        raise InjectedKill(f"killed mid-write of {self}")
+
+    cycle_dir = tmp_path / "cv_hall" / "c_torn"
+    path = cycle_dir / loop_mod.CYCLE_RECEIPT_NAME
+    kwargs = dict(grant_entry=CV_HALL_GRANT, root_state_sha="00a93d0aae5b27d2",
+                  commit="3e21b65", date="2026-09-13")
+
+    monkeypatch.setattr(Path, "write_text", half_then_die)
+    with pytest.raises(InjectedKill):
+        loop_mod.write_cycle_receipt({"cycle_id": "c_torn"}, [], cycle_dir,
+                                     **kwargs)
+    assert torn and torn[0].parent == cycle_dir and torn[0] != path, (
+        "the kill did not land in a temp file beside the receipt")
+    assert not path.exists(), "a half-written cycle receipt is on disk"
+    monkeypatch.undo()
+
+    assert loop_mod.write_cycle_receipt(
+        {"cycle_id": "c_torn"}, [], cycle_dir, **kwargs) == path
+    before = json.loads(path.read_text())
+    assert before["cycle_id"] == "c_torn"
+    assert grant_mod.blocks_spent_under_grant(
+        tmp_path / "cv_hall", CV_HALL_GRANT) == 0
+
+    torn.clear()
+    monkeypatch.setattr(Path, "write_text", half_then_die)
+    with pytest.raises(InjectedKill):
+        loop_mod.write_cycle_receipt({"cycle_id": "c_rewritten"}, [],
+                                     cycle_dir, **kwargs)
+    assert torn and torn[0] != path
+    assert json.loads(path.read_text()) == before, (
+        "a torn rewrite reached the receipt a reader opens")
+    assert grant_mod.blocks_spent_under_grant(
+        tmp_path / "cv_hall", CV_HALL_GRANT) == 0

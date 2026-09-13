@@ -124,6 +124,7 @@ from src.forge.block import RATIO_REASON_NO_DECLARATION as _NO_DECLARATION
 from src.forge.block import resolve_attended_hours as _resolve_attended_hours
 from src.forge.block import positive_control_caught as _positive_control_caught
 from src.forge.block import run_block as _real_run_block
+from src.forge.block import write_json_atomic as _write_json_atomic
 from src.forge.interval import DEFAULT_CONFIDENCE as _DEFAULT_CONFIDENCE
 from src.forge.interval import IntervalInputError as _IntervalInputError
 from src.forge.interval import VERDICT_FAIL, VERDICT_INDETERMINATE, VERDICT_VALIDATED
@@ -868,8 +869,9 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     cycle_dir = Path(cycle_dir)
     cycle_dir.mkdir(parents=True, exist_ok=True)
     path = cycle_dir / CYCLE_RECEIPT_NAME
-    path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-    return path
+    # Temp file plus os.replace: blocks_spent_under_grant parses this
+    # file live with nothing catching a torn read.
+    return _write_json_atomic(path, receipt)
 
 
 def _write_proposal_file(base: Path, wall_id: str, cycle_id: str, index: int,
