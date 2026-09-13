@@ -226,10 +226,33 @@ ARMS: tuple[Arm, ...] = (
         # pressure treatment, PREMISE STALE overall (the control also
         # reached y-band 7; the pre-registered ortho_cols_improved>=8
         # partial gate read 3, not >=8, in both runs).
+        #
+        # The second cv_hall grant (CLAIMS.md#FORGE-GRANT-cv_hall-
+        # 2026-09-08, closeout 2026-09-09): twenty blocks under the k = 2
+        # fallback pool, ten `--ortho up` and ten baseline, byte-identical
+        # per arm. ortho ranked first on mean(S) at D = 94.2705 cells,
+        # +3.0685 percent of the reference mean, sigma_pool 109.2691 on
+        # 18 degrees of freedom, 95 percent interval [-8.3944, +196.9355]
+        # cells against delta_min 179.1: it straddles the floor and zero
+        # both, so the grant read MECHANISM_INDETERMINATE and settled
+        # nothing. `status` stays FORGE-PENDING-VALIDATION for that
+        # reason. The verdict file is the receipt; its figures are
+        # re-derived in verdict_analysis/analysis.json beside it.
         history=({"wall_id": "cv_hall", "knobs": {"mode": "up"},
                    "verdict": "FIRED",
                    "outcome": "MECHANISM_VALIDATED/PREMISE_STALE",
-                   "receipt": "CLAIMS.md:223-242"},),
+                   "receipt": "CLAIMS.md:223-242"},
+                  {"wall_id": "cv_hall", "knobs": {"mode": "up"},
+                   "grant_entry": "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08",
+                   "verdict": "MECHANISM_INDETERMINATE",
+                   "outcome": "ARMED/MECHANISM_INDETERMINATE/PREMISE_STALE",
+                   "n_blocks": 20, "blocks_per_arm": 10,
+                   "D_cells": 94.2705, "D_percent": 3.0685,
+                   "sigma_pool": 109.2691, "df": 18,
+                   "ci_cells": (-8.3944, 196.9355), "delta_min": 179.1,
+                   "read": "2026-09-09",
+                   "receipt": "docs/receipts/forge/cv_hall_g2/"
+                              "GRANT_VERDICT_2026-09-08.md"}),
     ),
     Arm(
         # `--lock-objective` (scripts/go_explore_solve.py:9058), not a

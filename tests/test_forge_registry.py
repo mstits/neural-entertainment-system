@@ -597,3 +597,63 @@ def test_the_stage2_rule_is_read_off_the_registered_metric():
     assert gate_rule(old_ortho) == GATE_RULE_THRESHOLD
     on_channel_threshold = dataclasses.replace(ARMS[0], gate_fn="c_local>=3")
     assert gate_rule(on_channel_threshold) == GATE_RULE_THRESHOLD
+
+
+# ------------------------------------------------- the arm's own history
+
+GRANT_2_ANCHOR = "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08"
+GRANT_2_VERDICT = (ROOT / "docs" / "receipts" / "forge" / "cv_hall_g2"
+                   / "GRANT_VERDICT_2026-09-08.md")
+GRANT_2_ANALYSIS = GRANT_2_VERDICT.parent / "verdict_analysis" / "analysis.json"
+
+
+def test_ortho_history_names_the_grant_2_verdict_and_its_receipt():
+    """The registry is the library a Forge cycle consults, so the most
+    recent real read on an arm has to be visible where the registry
+    keeps that arm's history. The second cv_hall grant spent twenty
+    blocks on `ortho` against the reference arm and read
+    MECHANISM_INDETERMINATE on 2026-09-09; before this entry landed the
+    arm's history stopped at the pre-Forge trial (CLAIMS.md:223-242).
+
+    The gate is the artifact and not the entry's own words: the receipt
+    the entry names exists, its title line carries the grant anchor and
+    its verdict line the same verdict string, and the pooled sigma and
+    block count the entry records match the analysis file that
+    re-derived them beside the verdict.
+
+    Revert-verify: drop the second history tuple element from `ortho` in
+    src/forge/registry.py -- the first assertion fails.
+    """
+    ortho = {a.name: a for a in ARMS}["ortho"]
+    g2 = [e for e in ortho.history if e.get("grant_entry") == GRANT_2_ANCHOR]
+    assert len(g2) == 1, "ortho's history carries no grant 2 entry"
+    entry = g2[0]
+    assert entry["wall_id"] == "cv_hall"
+    assert entry["knobs"] == {"mode": "up"}
+    assert entry["verdict"] == "MECHANISM_INDETERMINATE"
+
+    receipt = ROOT / entry["receipt"]
+    assert receipt == GRANT_2_VERDICT and receipt.is_file()
+    lines = receipt.read_text().splitlines()
+    assert "FORGE-GRANT-cv_hall-2026-09-08" in lines[0]
+    assert "read 2026-09-09" in lines[0] and entry["read"] == "2026-09-09"
+    assert "**MECHANISM_INDETERMINATE." in lines[2]
+    assert "| **verdict** | **MECHANISM_INDETERMINATE** |" in lines
+
+    pool = json.loads(GRANT_2_ANALYSIS.read_text())["pool"]
+    assert entry["n_blocks"] == pool["n_blocks"] == 20
+    assert entry["df"] == pool["df"] == 18
+    assert entry["sigma_pool"] == round(pool["sigma"], 4) == 109.2691
+
+    # The grant's anchor is a real heading in the ledger, not a string
+    # the registry chose.
+    heading = "#### " + GRANT_2_ANCHOR.split("#", 1)[1] + "\n"
+    assert heading in (ROOT / "CLAIMS.md").read_text()
+
+    # The pre-Forge trial still stands ahead of it, and the redundancy
+    # check reads the same answer it did with one entry: both are
+    # `--ortho up` on cv_hall, and one hit is one hit.
+    assert ortho.history[0]["receipt"] == "CLAIMS.md:223-242"
+    assert len(ortho.history) == 2
+    bare = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")])
+    assert select_arm(bare, ARMS)["redundant_with"] == ["ortho"]
