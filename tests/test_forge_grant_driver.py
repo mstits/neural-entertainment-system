@@ -1466,3 +1466,155 @@ def test_main_dispatches_dry_run_and_returns_the_exit_code(tmp_path):
     assert str(seen["out_dir"]) == str(tmp_path / "o")
     assert seen["stop_file"] == str(tmp_path / "S")
     assert seen["grant"] == driver_mod.GRANT
+
+
+# ---------------------------------------------------------------------
+# Every run end reaches a screen
+# ---------------------------------------------------------------------
+
+#: The halt reasons the 2026-09-13 google-sre lens counted at eight
+#: call sites. The source test below reads the real set off the driver
+#: by ast, so a reason added later is paged and tested without anyone
+#: editing this list; the list is here so the eight named ones are
+#: proven present rather than assumed.
+NAMED_HALT_REASONS = frozenset({
+    "frozen_proposal_refused", "quiet_gate_refused_repeatedly",
+    "disk_floor", "positive_control_raised", "grant_ceiling_unset",
+    "block_runner_raised", "consecutive_void_breaker",
+    "ledger_vocabulary_violation"})
+
+
+def halt_reasons_in_source() -> frozenset:
+    """Every string literal the driver source passes as the first
+    argument of ``self._halt(...)``, read by ast rather than listed by
+    hand, so the parametrised test below covers a call site nobody
+    remembered to add here."""
+    tree = ast.parse(Path(driver_mod.__file__).read_text())
+    found = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_halt" and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)):
+            found.add(node.args[0].value)
+    return frozenset(found)
+
+
+def test_the_driver_source_halts_for_every_reason_the_lens_named():
+    """The parametrised page test is only as wide as the set it reads
+    off the source; this pins that set to the eight the lens counted,
+    so a renamed reason fails here and not silently in coverage."""
+    assert NAMED_HALT_REASONS <= halt_reasons_in_source()
+
+
+@pytest.mark.parametrize("reason", sorted(halt_reasons_in_source()))
+def test_every_halt_reason_pages_once_with_the_reason_in_the_banner(
+        tmp_path, monkeypatch, reason):
+    """Each halt reason produces exactly one notification whose title
+    is the halt title and whose message opens with the reason, and the
+    summary on disk records the page under `paged`, so the close script
+    can tell a halt that reached a screen from one that did not.
+    Corrupt: drop the `_page` call from `_halt` -- `calls` is empty for
+    every reason and the summary's `paged` stays None.
+    """
+    calls = []
+    monkeypatch.setattr(driver_mod, "_notify",
+                        lambda t, m: calls.append((t, m)))
+    driver, _sleeps = make_driver(tmp_path)
+    assert driver._halt(reason,
+                        detail="why it stopped") == driver_mod.EXIT_HALT
+    assert calls == [(driver_mod.HALT_PAGE_TITLE,
+                      f"{reason}: why it stopped")]
+    summary = json.loads((driver.out_dir
+                          / driver.summary_name).read_text())
+    assert summary["paged"]["title"] == driver_mod.HALT_PAGE_TITLE
+    assert summary["paged"]["message"].startswith(reason)
+    halt = json.loads((driver.out_dir
+                       / driver_mod.HALT_RECEIPT_NAME).read_text())
+    assert halt["reason"] == reason
+
+
+def test_a_run_halted_by_the_quiet_gate_pages_once_and_latches(
+        tmp_path, monkeypatch):
+    """Driven through `run()` the way the night does it: a box that
+    stays busy for MAX_REFUSED_BLOCKS attempts halts on
+    `quiet_gate_refused_repeatedly`, and the whole run pushes one
+    banner, not one per refusal. A second end on the same driver is
+    swallowed by the latch. Corrupt: page from the refusal branch
+    instead of from `_halt` -- twelve calls land instead of one.
+    """
+    calls = []
+    monkeypatch.setattr(driver_mod, "_notify",
+                        lambda t, m: calls.append((t, m)))
+    driver, _sleeps = make_driver(
+        tmp_path, ps_rows=[(101, "cargo build")], max_blocks=1)
+    assert driver.run() == driver_mod.EXIT_HALT
+    assert driver.record["exit_reason"] == "quiet_gate_refused_repeatedly"
+    assert len(calls) == 1
+    title, message = calls[0]
+    assert title == driver_mod.HALT_PAGE_TITLE
+    assert message.startswith("quiet_gate_refused_repeatedly: ")
+    assert driver.record["paged"]["message"] == message
+    driver._halt("disk_floor", detail="a second end on the same driver")
+    assert len(calls) == 1, "the latch admits one page per run"
+
+
+def test_a_spent_grant_pages_under_a_title_that_shares_no_word_with_a_halt(
+        tmp_path, monkeypatch):
+    """The clean end pages too, so a silent night is never read as a
+    finished one, and its title shares no word with the halt title
+    beyond the driver's name, so the two banners cannot be mistaken for
+    each other at a glance. Corrupt: reuse HALT_PAGE_TITLE in
+    `_exit_spent` -- the disjoint words assertion fails.
+    """
+    calls = []
+    monkeypatch.setattr(driver_mod, "_notify",
+                        lambda t, m: calls.append((t, m)))
+    driver, _sleeps = make_driver(tmp_path)
+    assert driver.run() == driver_mod.EXIT_CLEAN
+    assert driver.record["exit"] == "grant_spent"
+    assert calls == [(driver_mod.SPENT_PAGE_TITLE, "ceiling reached")]
+    name = {"forge", "grant", "driver"}
+    halt_words = set(driver_mod.HALT_PAGE_TITLE.split()) - name
+    spent_words = set(driver_mod.SPENT_PAGE_TITLE.split()) - name
+    assert halt_words and spent_words
+    assert not (halt_words & spent_words)
+
+
+def test_the_page_reaches_notify_macos_and_a_broken_module_costs_nothing(
+        tmp_path, monkeypatch):
+    """Two halves of best-effort. First, `_notify` really reaches
+    `notify_macos` with the title and message (the tests above stub
+    `_notify` itself, so without this the wiring under it is unproven).
+    Second, a notifications module whose `notify_macos` raises never
+    reaches the halt: the receipt is still written and the exit code is
+    still EXIT_HALT. Corrupt: drop the try/except in `_notify` -- the
+    second driver raises RuntimeError out of `_halt`.
+    """
+    seen = []
+    recorder = types.ModuleType("src.training.notifications")
+    recorder.notify_macos = lambda t, m, **kw: seen.append((t, m))
+    monkeypatch.setitem(sys.modules, "src.training.notifications",
+                        recorder)
+    driver, _sleeps = make_driver(tmp_path)
+    assert driver._halt("grant_ceiling_unset",
+                        detail="no ceiling") == driver_mod.EXIT_HALT
+    assert seen == [(driver_mod.HALT_PAGE_TITLE,
+                     "grant_ceiling_unset: no ceiling")]
+
+    broken = types.ModuleType("src.training.notifications")
+
+    def boom(*_a, **_kw):
+        raise RuntimeError("osascript exploded")
+
+    broken.notify_macos = boom
+    monkeypatch.setitem(sys.modules, "src.training.notifications", broken)
+    driver, _sleeps = make_driver(tmp_path, out_dir=tmp_path / "second")
+    assert driver._halt("consecutive_void_breaker",
+                        stop_reasons=["a", "b", "c"]) == driver_mod.EXIT_HALT
+    halt = json.loads((driver.out_dir
+                       / driver_mod.HALT_RECEIPT_NAME).read_text())
+    assert halt["reason"] == "consecutive_void_breaker"
+    assert driver.record["paged"]["message"] == (
+        "consecutive_void_breaker: a; b; c")

@@ -306,6 +306,12 @@ EXIT_CLEAN = 0
 EXIT_HALT = 2
 EXIT_REFUSED = 3
 
+#: Notification titles. A halt and a clean finish are both silence on
+#: disk until someone runs the close script; on the screen they must
+#: never read as the same thing, so the two titles share no words.
+HALT_PAGE_TITLE = "forge grant driver halted"
+SPENT_PAGE_TITLE = "forge grant driver finished"
+
 
 # --------------------------------------------------------------------
 # Small pure helpers
@@ -317,6 +323,34 @@ def _now_iso() -> str:
 
 def _stamp(clock_fn=time.time) -> str:
     return time.strftime("%Y%m%dT%H%M%S", time.localtime(clock_fn()))
+
+
+def _notify(title: str, message: str) -> None:
+    """Push a macOS notification, best-effort. The driver runs a whole
+    night with nobody watching; every end it takes, a halt or a spent
+    grant, must reach a person's screen and not only the run directory.
+    The import is lazy and guarded, the same shape as
+    ``engine_driver._notify``, so a missing or broken notifications
+    module can never be the reason a halt fails to write its receipt."""
+    try:
+        from src.training.notifications import notify_macos
+        notify_macos(title, message)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def page_message(reason, fields) -> str:
+    """The one line a banner shows: the reason, then whichever of
+    ``detail`` and ``stop_reasons`` the receipt carries. Anything
+    longer is cut, since Notification Center shows a sentence and the
+    full record is on disk."""
+    parts = [str(reason)]
+    if fields.get("detail"):
+        parts.append(str(fields["detail"]))
+    if fields.get("stop_reasons"):
+        parts.append("; ".join(str(r) for r in fields["stop_reasons"]))
+    text = ": ".join(parts)
+    return text if len(text) <= 240 else text[:237] + "..."
 
 
 def write_json(path: Path, obj) -> Path:
@@ -952,6 +986,7 @@ class GrantDriver:
             "blocks_spent_at_start": None, "blocks_launched": 0,
             "blocks": [], "events": [],
             "exit": None, "exit_reason": None, "exit_code": None,
+            "paged": None,
         }
 
     # -- record keeping -------------------------------------------
@@ -992,6 +1027,7 @@ class GrantDriver:
         receipt.update(fields)
         write_json(self.out_dir / HALT_RECEIPT_NAME, receipt)
         self._event("halt", reason=reason, **fields)
+        self._page(HALT_PAGE_TITLE, page_message(reason, fields))
         return self._finish("halt", reason, EXIT_HALT,
                             {"halt_receipt": receipt})
 
@@ -1018,8 +1054,20 @@ class GrantDriver:
         write_json(self.out_dir / GRANT_SPENT_NAME, receipt)
         self._event("grant_spent", reason=reason,
                     blocks_spent_on_disk=spent)
+        self._page(SPENT_PAGE_TITLE, page_message(reason, fields))
         return self._finish("grant_spent", reason, EXIT_CLEAN,
                             {"grant_spent": receipt})
+
+    def _page(self, title, message) -> None:
+        """One banner per run end, latched on the record. The latch is
+        the ``paged`` field of the summary on disk, so a receipt reader
+        can see that the page fired and what it said, and a second end
+        on the same driver (there is none today) could not page twice."""
+        if self.record.get("paged") is not None:
+            return
+        self.record["paged"] = {"t": _now_iso(), "title": title,
+                                "message": message}
+        _notify(title, message)
 
     def _blocks_by_arm(self) -> dict:
         counts = {}
