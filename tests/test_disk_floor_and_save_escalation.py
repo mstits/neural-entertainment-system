@@ -203,3 +203,53 @@ def test_notification_failure_does_not_mask_the_halt(tmp_path, monkeypatch):
     _save(mgr, net, opt, 20)
     with pytest.raises(RuntimeError, match="consecutive"):
         _save(mgr, net, opt, 30)
+
+
+# ---------------------------------------------------------------------------
+# go_explore_solve.py: launch-time floor, ahead of the pool and the archive
+# ---------------------------------------------------------------------------
+
+
+class _SolverReached(Exception):
+    """Raised by the stand-in Solver: main() got past the floor."""
+
+
+def _solve_argv(*extra: str) -> list:
+    return ["go_explore_solve.py", "--out", "no-such-dir-xyz",
+            "--root-state", "no-such-state-xyz",
+            "--profile", "no-such-profile-xyz", *extra]
+
+
+def _solver_stub(args):
+    raise _SolverReached(args)
+
+
+def test_solve_main_refuses_to_start_below_floor(monkeypatch):
+    """With low disk, main() must return 1 before Solver() is built,
+    since Solver() is what opens the emulator pool and the archive."""
+    import scripts.go_explore_solve as gxs
+    monkeypatch.setattr(gxs, "disk_free_gb", lambda p: 5.0)
+    monkeypatch.setattr(gxs, "Solver", _solver_stub)
+    monkeypatch.setattr(sys, "argv", _solve_argv())
+    assert gxs.main() == 1
+
+
+def test_solve_main_starts_with_headroom(monkeypatch):
+    """Same bogus paths with plenty of disk: the run must get past the
+    floor and reach Solver()."""
+    import scripts.go_explore_solve as gxs
+    monkeypatch.setattr(gxs, "disk_free_gb",
+                        lambda p: gxs.DISK_FLOOR_GB + 100)
+    monkeypatch.setattr(gxs, "Solver", _solver_stub)
+    monkeypatch.setattr(sys, "argv", _solve_argv())
+    with pytest.raises(_SolverReached):
+        gxs.main()
+
+
+def test_solve_main_override_reaches_solver_below_floor(monkeypatch):
+    import scripts.go_explore_solve as gxs
+    monkeypatch.setattr(gxs, "disk_free_gb", lambda p: 5.0)
+    monkeypatch.setattr(gxs, "Solver", _solver_stub)
+    monkeypatch.setattr(sys, "argv", _solve_argv("--allow-low-disk"))
+    with pytest.raises(_SolverReached):
+        gxs.main()

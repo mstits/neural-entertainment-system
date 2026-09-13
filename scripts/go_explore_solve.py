@@ -64,6 +64,9 @@ from transition_witness import (  # noqa: E402
 from src.training import interaction_basis as ib  # noqa: E402
 from src.training.go_explore import GoExploreArchive, keep_exploring  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
+from src.utils.disk_floor import (  # noqa: E402
+    DISK_FLOOR_GB, disk_floor_breach, disk_free_gb,
+)
 from src.utils.frame_mode import (  # noqa: E402
     FrameModeError, frame_mode_for, recorded_frame_mode,
     sidecar_frame_mode_conflict,
@@ -9829,11 +9832,34 @@ def main() -> int:
     ap.add_argument("--contact-bits", type=int, default=3, metavar="N",
                     help="Cap on merged sidecar axes (the merged "
                          "state_sig is capped at 8 bits regardless).")
+    ap.add_argument("--allow-low-disk", action="store_true",
+                    help=f"Start even below the {DISK_FLOOR_GB:.0f} GB "
+                         "free-disk floor. The archive and every "
+                         "checkpoint this run writes may then fail with "
+                         "ENOSPC hours in.")
     args = ap.parse_args()
     if args.gate_opener != "off" and args.gate_pin_secs is None:
         ap.error("--gate-pin-secs is REQUIRED when --gate-opener is not "
                  "off (mined defaults: 600 CV / 120 BB; negative "
                  "disables). v1 derives nothing.")
+    # Free-disk floor (src/utils/disk_floor.py, the same floor
+    # go_explore_chain.py, night2_runner.py, forge_grant_driver.py and
+    # run_online_campaign.py refuse under). This solver writes its own
+    # multi-GB archive on a timer for hours unattended, so a volume that
+    # is already past the floor must refuse here, before the pool and
+    # the archive exist, rather than surface as ENOSPC inside flush().
+    _disk_reason = disk_floor_breach(
+        REPO, allow_low_disk=args.allow_low_disk, free_gb_fn=disk_free_gb)
+    if _disk_reason:
+        print(f"[go_explore_solve] REFUSING to start: {_disk_reason} "
+              f"(pass --allow-low-disk to override)",
+              file=sys.stderr, flush=True)
+        return 1
+    if args.allow_low_disk:
+        print(f"[go_explore_solve] WARNING: starting under "
+              f"--allow-low-disk; the {DISK_FLOOR_GB:.0f} GB floor is "
+              f"not checked and saves may hit ENOSPC.",
+              file=sys.stderr, flush=True)
     global GX_BUCKET, Y_BAND
     GX_BUCKET, Y_BAND = args.gx_bucket, args.y_band
 
