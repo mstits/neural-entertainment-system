@@ -1,6 +1,6 @@
 """src/forge/interval.py -- the registered stage-2 interval rule.
 
-Three tests, on the arithmetic the rule stands or falls on rather than
+Five tests, on the arithmetic the rule stands or falls on rather than
 on the gate wiring around it (``tests/test_forge_loop.py`` covers that).
 
 The first pins the Student t quantile against published values,
@@ -12,6 +12,10 @@ freedom and not on something else that happens to be close at k = 2.
 The third prices the design's "blocks are the unit of replication,
 never rows" claim: the same underlying data, presented as rows,
 validates a mechanism the block-level rule says is INDETERMINATE.
+The fourth scores a three-arm pool through ``interval_verdicts`` and
+pins each row to the pairwise rule it wraps. The fifth hands the rule
+an odd split and checks it reports the arithmetic without reading a
+verdict off it.
 
 Each test's own docstring names the corruption it is revert-verified
 against.
@@ -28,7 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.forge.interval import (  # noqa: E402
-    IntervalInputError, interval_verdict, pooled_sigma, student_t_quantile)
+    IntervalInputError, interval_verdict, interval_verdicts, pooled_sigma,
+    student_t_quantile)
 
 #: sd of the time-averaged `cells` statistic across the five committed
 #: cv_hall ortho blocks, and the mean it is 5.6425 percent of. Both are
@@ -47,8 +52,18 @@ _UNIT = (-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0)
 _UNIT_SD = math.sqrt(sum(z * z for z in _UNIT) / (len(_UNIT) - 1))
 
 
-def _arm(mean, sigma=SIGMA_PRIOR):
-    return [mean + sigma * (z / _UNIT_SD) for z in _UNIT]
+def _arm(mean, sigma=SIGMA_PRIOR, m=len(_UNIT)):
+    """``m`` blocks with sample mean exactly ``mean`` and sample sd
+    exactly ``sigma``: the integers centred on zero, scaled by their own
+    sd. ``m`` 7 is the design's block count an arm; 11 and 9 below are
+    the odd split a 20-block grant leaves when it stops at block 19."""
+    if m == len(_UNIT):
+        unit = _UNIT
+    else:
+        half = (m - 1) / 2.0
+        unit = tuple(i - half for i in range(m))
+    unit_sd = math.sqrt(sum(z * z for z in unit) / (len(unit) - 1))
+    return [mean + sigma * (z / unit_sd) for z in unit]
 
 
 def test_student_t_quantile_matches_the_published_two_sided_table():
@@ -171,3 +186,114 @@ def test_rows_are_not_the_unit_of_replication():
     assert by_row["half_width"] < by_block["half_width"] / 4.0
     assert by_row["verdict"] == "MECHANISM_VALIDATED"
     assert by_row["ci_low"] > SIGMA_PRIOR
+
+
+def test_a_three_arm_pool_scores_every_treatment_against_the_reference():
+    """BL-67. Three arms of 7 blocks, ``baseline`` the reference,
+    ``ortho`` at +3 sigma and ``gate_opener`` at +1 sigma: one row per
+    treatment, in the order handed in, each the pairwise rule over the
+    grant's own pool (n 21, k 3, df 18, half-width 201.18), and each
+    field for field what ``interval_verdict`` returns for that pair
+    with the same three-arm pool. ortho reads VALIDATED and gate_opener
+    INDETERMINATE, the same two readings
+    ``tests/test_forge_grant_report.py::test_the_pool_is_every_arm_in_
+    the_grant_not_the_pair`` gets from the report's own loop.
+
+    Corrupt: default ``pooled_blocks`` to the pair in hand instead of
+    the whole pool -- both rows read df 12 and a 208.64 half-width, and
+    the pool assertions fail. Corrupt instead by putting the reference
+    as the pilot -- ``d`` flips sign on both rows, ortho reads FAIL,
+    and the field-for-field comparison fails.
+    """
+    baseline = _arm(MEAN_S)
+    ortho = _arm(MEAN_S + 3.0 * SIGMA_PRIOR)
+    gate_opener = _arm(MEAN_S + 1.0 * SIGMA_PRIOR)
+    pool = [baseline, ortho, gate_opener]
+
+    rows = interval_verdicts(baseline, {"ortho": ortho, "gate_opener": gate_opener},
+                             SIGMA_PRIOR)
+    assert list(rows) == ["ortho", "gate_opener"]
+    for name, treatment in (("ortho", ortho), ("gate_opener", gate_opener)):
+        row = rows[name]
+        assert (row["n_blocks"], row["k_arms"], row["df"]) == (21, 3, 18)
+        assert abs(row["half_width"] - 201.18) < 0.05
+        assert abs(row["t_crit"] - 2.10092) < 5e-5
+        assert row["m_balanced"] is True
+        assert row["unbalanced_reason"] is None
+        assert row == interval_verdict(treatment, baseline, SIGMA_PRIOR,
+                                       pooled_blocks=pool)
+    assert abs(rows["ortho"]["d"] - 3.0 * SIGMA_PRIOR) < 1e-9
+    assert rows["ortho"]["verdict"] == "MECHANISM_VALIDATED"
+    assert rows["gate_opener"]["verdict"] == "MECHANISM_INDETERMINATE"
+
+    # The output shape is pinned: a reader of the grant report can rely
+    # on every row carrying the same keys as a pairwise verdict.
+    want_keys = {"verdict", "m_balanced", "unbalanced_reason", "d", "delta_min",
+                 "sigma_pool", "se", "t_crit", "half_width", "ci_low", "ci_high",
+                 "m_pilot", "m_control", "n_blocks", "k_arms", "df", "confidence"}
+    for row in rows.values():
+        assert set(row) == want_keys
+
+    with pytest.raises(IntervalInputError):
+        interval_verdicts(baseline, {}, SIGMA_PRIOR)
+    with pytest.raises(IntervalInputError, match="treatment 'ortho'"):
+        interval_verdicts(baseline, {"ortho": [None] * 7}, SIGMA_PRIOR)
+
+
+def test_an_odd_split_reads_unbalanced_not_scored():
+    """BL-68. ``round_robin_pick`` needs equal m per arm and the driver
+    can stop a grant at any block, so a 20-block k = 2 grant that stops
+    at block 19 leaves 11 against 9. Grant 2's own gap and sigma
+    (D 94.2705 cells, sigma_pool 109.2691 on df 18) at that split
+    report the full arithmetic, ``m_balanced`` false, a stated reason,
+    and INDETERMINATE. A +3 sigma gap at the same split has an interval
+    wholly above delta_min and still reads INDETERMINATE, where the
+    same gap at 10 against 10 reads VALIDATED: the verdict is withheld
+    for the split, not for the interval. A three-arm pool stopped one
+    block short (7, 7, 6) reads balanced on the pair that is and
+    unbalanced on the pair that is not.
+
+    Corrupt: drop the ``m_balanced`` branch and read the verdict off
+    the interval alone -- the +3 sigma split reads VALIDATED off a
+    design nobody sized, and the first assertion on it fails.
+    """
+    sigma_g2 = 109.2691
+    d_g2 = 94.2705
+    pilot = _arm(MEAN_S + d_g2, sigma_g2, m=11)
+    control = _arm(MEAN_S, sigma_g2, m=9)
+
+    reading = interval_verdict(pilot, control, SIGMA_PRIOR)
+    assert (reading["m_pilot"], reading["m_control"], reading["df"]) == (11, 9, 18)
+    assert reading["m_balanced"] is False
+    assert "m_pilot 11 against m_control 9" in reading["unbalanced_reason"]
+    assert reading["verdict"] == "MECHANISM_INDETERMINATE"
+    # The arithmetic is still reported in full for the split in hand.
+    assert abs(reading["d"] - d_g2) < 1e-9
+    assert abs(reading["sigma_pool"] - sigma_g2) < 1e-9
+    assert abs(reading["se"] - sigma_g2 * math.sqrt(1.0 / 11 + 1.0 / 9)) < 1e-9
+    assert reading["ci_low"] < SIGMA_PRIOR < reading["ci_high"]
+
+    gap = 3.0 * sigma_g2
+    odd = interval_verdict(_arm(MEAN_S + gap, sigma_g2, m=11),
+                           _arm(MEAN_S, sigma_g2, m=9), SIGMA_PRIOR)
+    assert odd["ci_low"] > SIGMA_PRIOR
+    assert odd["verdict"] == "MECHANISM_INDETERMINATE"
+    assert odd["m_balanced"] is False
+
+    even = interval_verdict(_arm(MEAN_S + gap, sigma_g2, m=10),
+                            _arm(MEAN_S, sigma_g2, m=10), SIGMA_PRIOR)
+    assert even["ci_low"] > SIGMA_PRIOR
+    assert even["verdict"] == "MECHANISM_VALIDATED"
+    assert even["m_balanced"] is True
+    assert even["unbalanced_reason"] is None
+
+    baseline = _arm(MEAN_S)
+    rows = interval_verdicts(baseline, {
+        "ortho": _arm(MEAN_S + 3.0 * SIGMA_PRIOR),
+        "gate_opener": _arm(MEAN_S + 3.0 * SIGMA_PRIOR, m=6),
+    }, SIGMA_PRIOR)
+    assert (rows["ortho"]["m_balanced"], rows["ortho"]["verdict"]) \
+        == (True, "MECHANISM_VALIDATED")
+    assert (rows["gate_opener"]["m_balanced"], rows["gate_opener"]["verdict"]) \
+        == (False, "MECHANISM_INDETERMINATE")
+    assert (rows["gate_opener"]["n_blocks"], rows["gate_opener"]["df"]) == (20, 17)

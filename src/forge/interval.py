@@ -47,6 +47,19 @@ cells, 5.6425 percent of the time-averaged mean of 3174.9176 measured
 over ``docs/receipts/forge/cv_hall/block{1..5}_ortho_*/pilot_0/
 progress.jsonl``.
 
+The rule is pairwise, and two things around that are stated here
+rather than left to the caller. ``interval_verdicts`` scores every
+treatment arm in a k-arm pool against one shared reference, one
+``interval_verdict`` result per arm, with no multiple-comparison
+correction: a grant that reports more than one such comparison in a
+single entry says so in its own text. And ``interval_verdict`` refuses
+to read VALIDATED or FAIL off an unbalanced pair. The design's sizing
+(``design-r2.md`` section 1, ``g3_sizing.py``) assumes equal ``m`` per
+arm, which ``registry.py::round_robin_pick`` gives only when the block
+count is a multiple of the pool size, and the driver can stop a grant
+at any block. A pair whose counts differ reports its arithmetic in
+full and reads INDETERMINATE with the reason in ``unbalanced_reason``.
+
 The Student t quantile is computed here rather than imported. scipy is
 in ``requirements.txt`` but nothing under ``src/forge/`` imports it,
 and the gate's verdict turns on the fourth decimal of
@@ -58,7 +71,7 @@ approximated. The published values it reproduces are pinned in
 from __future__ import annotations
 
 import math
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 #: The three stage-2 verdicts. ``src/forge/loop.py`` imports all three
 #: from here rather than re-declaring the strings, so the module that
@@ -266,6 +279,15 @@ def interval_verdict(pilot_blocks: Sequence[float],
     power arithmetic uses (``design-r2.md`` section 1: a true gap of
     exactly ``delta_min`` validates 2.5 percent of the time at every
     block count, because that is the size of the test at its own null).
+
+    ``m_balanced`` is ``len(arm_a) == len(arm_b)``. When it is false
+    the interval is still computed and reported, since the arithmetic
+    is valid for the counts in hand, but the verdict reads
+    INDETERMINATE whatever the interval says and ``unbalanced_reason``
+    names the split. The design's power table is an equal-m table, so
+    a grant that stopped at an odd block ran a design nobody sized;
+    VALIDATED and FAIL are one-way-door words and neither is read off
+    a design that was not the registered one.
     """
     arm_a = _as_blocks(pilot_blocks, "pilot")
     arm_b = _as_blocks(control_blocks, "control")
@@ -284,7 +306,15 @@ def interval_verdict(pilot_blocks: Sequence[float],
     ci_low = d - half_width
     ci_high = d + half_width
 
-    if ci_low > delta_min:
+    m_balanced = len(arm_a) == len(arm_b)
+    unbalanced_reason = None
+    if not m_balanced:
+        unbalanced_reason = (
+            f"unbalanced pair: m_pilot {len(arm_a)} against m_control "
+            f"{len(arm_b)}; the design is sized for equal m per arm, so "
+            f"the interval is reported and the verdict is not read off it")
+        verdict = VERDICT_INDETERMINATE
+    elif ci_low > delta_min:
         verdict = VERDICT_VALIDATED
     elif ci_high < delta_min:
         verdict = VERDICT_FAIL
@@ -293,6 +323,8 @@ def interval_verdict(pilot_blocks: Sequence[float],
 
     return {
         "verdict": verdict,
+        "m_balanced": m_balanced,
+        "unbalanced_reason": unbalanced_reason,
         "d": d,
         "delta_min": float(delta_min),
         "sigma_pool": pool["sigma"],
@@ -308,3 +340,44 @@ def interval_verdict(pilot_blocks: Sequence[float],
         "df": pool["df"],
         "confidence": float(confidence),
     }
+
+
+def interval_verdicts(reference_blocks: Sequence[float],
+                       treatment_blocks: Mapping[str, Sequence[float]],
+                       delta_min: float, *,
+                       pooled_blocks: Optional[Sequence[Sequence[float]]] = None,
+                       confidence: float = DEFAULT_CONFIDENCE) -> dict:
+    """Every treatment arm against one shared reference: the rule above,
+    once per arm, over a k-arm pool.
+
+    ``reference_blocks``: the reference arm's per-block statistics.
+    ``treatment_blocks``: every other eligible arm's blocks, keyed by
+    arm name, in the order the results are wanted. ``pooled_blocks``
+    defaults to the reference plus every treatment, which is the
+    grant's own ``sigma_pool`` on ``n - k`` degrees of freedom; a
+    caller pooling something else passes it explicitly, as with
+    ``interval_verdict``.
+
+    Returns ``{arm_name: interval_verdict(...)}`` with each treatment
+    as the pilot and the reference as the control, so ``d`` is
+    treatment minus reference for every row.
+
+    What this is not. It applies no multiple-comparison correction:
+    each row is the registered pairwise rule at the registered
+    confidence, and a grant that reports more than one such comparison
+    in a single entry says so in its own text, the same way this module
+    already says its comparisons are pairwise. It does not rank the
+    arms (``scripts/forge_grant_report.py`` does, under the argmax
+    bound). And it does not decide which arm is the reference; that
+    is the grant's entry.
+    """
+    if not treatment_blocks:
+        raise IntervalInputError("no treatment arms to score")
+    reference = _as_blocks(reference_blocks, "reference")
+    treatments = {name: _as_blocks(blocks, f"treatment {name!r}")
+                  for name, blocks in treatment_blocks.items()}
+    pool = (list(pooled_blocks) if pooled_blocks is not None
+            else [reference, *treatments.values()])
+    return {name: interval_verdict(blocks, reference, delta_min,
+                                   pooled_blocks=pool, confidence=confidence)
+            for name, blocks in treatments.items()}
