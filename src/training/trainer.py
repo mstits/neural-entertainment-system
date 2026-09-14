@@ -5970,17 +5970,23 @@ class Trainer:
                 k: v.detach().cpu().clone() for k, v in net.state_dict().items()
             }
             # Persist the accepted champion immediately so best_<level>.pt
-            # exists even if the run dies before the first accept.
+            # exists even if the run dies before the first accept. Through
+            # save_winner: atomic, and a prior run's better champion in the
+            # same file is kept. A failed write counts toward the halt.
             try:
-                torch.save(
-                    {"net_state_dict": accepted_snapshot, "iter": iter_offset,
-                     "metric_name": f"consolidate_{clevel_target}_clear_rate",
-                     "metric_value": max(best_tgt_rate, 0.0)},
-                    str(self.checkpoint_dir / clevel_winner_name),
+                save_winner(
+                    accepted_snapshot,
+                    game=str(self.game_profile.get("name", "game")),
+                    metric_value=max(best_tgt_rate, 0.0),
+                    out_dir=self.checkpoint_dir,
+                    metric_name=f"consolidate_{clevel_target}_clear_rate",
+                    source_iter=iter_offset,
+                    filename=clevel_winner_name,
                 )
             except Exception as _e:
                 log.warning("[vanilla_ppo] best_%s init save failed: %s",
                             clevel_target, _e)
+                ckpt.record_save_failure(_e)
             log.info(
                 "[vanilla_ppo] CONSOLIDATE baselines: target %s=%.3f "
                 "(n=%d, wilson_lb=%.3f), protect=%s",
@@ -8724,13 +8730,14 @@ class Trainer:
                         for k, v in net.state_dict().items()
                     }
                     try:
-                        torch.save(
-                            {"net_state_dict": best_cold_snapshot,
-                             "iter": global_it,
-                             "metric_name": "cold_plr_weakest_level",
-                             "metric_value": best_cold_rate,
-                             "per_level": _per_level, "holdout": _hold},
-                            str(self.checkpoint_dir / cold_winner_name),
+                        save_winner(
+                            best_cold_snapshot,
+                            game=str(self.game_profile.get("name", "game")),
+                            metric_value=best_cold_rate,
+                            out_dir=self.checkpoint_dir,
+                            metric_name="cold_plr_weakest_level",
+                            source_iter=global_it,
+                            filename=cold_winner_name,
                         )
                         log.info(
                             "[vanilla_ppo] *** PLR WINNER *** best_cold.pt "
@@ -8740,6 +8747,7 @@ class Trainer:
                         log.warning(
                             "[vanilla_ppo] PLR best_cold save failed: %s", _e
                         )
+                        ckpt.record_save_failure(_e)
             if ladder_on:
                 progress_metrics["vanilla_ppo_frontier"] = int(smb_curriculum_stage)
                 progress_metrics["vanilla_ppo_retention_frac"] = float(retention_frac)
@@ -8785,15 +8793,18 @@ class Trainer:
                         for k, v in net.state_dict().items()
                     }
                     try:
-                        torch.save(
-                            {"net_state_dict": best_cold_snapshot,
-                             "iter": global_it,
-                             "metric_name": "cold_seq_clear_rate",
-                             "metric_value": best_cold_rate},
-                            str(self.checkpoint_dir / cold_winner_name),
+                        save_winner(
+                            best_cold_snapshot,
+                            game=str(self.game_profile.get("name", "game")),
+                            metric_value=best_cold_rate,
+                            out_dir=self.checkpoint_dir,
+                            metric_name="cold_seq_clear_rate",
+                            source_iter=global_it,
+                            filename=cold_winner_name,
                         )
                     except Exception as _e:
                         log.warning("[vanilla_ppo] best_cold save failed: %s", _e)
+                        ckpt.record_save_failure(_e)
                 # Forgetting alarm on an already-cleared early level (§Q2): 2
                 # consecutive high-water regressions -> bump Retention to 40%
                 # for 100 iters; if it persists -> roll back to best_cold.pt.
@@ -9013,19 +9024,23 @@ class Trainer:
                         for k, v in net.state_dict().items()
                     }
                     try:
-                        torch.save(
-                            {"net_state_dict": accepted_snapshot,
-                             "iter": global_it,
-                             "metric_name":
-                                 f"consolidate_{clevel_target}_clear_rate",
-                             "metric_value": best_tgt_rate},
-                            str(self.checkpoint_dir / clevel_winner_name),
+                        save_winner(
+                            accepted_snapshot,
+                            game=str(self.game_profile.get("name", "game")),
+                            metric_value=best_tgt_rate,
+                            out_dir=self.checkpoint_dir,
+                            metric_name=(
+                                f"consolidate_{clevel_target}_clear_rate"
+                            ),
+                            source_iter=global_it,
+                            filename=clevel_winner_name,
                         )
                     except Exception as _e:
                         log.warning(
                             "[vanilla_ppo] best_%s save failed: %s",
                             clevel_target, _e,
                         )
+                        ckpt.record_save_failure(_e)
                     log.info(
                         "[vanilla_ppo] *** CONSOLIDATE ACCEPT *** target %s "
                         "improved to %.3f (rule=%s, lhs=%.3f, n=%d); "
@@ -9067,17 +9082,29 @@ class Trainer:
                 if clevel_done:
                     # Final accepted snapshot + a DONE marker so a driver script
                     # can detect completion and chain the next level. The break
-                    # (after the metrics emit below) is the clean exit.
-                    try:
-                        if accepted_snapshot is not None:
-                            torch.save(
-                                {"net_state_dict": accepted_snapshot,
-                                 "iter": global_it,
-                                 "metric_name":
-                                     f"consolidate_{clevel_target}_clear_rate",
-                                 "metric_value": best_tgt_rate},
-                                str(self.checkpoint_dir / clevel_winner_name),
+                    # (after the metrics emit below) is the clean exit. The
+                    # winner write has its own except so a failed save counts
+                    # toward the halt and a failed marker write does not.
+                    if accepted_snapshot is not None:
+                        try:
+                            save_winner(
+                                accepted_snapshot,
+                                game=str(self.game_profile.get("name", "game")),
+                                metric_value=best_tgt_rate,
+                                out_dir=self.checkpoint_dir,
+                                metric_name=(
+                                    f"consolidate_{clevel_target}_clear_rate"
+                                ),
+                                source_iter=global_it,
+                                filename=clevel_winner_name,
                             )
+                        except Exception as _e:
+                            log.warning(
+                                "[vanilla_ppo] best_%s final save failed: %s",
+                                clevel_target, _e,
+                            )
+                            ckpt.record_save_failure(_e)
+                    try:
                         clevel_done_marker.write_text(json.dumps({
                             "target": clevel_target,
                             "final_rate": best_tgt_rate,

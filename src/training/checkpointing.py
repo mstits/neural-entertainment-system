@@ -54,6 +54,11 @@ log = logging.getLogger(__name__)
 WINNERS_SUBDIR = "winners"
 _WINNER_FILENAME = "best.pt"
 _WINNER_META_FILENAME = "best.json"
+# The shared winner slot, relative to a per-game checkpoint dir. A named
+# winner (best_cold.pt, best_<level>.pt) is resolved the same way, against
+# the same dir, so the trainer's config-named files stay where their
+# readers look for them.
+WINNER_SLOT = f"{WINNERS_SUBDIR}/{_WINNER_FILENAME}"
 
 
 def _salted_tmp_path(path: Path) -> Path:
@@ -322,24 +327,32 @@ def _git_sha() -> Optional[str]:
         return None
 
 
-def winner_paths(out_dir: str | Path) -> tuple[Path, Path]:
-    """Return `(best.pt, best.json)` paths under `<out_dir>/winners/`.
+def winner_paths(
+    out_dir: str | Path, filename: str = WINNER_SLOT,
+) -> tuple[Path, Path]:
+    """Return `(<pt>, <json sidecar>)` paths for a winner file under `out_dir`.
 
     Neither is guaranteed to exist — callers check. `out_dir` is a
     per-game checkpoint directory (e.g. `checkpoints/super_mario_bros`).
+    `filename` is relative to it and defaults to the shared
+    `winners/best.pt` slot; the sidecar is the same path with a `.json`
+    suffix, so the default pair is `winners/best.pt` + `winners/best.json`
+    and `best_cold.pt` pairs with `best_cold.json` beside it.
     """
-    wdir = Path(out_dir) / WINNERS_SUBDIR
-    return wdir / _WINNER_FILENAME, wdir / _WINNER_META_FILENAME
+    best_path = Path(out_dir) / filename
+    return best_path, best_path.with_suffix(".json")
 
 
-def load_winner_meta(out_dir: str | Path) -> Optional[dict]:
+def load_winner_meta(
+    out_dir: str | Path, filename: str = WINNER_SLOT,
+) -> Optional[dict]:
     """Return the retained winner's sidecar metadata dict, or None.
 
     Returns None when no winner has been saved or the sidecar is
     unreadable/corrupt (treated as "no recorded metric" so the next
     save_winner overwrites rather than refusing forever).
     """
-    _, meta_path = winner_paths(out_dir)
+    _, meta_path = winner_paths(out_dir, filename)
     if not meta_path.exists():
         return None
     try:
@@ -348,8 +361,10 @@ def load_winner_meta(out_dir: str | Path) -> Optional[dict]:
         return None
 
 
-def _read_best_pt_metric_value(out_dir: str | Path) -> Optional[float]:
-    """Return the `metric_value` embedded in `winners/best.pt`, or None.
+def _read_best_pt_metric_value(
+    out_dir: str | Path, filename: str = WINNER_SLOT,
+) -> Optional[float]:
+    """Return the `metric_value` embedded in the winner `.pt`, or None.
 
     `save_winner` embeds the metric a checkpoint was saved with directly
     in the `.pt` blob (see below), which makes the blob its own ground
@@ -357,7 +372,7 @@ def _read_best_pt_metric_value(out_dir: str | Path) -> Optional[float]:
     (file absent, corrupt torch blob, missing/non-numeric field, NaN)
     returns None so callers fall back to sidecar-only comparison.
     """
-    best_path, _ = winner_paths(out_dir)
+    best_path, _ = winner_paths(out_dir, filename)
     if not best_path.exists():
         return None
     try:
@@ -384,6 +399,7 @@ def save_winner(
     *,
     metric_name: str = "clear_rate",
     source_iter: Optional[int] = None,
+    filename: str = WINNER_SLOT,
 ) -> bool:
     """Pin `net_state` as the game's best-ever policy — only if it wins by more.
 
@@ -393,6 +409,15 @@ def save_winner(
     timestamp) — but ONLY when `metric_value` strictly beats the stored
     best. This is what keeps the flagship "watch it win" path pointed at a
     real win even after a curriculum run self-collapses.
+
+    `filename` moves the pair: it is relative to `out_dir`, defaults to
+    the shared `winners/best.pt` slot, and the trainer passes its
+    config-named `best_cold.pt` / `best_<level>.pt` so those champions
+    get the same improvement gate and atomic write at the paths their
+    readers already use. Each file carries its own gate: a `best_cold.pt`
+    write is compared against `best_cold.pt`, never against `best.pt`.
+    A write failure (ENOSPC, a permissions change) raises to the caller;
+    the trainer counts it against `CheckpointManager.SAVE_FAILURE_LIMIT`.
 
     Returns True if a new winner was written, False if the existing winner
     was as-good-or-better (or `metric_value` is not a finite number — a NaN
@@ -425,9 +450,9 @@ def save_winner(
     if not math.isfinite(metric_value):
         return False
 
-    _, meta_path = winner_paths(out_dir)
+    _, meta_path = winner_paths(out_dir, filename)
     sidecar_present = meta_path.exists()
-    prev = load_winner_meta(out_dir)
+    prev = load_winner_meta(out_dir, filename)
 
     prev_val = float("-inf")
     if prev is not None:
@@ -442,7 +467,7 @@ def save_winner(
     # left alone so it stays overwritable rather than resurrecting a
     # stale/higher value from the checkpoint blob.
     if prev is not None or not sidecar_present:
-        pt_val = _read_best_pt_metric_value(out_dir)
+        pt_val = _read_best_pt_metric_value(out_dir, filename)
         if pt_val is not None and pt_val > prev_val:
             prev_val = pt_val
 
@@ -474,7 +499,7 @@ def save_winner(
 
     import torch
 
-    best_path, meta_path = winner_paths(out_dir)
+    best_path, meta_path = winner_paths(out_dir, filename)
     best_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Detach + CPU so the winner is portable and never pins a device

@@ -444,29 +444,48 @@ class CheckpointManager:
                         pattern="vanilla_ppo_iter_*.pt",
                     )
             except Exception as exc:
-                self._consecutive_save_failures += 1
-                log.warning(
-                    "[vanilla_ppo] checkpoint save failed (%d consecutive):"
-                    " %s", self._consecutive_save_failures, exc,
-                )
-                if self._consecutive_save_failures >= self.SAVE_FAILURE_LIMIT:
-                    try:
-                        from src.training.notifications import notify_macos
-                        notify_macos(
-                            "Training halted: checkpoint saves failing",
-                            f"{self.checkpoint_dir}: "
-                            f"{self._consecutive_save_failures} consecutive "
-                            f"save failures (last: {exc}). Likely disk "
-                            f"full.",
-                        )
-                    except Exception:
-                        pass
-                    raise RuntimeError(
-                        f"{self._consecutive_save_failures} consecutive "
-                        f"checkpoint save failures (last: {exc}) — a run "
-                        f"that cannot persist results is burning compute "
-                        f"for output that will not survive a crash. "
-                        f"Free disk space and resume from the last good "
-                        f"checkpoint."
-                    ) from exc
+                self.record_save_failure(exc)
         return _params_finite
+
+    def record_save_failure(self, exc: BaseException) -> None:
+        """Count one failed checkpoint save; halt and notify at the limit.
+
+        The one counter behind `SAVE_FAILURE_LIMIT`. `save_iter` calls
+        this from its own except block, and the trainer's winner saves
+        (`best_cold.pt`, `best_<level>.pt`, through
+        `checkpointing.save_winner`) call it from theirs, so a disk that
+        stops taking writes is counted the same way whichever file it
+        refuses first. Before this, the winner saves logged a warning and
+        moved on, and under sustained ENOSPC a run could burn compute for
+        hours with every champion write failing and nothing counting.
+
+        A successful `save_iter` resets the counter; a winner save does
+        not, so the count reads as "failures since the last periodic
+        checkpoint landed". Raises `RuntimeError` at the limit, after a
+        best-effort macOS notification.
+        """
+        self._consecutive_save_failures += 1
+        log.warning(
+            "[vanilla_ppo] checkpoint save failed (%d consecutive):"
+            " %s", self._consecutive_save_failures, exc,
+        )
+        if self._consecutive_save_failures >= self.SAVE_FAILURE_LIMIT:
+            try:
+                from src.training.notifications import notify_macos
+                notify_macos(
+                    "Training halted: checkpoint saves failing",
+                    f"{self.checkpoint_dir}: "
+                    f"{self._consecutive_save_failures} consecutive "
+                    f"save failures (last: {exc}). Likely disk "
+                    f"full.",
+                )
+            except Exception:
+                pass
+            raise RuntimeError(
+                f"{self._consecutive_save_failures} consecutive "
+                f"checkpoint save failures (last: {exc}): a run "
+                f"that cannot persist results is burning compute "
+                f"for output that will not survive a crash. "
+                f"Free disk space and resume from the last good "
+                f"checkpoint."
+            ) from exc

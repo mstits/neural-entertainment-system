@@ -438,3 +438,79 @@ def test_find_latest_trained_falls_back_to_gen(tmp_path: Path) -> None:
 
 def test_find_latest_trained_none_when_empty(tmp_path: Path) -> None:
     assert find_latest_trained_checkpoint(tmp_path) is None
+
+
+# --------------------------------------------------------------------------- #
+# save_winner filename: the trainer's config-named champions get the same
+# gate and atomic write at the paths their readers already use (BL-43)
+# --------------------------------------------------------------------------- #
+
+
+def test_save_winner_default_filename_is_the_winners_slot(tmp_path: Path) -> None:
+    best_pt, best_json = winner_paths(tmp_path)
+    assert best_pt == tmp_path / "winners" / "best.pt"
+    assert best_json == tmp_path / "winners" / "best.json"
+
+
+def test_save_winner_filename_lands_beside_the_checkpoints(tmp_path: Path) -> None:
+    """`filename="best_cold.pt"` writes `<out_dir>/best_cold.pt` plus a
+    `best_cold.json` sidecar, not `winners/best_cold.pt`, so the ladder's
+    rollback and the consolidate warm-start keep reading the same path."""
+    wrote = save_winner(
+        _state(1.0), "mario", 0.4, tmp_path, metric_name="cold_seq_clear_rate",
+        source_iter=10, filename="best_cold.pt",
+    )
+    assert wrote is True
+    best_pt, best_json = winner_paths(tmp_path, "best_cold.pt")
+    assert best_pt == tmp_path / "best_cold.pt"
+    assert best_json == tmp_path / "best_cold.json"
+    assert best_pt.exists() and best_json.exists()
+    assert not (tmp_path / "winners").exists()
+    blob = torch.load(str(best_pt), map_location="cpu", weights_only=True)
+    assert blob["metric_name"] == "cold_seq_clear_rate"
+    assert blob["metric_value"] == 0.4
+    assert blob["iter"] == 10
+    assert torch.equal(blob["net_state_dict"]["w"], _state(1.0)["w"])
+    meta = load_winner_meta(tmp_path, "best_cold.pt")
+    assert meta["metric_value"] == 0.4
+    assert list(tmp_path.glob("*.tmp*")) == []
+
+
+def test_save_winner_filename_gates_per_file(tmp_path: Path) -> None:
+    """Each named file carries its own improvement gate: a worse
+    best_cold.pt write is refused against best_cold.pt, and the shared
+    winners/best.pt slot is neither consulted nor touched."""
+    assert save_winner(_state(1.0), "mario", 0.9, tmp_path, source_iter=10) is True
+    assert save_winner(
+        _state(2.0), "mario", 0.4, tmp_path, source_iter=10, filename="best_cold.pt",
+    ) is True
+    assert save_winner(
+        _state(3.0), "mario", 0.3, tmp_path, source_iter=20, filename="best_cold.pt",
+    ) is False
+    assert save_winner(
+        _state(4.0), "mario", 0.5, tmp_path, source_iter=30, filename="best_cold.pt",
+    ) is True
+    cold = torch.load(
+        str(tmp_path / "best_cold.pt"), map_location="cpu", weights_only=True,
+    )
+    assert cold["metric_value"] == 0.5
+    assert torch.equal(cold["net_state_dict"]["w"], _state(4.0)["w"])
+    assert load_winner_meta(tmp_path)["metric_value"] == 0.9
+    slot = load_winner("mario", tmp_path)
+    assert torch.equal(slot["net_state_dict"]["w"], _state(1.0)["w"])
+
+
+def test_save_winner_filename_survives_rotation(tmp_path: Path) -> None:
+    """A named champion beside the iter checkpoints is not an iter
+    checkpoint, so rotation leaves it alone."""
+    for it in (10, 20, 30, 40):
+        _write_iter_ckpt(tmp_path, it)
+    save_winner(
+        _state(1.0), "mario", 0.4, tmp_path, source_iter=40, filename="best_cold.pt",
+    )
+    rotate_old_checkpoints(tmp_path, keep_last=1, pattern="vanilla_ppo_iter_*.pt")
+    assert (tmp_path / "best_cold.pt").exists()
+    assert (tmp_path / "best_cold.json").exists()
+    assert sorted(p.name for p in tmp_path.glob("vanilla_ppo_iter_*.pt")) == [
+        "vanilla_ppo_iter_00040.pt",
+    ]
