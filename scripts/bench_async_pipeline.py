@@ -13,12 +13,22 @@ doing. If the numbers are statistical noise, the GIL / MPS dispatch
 synchronization defeats the overlap and we pivot to CPU bulk-stepping
 instead.
 
+With --reps N each rep builds a fresh setup for each loop and runs
+sync, mps-async and thread-async in that order, so the three loops
+are paired within a rep. The table carries each loop's mean, sample
+sd, 95 percent interval and rep list from scripts/bench_stats.py, and
+the speedup lines carry the interval of the paired per-rep difference
+(sync minus async): a difference interval that contains zero is
+printed as not significantly different, which is the "statistical
+noise" branch of the rule above.
+
 Usage:
-    .venv/bin/python scripts/bench_async_pipeline.py
+    .venv/bin/python scripts/bench_async_pipeline.py [--reps 5]
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 import threading
 import time
@@ -33,6 +43,7 @@ import torch
 import yaml
 
 import nes_core
+from scripts.bench_stats import format_summary, summarize_reps
 from src.emulation.frame_utils import FrameStacker
 from src.models.policy_network import PolicyNetwork, get_best_device
 
@@ -207,36 +218,77 @@ def async_loop(pool, net, stackers, device, steps: int, workers: int) -> float:
     return (time.perf_counter() - t0) * 1000.0
 
 
+LOOP_NAMES = ("sync", "mps-async", "thread-async")
+
+
+def report_async(timings: dict, steps: int, workers: int) -> dict:
+    """Print the loop table and the speedups from {loop: [ms per rep]}
+    and return {loop: summary} plus a paired difference summary per
+    async loop under "diff:<loop>". Speedup is the ratio of mean wall
+    times; the paired difference is sync minus the loop, rep by rep,
+    and its interval decides whether the loops differ at this n."""
+    summaries = {name: summarize_reps(list(timings[name])) for name in LOOP_NAMES}
+    n = summaries["sync"]["n_reps"]
+
+    print(f"{'loop':14}{'ms total':>14}{'ms/step':>12}{'sps':>12}{'sd':>10}")
+    print("-" * 64)
+    for name in LOOP_NAMES:
+        sm = summaries[name]
+        t = sm["mean"]
+        print(f"{name:14}{t:14.1f}{t / steps:12.3f}{workers * steps / (t / 1000):12.0f}{sm['sd']:10.1f}")
+        if n > 1:
+            print(f"{'':14}{format_summary(sm, 'ms')}")
+    print()
+
+    t_sync = summaries["sync"]["mean"]
+    for name in LOOP_NAMES[1:]:
+        t_loop = summaries[name]["mean"]
+        pct = 100.0 * (t_sync - t_loop) / t_sync
+        diffs = [s_ms - l_ms for s_ms, l_ms in zip(timings["sync"], timings[name])]
+        diff = summarize_reps(diffs)
+        summaries[f"diff:{name}"] = diff
+        verdict = ("not significantly different from sync at this n"
+                   if diff["ci_lo"] <= 0.0 <= diff["ci_hi"]
+                   else ("faster than sync" if diff["mean"] > 0 else "slower than sync"))
+        print(f"{name + ':':14}{t_sync / t_loop:.3f}x  ({pct:+.1f}% wall-time)")
+        print(f"{'':14}paired sync minus {name}: {format_summary(diff, 'ms')}")
+        print(f"{'':14}{verdict}")
+    return summaries
+
+
 def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--reps", type=int, default=1,
+                   help="run the three loops N times, paired within a rep")
+    args = p.parse_args()
+    if args.reps < 1:
+        print("--reps must be at least 1", file=sys.stderr)
+        return 2
+
     workers = 16
     frame_skip = 16
     steps = 200
     num_actions = 6
 
-    pool_s, net_s, stack_s, dev = _build_setup(workers, frame_skip, num_actions)
-    print(f"device: {dev}, workers: {workers}, frame_skip: {frame_skip}, steps: {steps}")
+    timings = {name: [] for name in LOOP_NAMES}
+    dev = None
+    for _ in range(args.reps):
+        pool_s, net_s, stack_s, dev = _build_setup(workers, frame_skip, num_actions)
+        timings["sync"].append(sync_loop(pool_s, net_s, stack_s, dev, steps, workers))
+        del pool_s, stack_s
+
+        pool_m, net_m, stack_m, _ = _build_setup(workers, frame_skip, num_actions)
+        timings["mps-async"].append(mps_async_loop(pool_m, net_m, stack_m, dev, steps, workers))
+        del pool_m, stack_m
+
+        pool_a, net_a, stack_a, _ = _build_setup(workers, frame_skip, num_actions)
+        timings["thread-async"].append(async_loop(pool_a, net_a, stack_a, dev, steps, workers))
+        del pool_a, stack_a
+
+    print(f"device: {dev}, workers: {workers}, frame_skip: {frame_skip}, "
+          f"steps: {steps}, reps: {args.reps}")
     print()
-
-    t_sync = sync_loop(pool_s, net_s, stack_s, dev, steps, workers)
-    del pool_s, stack_s
-
-    pool_m, net_m, stack_m, _ = _build_setup(workers, frame_skip, num_actions)
-    t_mps = mps_async_loop(pool_m, net_m, stack_m, dev, steps, workers)
-    del pool_m, stack_m
-
-    pool_a, net_a, stack_a, _ = _build_setup(workers, frame_skip, num_actions)
-    t_async = async_loop(pool_a, net_a, stack_a, dev, steps, workers)
-
-    print(f"{'loop':14}{'ms total':>14}{'ms/step':>12}{'sps':>12}")
-    print("-" * 54)
-    print(f"{'sync':14}{t_sync:14.1f}{t_sync/steps:12.3f}{workers*steps/(t_sync/1000):12.0f}")
-    print(f"{'mps-async':14}{t_mps:14.1f}{t_mps/steps:12.3f}{workers*steps/(t_mps/1000):12.0f}")
-    print(f"{'thread-async':14}{t_async:14.1f}{t_async/steps:12.3f}{workers*steps/(t_async/1000):12.0f}")
-    print()
-    mps_pct = 100.0 * (t_sync - t_mps) / t_sync
-    thr_pct = 100.0 * (t_sync - t_async) / t_sync
-    print(f"mps-async:    {t_sync / t_mps:.3f}×  ({mps_pct:+.1f}% wall-time)")
-    print(f"thread-async: {t_sync / t_async:.3f}×  ({thr_pct:+.1f}% wall-time)")
+    report_async(timings, steps, workers)
     return 0
 
 

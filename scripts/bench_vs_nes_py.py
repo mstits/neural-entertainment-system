@@ -15,9 +15,20 @@ barrier used by `scripts/bench_vs_nes_py_sweep.py`, so 12 process spawns, 12
 denominator while nes_core's Pool construction sits outside nes_core's. Before
 2026-09-08 the timer opened at `Process.start()`, biasing the parallel multiples
 upward by an unrecorded amount; see docs/receipts/bench/nes_py_2026-09-08.md.
+
+With --reps N every config runs N times, nes-py then nes_core within
+each rep, and each side prints the mean, sample sd, 95 percent interval
+and rep list from scripts/bench_stats.py. The printed multiple is the
+ratio of means; beside it is the interval of the paired per-rep ratio
+(nes_core rep i over nes-py rep i), so a multiple from one run is no
+longer reported with the same confidence as one from seven.
+
+Usage:
+    .venv/bin/python scripts/bench_vs_nes_py.py [--reps 5]
 """
 from __future__ import annotations
 
+import argparse
 import multiprocessing as mp
 import os
 import sys
@@ -26,6 +37,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
+
+from scripts.bench_stats import format_summary, summarize_reps  # noqa: E402
 
 ROM = str(REPO / "roms" / "CONTRA.NES")
 FRAMES_SINGLE = 1200
@@ -135,47 +148,89 @@ def bench_nes_core_pool(num_workers: int, frame_skip: int) -> float:
 
 
 def fmt(fps: float) -> str:
-    return f"{fps:>10.0f} fps  ({fps/60:>6.1f}× realtime)"
+    return f"{fps:>10.0f} fps  ({fps/60:>6.1f}x realtime)"
+
+
+CONFIGS = (
+    ("fs1", "Single env, frame_skip=1 (raw per-frame stepping)",
+     "nes-py:   ", "nes_core: "),
+    ("fs4", "Single env, frame_skip=4 (typical RL cadence)",
+     "nes-py:   ", "nes_core: "),
+    ("par4", "12 parallel envs, frame_skip=4 (training workload)",
+     "nes-py x12 (multiprocessing):", "nes_core Pool x12:           "),
+    ("par16", "12 parallel envs, frame_skip=16 (aggressive RL)",
+     "nes-py x12 (multiprocessing):", "nes_core Pool x12:           "),
+)
+SUMMARY_LABELS = {
+    "fs1": "fs=1  single-env: ",
+    "fs4": "fs=4  single-env: ",
+    "par4": "fs=4  12-parallel:",
+    "par16": "fs=16 12-parallel:",
+}
+
+
+def _measure(key: str, side: str) -> float:
+    if key == "fs1":
+        return bench_nes_py_single(1) if side == "py" else bench_nes_core_single(1)
+    if key == "fs4":
+        return bench_nes_py_single(4) if side == "py" else bench_nes_core_single(4)
+    if key == "par4":
+        return bench_nes_py_parallel(12, 4) if side == "py" else bench_nes_core_pool(12, 4)
+    return bench_nes_py_parallel(12, 16) if side == "py" else bench_nes_core_pool(12, 16)
+
+
+def report_head_to_head(timings: dict) -> dict:
+    """Print the four head-to-head sections from
+    {config: {"py": [fps per rep], "core": [fps per rep]}} and return
+    {config: {"py": summary, "core": summary, "ratio": summary}}. The
+    printed multiple is core mean over py mean; the ratio summary is
+    the paired per-rep multiple with its own interval."""
+    out = {}
+    for key, title, py_label, core_label in CONFIGS:
+        py = summarize_reps(list(timings[key]["py"]))
+        core = summarize_reps(list(timings[key]["core"]))
+        ratio = summarize_reps([c / p for c, p in zip(timings[key]["core"], timings[key]["py"])])
+        out[key] = {"py": py, "core": core, "ratio": ratio}
+        print(f"=== {title} ===")
+        print(f"  {py_label} {fmt(py['mean'])}")
+        if py["n_reps"] > 1:
+            print(f"      {format_summary(py, 'fps', 0)}")
+        print(f"  {core_label} {fmt(core['mean'])}    [{core['mean'] / py['mean']:.2f}x nes-py]")
+        if core["n_reps"] > 1:
+            print(f"      {format_summary(core, 'fps', 0)}")
+            print(f"      paired multiple: {format_summary(ratio, 'x', 2)}")
+        print()
+
+    print("=== Summary (total frames/sec multiple, ratio of means) ===")
+    for key, _title, _a, _b in CONFIGS:
+        r = out[key]
+        line = f"  {SUMMARY_LABELS[key]} {r['core']['mean'] / r['py']['mean']:5.2f}x"
+        if r["ratio"]["n_reps"] > 1:
+            line += f"  paired 95% CI [{r['ratio']['ci_lo']:.2f}, {r['ratio']['ci_hi']:.2f}]"
+        print(line)
+    return out
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--reps", type=int, default=1,
+                    help="run every config N times, nes-py then nes_core per rep")
+    args = ap.parse_args()
+    if args.reps < 1:
+        print("--reps must be at least 1", file=sys.stderr)
+        return 2
+
     print(f"ROM:          {ROM}")
     print(f"CPU count:    {os.cpu_count()}")
+    print(f"reps:         {args.reps}")
     print()
 
-    print("─── Single env, frame_skip=1 (raw per-frame stepping) ───")
-    py_fs1 = bench_nes_py_single(1)
-    print(f"  nes-py:    {fmt(py_fs1)}")
-    core_fs1 = bench_nes_core_single(1)
-    print(f"  nes_core:  {fmt(core_fs1)}    [{core_fs1/py_fs1:.2f}× nes-py]")
-    print()
-
-    print("─── Single env, frame_skip=4 (typical RL cadence) ───")
-    py_fs4 = bench_nes_py_single(4)
-    print(f"  nes-py:    {fmt(py_fs4)}")
-    core_fs4 = bench_nes_core_single(4)
-    print(f"  nes_core:  {fmt(core_fs4)}    [{core_fs4/py_fs4:.2f}× nes-py]")
-    print()
-
-    print("─── 12 parallel envs, frame_skip=4 (training workload) ───")
-    py_par = bench_nes_py_parallel(12, 4)
-    print(f"  nes-py ×12 (multiprocessing): {fmt(py_par)}")
-    core_par = bench_nes_core_pool(12, 4)
-    print(f"  nes_core Pool ×12:            {fmt(core_par)}    [{core_par/py_par:.2f}× nes-py]")
-    print()
-
-    print("─── 12 parallel envs, frame_skip=16 (aggressive RL) ───")
-    py_par16 = bench_nes_py_parallel(12, 16)
-    print(f"  nes-py ×12 (multiprocessing): {fmt(py_par16)}")
-    core_par16 = bench_nes_core_pool(12, 16)
-    print(f"  nes_core Pool ×12:            {fmt(core_par16)}    [{core_par16/py_par16:.2f}× nes-py]")
-    print()
-
-    print("─── Summary (total frames/sec delta) ───")
-    print(f"  fs=1  single-env: {core_fs1/py_fs1:5.2f}×")
-    print(f"  fs=4  single-env: {core_fs4/py_fs4:5.2f}×")
-    print(f"  fs=4  12-parallel: {core_par/py_par:5.2f}×")
-    print(f"  fs=16 12-parallel: {core_par16/py_par16:5.2f}×")
+    timings = {key: {"py": [], "core": []} for key, _t, _a, _b in CONFIGS}
+    for _ in range(args.reps):
+        for key, _t, _a, _b in CONFIGS:
+            timings[key]["py"].append(_measure(key, "py"))
+            timings[key]["core"].append(_measure(key, "core"))
+    report_head_to_head(timings)
     return 0
 
 

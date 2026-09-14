@@ -114,3 +114,33 @@ def test_reps_1_output_is_a_superset_of_the_old_schema(monkeypatch, tmp_path):
     doc = json.loads(out_path.read_text())
     assert "loadavg_1_5_15" in doc["throughput"]
     assert "contended" in doc["throughput"]
+
+
+def test_reps_rows_print_the_shared_interval(monkeypatch, capsys):
+    # BL-53: summarize_reps lives in scripts/bench_stats.py and every
+    # row at --reps > 1 prints the interval under itself.
+    import scripts.bench_stats as bs
+    assert bt.summarize_reps is bs.summarize_reps
+
+    fps = iter([1400.0, 1420.0, 1410.0])
+
+    def _fixed_bench_config(rom, state, workers, frame_skip,
+                            skip_preprocess, budget_s, warmup, min_calls):
+        v = next(fps)
+        return {
+            "workers": workers, "frame_skip": frame_skip, "mode": "raw",
+            "wall_s": 3.0, "pool_calls": 1000, "pool_calls_per_s": v / 4,
+            "env_steps_per_s": v / 4, "nes_frames_per_s": v,
+            "realtime_x": v / bt.NES_HZ,
+        }
+
+    monkeypatch.setattr(bt, "_bench_config", _fixed_bench_config)
+    monkeypatch.setattr(bt.os, "getloadavg", lambda: (1.0, 1.0, 1.0))
+
+    result = bt.run("rom.nes", "state.bin", [1], 4, 3.0, 16, 200, [True], reps=3)
+    out = capsys.readouterr().out
+    row = result["rows"][0]
+    assert row["n_reps"] == 3 and row["ci_lo"] < row["mean"] < row["ci_hi"]
+    assert "mean 1410 fps, sd 10, 95% CI [" in out
+    assert "reps [1400, 1420, 1410]" in out
+    assert result["peak_raw_nes_frames_per_s"] == 1420.0

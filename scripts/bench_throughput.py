@@ -19,7 +19,9 @@ headless mode (no RGB framebuffer), and reports for each worker count:
 
 With --reps > 1, each (mode, workers) config is measured that many
 times and each row also carries reps (the raw per-rep fps values),
-mean, sd (sample standard deviation, n-1), cov (sd / mean) and n_reps.
+mean, sd (sample standard deviation, n-1), cov (sd / mean), n_reps and
+the 95 percent t interval ci_lo/ci_hi, all from scripts/bench_stats.py,
+and prints the interval under the row.
 peak_raw_nes_frames_per_s stays best-of-reps: the single highest raw
 rep across the whole sweep, not the best row mean, so it means the same
 thing at --reps 1 and --reps N.
@@ -63,6 +65,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 import nes_core
+from scripts.bench_stats import format_summary, summarize_reps  # noqa: E402,F401
 
 DEFAULT_ROM = _REPO / "roms" / "Super Mario Bros. (World).nes"
 DEFAULT_STATE = _REPO / "roms" / "Super Mario Bros. (World)_start.state.bin"
@@ -100,28 +103,6 @@ def _stamp_load(row: dict, load1, cpu_count) -> dict:
     row["loadavg_1_5_15"] = [load1, None, None]
     row["contended"] = bool(refuse_if_contended(load1, cpu_count, False) is not None)
     return row
-
-
-def summarize_reps(values: list) -> dict:
-    """Reduce a list of repeated fps measurements to reps/mean/sd/cov/
-    n_reps. sd is the sample standard deviation (n-1 denominator); cov is
-    sd / mean (0.0 when mean is 0, to avoid a ZeroDivisionError). Pure:
-    no I/O, deterministic in the input list."""
-    n = len(values)
-    mean = sum(values) / n
-    if n > 1:
-        variance = sum((v - mean) ** 2 for v in values) / (n - 1)
-        sd = variance ** 0.5
-    else:
-        sd = 0.0
-    cov = (sd / mean) if mean else 0.0
-    return {
-        "reps": list(values),
-        "mean": mean,
-        "sd": sd,
-        "cov": cov,
-        "n_reps": n,
-    }
 
 
 def _bench_config(rom: str, state: str, workers: int, frame_skip: int,
@@ -223,6 +204,8 @@ def run(rom: str, state: str, worker_counts, frame_skip: int,
             row["nes_frames_per_s"] = summary["mean"]
             rows.append(row)
             _print_row(row)
+            if reps > 1:
+                print(f"{'':23}{format_summary(summary, 'fps', 0)}")
     print()
 
     # Headline: peak raw NES fps across the sweep, best single rep.

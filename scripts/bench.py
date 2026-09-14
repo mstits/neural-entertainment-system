@@ -7,12 +7,19 @@ Measures:
   * ParallelPool step throughput with FakeNESEnvironment
   * BC pretraining step time
 
-Each benchmark prints its result and, if a baseline file exists, fails
-with exit code 1 when any metric regresses by more than REGRESSION_TOL
-(default 10%). First run creates the baseline.
+Each benchmark runs --reps times (default 1) and prints the mean,
+sample standard deviation, 95 percent interval and the rep list from
+scripts/bench_stats.py. The baseline file stores that summary per
+metric. If a baseline exists the gate compares intervals, not points:
+a metric has regressed when the whole 95 percent interval for
+candidate minus baseline lies below -REGRESSION_TOL times the baseline
+mean (bench_stats.compare_intervals). A difference interval that
+contains zero is printed as indistinguishable at this n. With one rep
+on both sides the intervals are points and the gate reduces to the
+old ratio test. First run creates the baseline.
 
 Usage:
-    python scripts/bench.py [--update-baseline]
+    python scripts/bench.py [--update-baseline] [--reps N]
 """
 
 from __future__ import annotations
@@ -30,11 +37,14 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from scripts.bench_stats import (  # noqa: E402
+    coerce_summary, compare_intervals, print_summary, summarize_reps,
+)
 from src.utils import box_lock  # noqa: E402
 
 
 BASELINE_PATH = Path(__file__).resolve().parent.parent / "bench_baseline.json"
-REGRESSION_TOL = 0.10  # fail if 10% slower than baseline
+REGRESSION_TOL = 0.10  # fail if the interval says 10% slower than baseline
 
 
 def _time(fn, *args, warmup: int = 2, trials: int = 5, **kwargs) -> float:
@@ -122,56 +132,89 @@ def bench_bc_pretrain_step() -> float:
     return 20.0 / t  # steps/sec
 
 
+def collect(reps: int, use_mps: bool) -> dict:
+    """Run every bench reps times and return {metric: summary}."""
+    benches = [
+        ("preprocess_ops_per_sec", bench_preprocess_frame),
+        ("policy_forward_cpu_samples_per_sec",
+         lambda: bench_policy_forward(torch.device("cpu"))),
+    ]
+    if use_mps:
+        benches.append(("policy_forward_mps_samples_per_sec",
+                        lambda: bench_policy_forward(torch.device("mps"))))
+    benches += [
+        ("parallel_pool_steps_per_sec", bench_parallel_pool),
+        ("bc_pretrain_steps_per_sec", bench_bc_pretrain_step),
+    ]
+    results = {}
+    for name, fn in benches:
+        print(f"{name} ...")
+        results[name] = summarize_reps([fn() for _ in range(reps)])
+    return results
+
+
+def report(results: dict, baseline, tol: float = REGRESSION_TOL) -> list:
+    """Print every metric's summary and, when a baseline is given, the
+    interval comparison for each metric present in both. Returns the
+    list of (metric, verdict) pairs that regressed. baseline is a dict
+    of {metric: summary or bare number} or None."""
+    print()
+    print("Results:")
+    for k, v in results.items():
+        print_summary(f"  {k}", v, digits=1, width=40)
+    if baseline is None:
+        return []
+
+    print()
+    regressions = []
+    for k, v in results.items():
+        base_raw = baseline.get(k)
+        if base_raw is None:
+            continue
+        base = coerce_summary(base_raw)
+        verdict = compare_intervals(v, base, tol)
+        ratio = verdict["ratio"]
+        arrow = "=" if abs(ratio - 1) < 0.02 else ("up" if ratio > 1 else "down")
+        print(f"  vs baseline {arrow:4} {k}: {v['mean']:.1f} / {base['mean']:.1f} "
+              f"= {ratio:.2f}x, diff 95% CI [{verdict['diff_lo']:.1f}, "
+              f"{verdict['diff_hi']:.1f}] vs floor {verdict['floor']:.1f} "
+              f"(n {v['n_reps']} vs {base['n_reps']})")
+        if verdict["indistinguishable"]:
+            print("    indistinguishable from baseline at this n")
+        if verdict["regressed"]:
+            regressions.append((k, verdict))
+    return regressions
+
+
 def main() -> int:
     box_lock.guard("bench")
     p = argparse.ArgumentParser()
     p.add_argument("--update-baseline", action="store_true")
+    p.add_argument("--reps", type=int, default=1,
+                   help="repeat every bench N times and report the interval")
     args = p.parse_args()
+    if args.reps < 1:
+        print("--reps must be at least 1", file=sys.stderr)
+        return 2
 
-    results = {}
-    print("preprocess_frame ...")
-    results["preprocess_ops_per_sec"] = bench_preprocess_frame()
+    results = collect(args.reps, torch.backends.mps.is_available())
 
-    print("policy_forward_cpu ...")
-    results["policy_forward_cpu_samples_per_sec"] = bench_policy_forward(torch.device("cpu"))
-
-    if torch.backends.mps.is_available():
-        print("policy_forward_mps ...")
-        results["policy_forward_mps_samples_per_sec"] = bench_policy_forward(torch.device("mps"))
-
-    print("parallel_pool_4workers ...")
-    results["parallel_pool_steps_per_sec"] = bench_parallel_pool()
-
-    print("bc_pretrain_step ...")
-    results["bc_pretrain_steps_per_sec"] = bench_bc_pretrain_step()
-
-    print()
-    print("Results:")
-    for k, v in results.items():
-        print(f"  {k}: {v:.1f}")
-
-    # Compare to baseline
     if args.update_baseline or not BASELINE_PATH.exists():
+        report(results, None)
         BASELINE_PATH.write_text(json.dumps(results, indent=2))
         print(f"\nBaseline written to {BASELINE_PATH.name}")
         return 0
 
     baseline = json.loads(BASELINE_PATH.read_text())
-    regressions = []
-    for k, v in results.items():
-        base = baseline.get(k)
-        if base is None:
-            continue
-        ratio = v / base
-        arrow = "=" if abs(ratio - 1) < 0.02 else ("↑" if ratio > 1 else "↓")
-        print(f"  vs baseline {arrow} {k}: {v:.1f} / {base:.1f} = {ratio:.2f}x")
-        if ratio < (1 - REGRESSION_TOL):
-            regressions.append((k, ratio))
+    regressions = report(results, baseline)
 
     if regressions:
-        print(f"\nREGRESSION: {len(regressions)} metrics regressed >{int(REGRESSION_TOL*100)}%")
-        for k, r in regressions:
-            print(f"  {k}: {r:.2f}x baseline")
+        print(f"\nREGRESSION: {len(regressions)} metrics regressed >{int(REGRESSION_TOL*100)}% "
+              f"by interval")
+        for k, verdict in regressions:
+            print(f"  {k}: {verdict['ratio']:.2f}x baseline, diff 95% CI "
+                  f"[{verdict['diff_lo']:.1f}, {verdict['diff_hi']:.1f}] "
+                  f"below floor {verdict['floor']:.1f}")
         return 1
 
     print("\nAll metrics within tolerance.")
