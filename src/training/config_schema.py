@@ -154,6 +154,11 @@ KNOWN_TOP_KEYS: frozenset[str] = frozenset({
     "reward_weights", "action_space", "curriculum", "env_spec", "seed",
     "ga_params", "dreamer", "levels", "hysteresis_k", "stop_after_worlds",
     "plr_levels", "tensorboard",
+    # Documentation blocks, not knobs. Nothing under src/ or scripts/
+    # reads either at run time; the purity sweeps and the room-graph
+    # tests read them as records. Registered so a run under
+    # --strict-config is refused only for a key nobody reads by design.
+    "quarantined_external_knowledge", "rediscovered_addresses",
 })
 
 # Sub-keys of `solve` (go_explore_solve.py's GenericGame). Seeded

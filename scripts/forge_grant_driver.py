@@ -1191,7 +1191,8 @@ class GrantDriver:
                 "--hw-flags", HW_FLAGS,
                 "--minutes", CHILD_MINUTES,
                 "--workers", WORKERS,
-                "--seed", SEED]
+                "--seed", SEED,
+                "--strict-config"]
 
     def _cycle_id(self, block_number, arm_id, attempt=0) -> str:
         """``g2_block07_ortho_20260908T191500``. The attempt suffix

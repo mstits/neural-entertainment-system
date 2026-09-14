@@ -4383,3 +4383,44 @@ def test_background_flush_killed_mid_traces_leaves_a_resumable_dir(
     assert _resume_load(tmp_path) == {"k": [1]}
     assert json.loads((tmp_path / "roots.json").read_text()) == {"r": 1}
     assert _tmp_leftovers(tmp_path) == []
+
+
+# ---------------------------------------------------------------------
+# CLI surface: --strict-config (BL-52)
+#
+# The registered launchers (the forge driver, the campaign scripts) pass
+# the flag; a scratch run omits it and keeps the warn-only check.
+# ---------------------------------------------------------------------
+
+def test_solver_cli_strict_config_defaults_off(monkeypatch):
+    assert _parse_solver_argv(monkeypatch).strict_config is False
+
+
+def test_solver_cli_strict_config_flag_turns_it_on(monkeypatch):
+    assert _parse_solver_argv(
+        monkeypatch, "--strict-config").strict_config is True
+
+
+def test_solver_init_threads_strict_config_into_the_profile_check():
+    # The wiring the flag depends on: Solver.__init__'s check_profile
+    # call reads `strict` off the namespace. A literal False here (the
+    # shape every caller had before BL-52) leaves the flag parsed and
+    # inert, which is the defect the validator was built to catch.
+    import scripts.go_explore_solve as ges
+
+    tree = ast.parse(Path(ges.__file__).read_text())
+    cls = next(n for n in tree.body
+               if isinstance(n, ast.ClassDef) and n.name == "Solver")
+    fn = next(n for n in cls.body
+              if isinstance(n, ast.FunctionDef) and n.name == "__init__")
+    calls = [n for n in ast.walk(fn)
+             if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Name)
+             and n.func.id == "check_profile"]
+    assert len(calls) == 1, "expected one check_profile call in __init__"
+    strict = next(k.value for k in calls[0].keywords if k.arg == "strict")
+    assert not isinstance(strict, ast.Constant), "strict is a literal"
+    names = {n.value for n in ast.walk(strict)
+             if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    attrs = {n.attr for n in ast.walk(strict) if isinstance(n, ast.Attribute)}
+    assert "strict_config" in names | attrs

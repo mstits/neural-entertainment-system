@@ -4116,7 +4116,11 @@ class Solver:
         atexit.register(lambda: _lock.exists() and _lock.unlink())
         profile = yaml.safe_load(Path(args.profile).read_text())
         from src.training.config_schema import check_profile
-        check_profile(profile, strict=False)
+        # Default off for a scratch run; every registered launcher
+        # (the forge driver, the campaign scripts) passes --strict-config
+        # so a misspelled key refuses here, before the pool exists.
+        check_profile(profile, strict=bool(getattr(args, "strict_config",
+                                                   False)))
         # CLEAR-REACHABILITY PRE-FLIGHT (2026-08-26). Runs before the pool
         # exists, like every other profile check here, so a bad profile
         # costs zero emulator seconds.
@@ -9443,6 +9447,10 @@ def main() -> int:
                          "length; the mode is recorded as frame_mode in "
                          "every receipt (src/utils/frame_mode.py).")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--strict-config", action="store_true",
+                    help="Refuse to start on an unregistered profile key "
+                         "instead of warning. Default off for scratch "
+                         "runs; every registered launcher passes it.")
     ap.add_argument("--burst", type=int, default=64)
     ap.add_argument("--sticky", type=float, default=0.5)
     ap.add_argument("--stasis", choices=["on", "off"], default="on",

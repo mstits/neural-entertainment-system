@@ -1249,7 +1249,7 @@ def dry_run() -> int:
     try:
         from src.training.config_schema import check_profile
         base = _load_yaml(REPO / CONFIG["consol2_profile"])
-        warns = check_profile(base, strict=False)
+        warns = check_profile(base, strict=True)
         report("consol2 profile schema (strict)", not warns,
                "; ".join(warns) if warns else CONFIG["consol2_profile"])
     except Exception as e:

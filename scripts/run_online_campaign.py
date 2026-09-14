@@ -1003,7 +1003,7 @@ def dry_run() -> int:
     base_path = REPO / CONFIG["base_profile"]
     try:
         base = _load_yaml(base_path)
-        warns = check_profile(base, strict=False)
+        warns = check_profile(base, strict=True)
         report("base profile schema", not warns,
                "; ".join(warns) if warns else str(base_path))
     except Exception as e:
@@ -1013,7 +1013,12 @@ def dry_run() -> int:
     # 2. Every phase profile passes the strict schema too.
     for phase in PHASES:
         prof = build_phase_profile(base, phase, cum_env_steps=0)
-        warns = check_profile(prof, strict=False)
+        try:
+            warns = check_profile(prof, strict=True)
+        except Exception as e:
+            report(f"phase {phase['idx']} ({phase['name']}) profile schema",
+                   False, repr(e))
+            return 1
         report(f"phase {phase['idx']} ({phase['name']}) profile schema",
                not warns, "; ".join(warns))
 

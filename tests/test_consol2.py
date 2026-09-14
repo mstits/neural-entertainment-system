@@ -378,3 +378,21 @@ def test_dry_run_passes_live():
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "ALL CHECKS PASSED" in proc.stdout
     assert "FAIL" not in proc.stdout
+
+
+def test_dry_run_refuses_a_misspelled_profile_key_by_name(monkeypatch,
+                                                          capsys):
+    # BL-52: the direct check is strict, so a misspelled knob refuses at
+    # step 1 with the key named, and nothing after step 1 runs. Under
+    # the old warn-only call the dry run reported FAIL and kept going.
+    import scripts.run_consol2 as consol2_mod
+
+    monkeypatch.setattr(consol2_mod, "_load_yaml", lambda path: {
+        "name": "x", "reinforce": {"entropy_flooor": 0.5}})
+    monkeypatch.setattr(consol2_mod, "_sha256", lambda path: pytest.fail(
+        "step 3 reached: the misspelled key did not refuse at step 1"))
+    assert consol2_mod.dry_run() == 1
+    out = capsys.readouterr().out
+    assert "FAIL profile schema (strict)" in out
+    assert "ConfigSchemaError" in out
+    assert "entropy_flooor" in out

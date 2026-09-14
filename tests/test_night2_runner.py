@@ -738,3 +738,19 @@ def test_dry_run_bypasses_disk_floor(monkeypatch):
     monkeypatch.setattr(night2, "dry_run", lambda: 0)
     monkeypatch.setattr(sys, "argv", ["night2_runner.py", "--dry-run"])
     assert night2.main() == 0
+
+
+def test_dry_run_refuses_a_misspelled_profile_key_by_name(monkeypatch,
+                                                          capsys):
+    # BL-52: the direct check is strict, so a misspelled knob refuses at
+    # step 1 with the key named, and nothing after step 1 runs. Under
+    # the old warn-only call the dry run reported FAIL and kept going.
+    monkeypatch.setattr(night2, "_load_yaml", lambda path: {
+        "name": "x", "reinforce": {"entropy_flooor": 0.5}})
+    monkeypatch.setattr(night2, "_verify_source", lambda: pytest.fail(
+        "step 2 reached: the misspelled key did not refuse at step 1"))
+    assert night2.dry_run() == 1
+    out = capsys.readouterr().out
+    assert "FAIL consol2 profile schema (strict)" in out
+    assert "ConfigSchemaError" in out
+    assert "entropy_flooor" in out

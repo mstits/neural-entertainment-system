@@ -447,7 +447,7 @@ def dry_run() -> int:
     base_path = REPO / CONFIG["base_profile"]
     try:
         base = _load_yaml(base_path)
-        warns = check_profile(base, strict=False)
+        warns = check_profile(base, strict=True)
         report("profile schema (strict)", not warns,
                "; ".join(warns) if warns else str(base_path))
     except Exception as e:

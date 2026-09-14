@@ -1756,3 +1756,21 @@ def test_the_page_reaches_notify_macos_and_a_broken_module_costs_nothing(
     assert halt["reason"] == "consecutive_void_breaker"
     assert driver.record["paged"]["message"] == (
         "consecutive_void_breaker: a; b; c")
+
+
+def test_the_solver_argv_carries_strict_config_and_the_solver_accepts_it(
+        tmp_path):
+    """BL-52: every registered launch refuses a misspelled profile key
+    at the solver's own check, so the prefix the driver hands
+    `forge_cycle` carries `--strict-config`, and the flag is one the
+    solver's parser defines. Corrupt: drop the flag from `_cmd_prefix`,
+    or rename it in the solver, and this fails without launching
+    anything.
+    """
+    driver, _sleeps = make_driver(tmp_path)
+    prefix = driver._cmd_prefix()
+    assert prefix[1].endswith("scripts/go_explore_solve.py")
+    assert "--strict-config" in prefix
+    assert prefix.index("--strict-config") > prefix.index("--profile")
+    solver_src = (ROOT / "scripts" / "go_explore_solve.py").read_text()
+    assert 'ap.add_argument("--strict-config", action="store_true"' in solver_src

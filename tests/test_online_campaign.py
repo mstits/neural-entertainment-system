@@ -474,3 +474,53 @@ def test_shipped_2_1_config_passes_its_own_preflight():
     ok, notes = mod.preflight_restart_ladders(base, mod.CONFIG)
     assert ok, notes
     assert "online_2_1/restart_states" in " ".join(notes)
+
+
+def test_dry_run_refuses_a_misspelled_profile_key_by_name(monkeypatch,
+                                                          capsys):
+    # BL-52: the direct check is strict, so a misspelled knob refuses at
+    # step 1 with the key named, and no phase profile is built. Under
+    # the old warn-only call the dry run reported FAIL and kept going.
+    import scripts.run_online_campaign as mod
+
+    monkeypatch.setattr(mod, "_load_yaml", lambda path: {
+        "name": "x", "reinforce": {"entropy_flooor": 0.5}})
+    monkeypatch.setattr(mod, "build_phase_profile",
+                        lambda *a, **k: pytest.fail(
+                            "step 2 reached: the misspelled key did not "
+                            "refuse at step 1"))
+    assert mod.dry_run() == 1
+    out = capsys.readouterr().out
+    assert "FAIL base profile schema" in out
+    assert "ConfigSchemaError" in out
+    assert "entropy_flooor" in out
+
+
+def test_dry_run_refuses_a_misspelled_key_in_a_phase_profile(monkeypatch,
+                                                             capsys):
+    # The phase profiles get the same strict check as the base, so a
+    # layered phase that carries a misspelled key refuses by name too.
+    import scripts.run_online_campaign as mod
+
+    base = mod._load_yaml(ROOT / mod.CONFIG["base_profile"])
+    real_build = mod.build_phase_profile
+
+    def bad_phase(b, phase, cum_env_steps):
+        prof = real_build(b, phase, cum_env_steps=cum_env_steps)
+        prof["reinforce"]["entropy_flooor"] = 0.5
+        return prof
+
+    import src.training.profile_utils as profile_utils
+
+    monkeypatch.setattr(mod, "_load_yaml", lambda path: base)
+    monkeypatch.setattr(mod, "build_phase_profile", bad_phase)
+    monkeypatch.setattr(profile_utils, "resolve_encoder",
+                        lambda *a, **k: pytest.fail(
+                            "step 3 reached: the misspelled phase key did "
+                            "not refuse at step 2"))
+    assert mod.dry_run() == 1
+    out = capsys.readouterr().out
+    assert "PASS base profile schema" in out
+    assert "FAIL phase 0" in out
+    assert "ConfigSchemaError" in out
+    assert "entropy_flooor" in out
