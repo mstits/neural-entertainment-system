@@ -1774,3 +1774,174 @@ def test_the_solver_argv_carries_strict_config_and_the_solver_accepts_it(
     assert prefix.index("--strict-config") > prefix.index("--profile")
     solver_src = (ROOT / "scripts" / "go_explore_solve.py").read_text()
     assert 'ap.add_argument("--strict-config", action="store_true"' in solver_src
+
+
+# ---------------------------------------------------------------------
+# The refusal vocabulary is block.py's, and the driver reads it there
+# ---------------------------------------------------------------------
+
+BLOCK_PATH = ROOT / "src" / "forge" / "block.py"
+
+#: The nine pre-launch refusals `run_block` carried when the walk below
+#: was written. The walk is only as wide as what it can read off the
+#: source, so this pins its floor: a walk that finds fewer than these
+#: has lost a call site, not proven the source clean.
+KNOWN_REFUSALS = frozenset({
+    "no_grant_anchor", "grant_ended", "cmd_missing_out_flag",
+    "grant_blocks_unbounded", "grant_blocks_exhausted",
+    "bank_floor_unwritable", "root_state_sha_mismatch",
+    "root_state_unreadable:", "launch_failed:"})
+
+
+def _leading_reason(node):
+    """The reason string a `_refuse(...)` argument starts with, or None
+    when the expression is a shape this walk does not read: a bare
+    literal, a module constant by name, `CONST + expr`, or an f-string
+    whose first piece is a literal or a module constant."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name):
+        return getattr(block_mod, node.id, None)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _leading_reason(node.left)
+    if isinstance(node, ast.JoinedStr) and node.values:
+        first = node.values[0]
+        if isinstance(first, ast.FormattedValue):
+            first = first.value
+        return _leading_reason(first)
+    return None
+
+
+def refusals_in_run_block(source: str) -> dict:
+    """Every `_refuse(...)` call site in `run_block`, keyed by line, with
+    the reason it starts with (None when the walk could not read it)."""
+    tree = ast.parse(source)
+    found = {}
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef) and fn.name == "run_block":
+            for node in ast.walk(fn):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Name)
+                        and node.func.id == "_refuse" and node.args):
+                    found[node.lineno] = _leading_reason(node.args[0])
+    return found
+
+
+def unclassified_refusals(source: str) -> dict:
+    """The `_refuse` call sites in `source` whose reason the driver would
+    NOT read as a pre-launch refusal: a reason the walk could not read,
+    or one `refused_before_launch` answers False for. A bare prefix is
+    its own shortest emission, so it is probed as is."""
+    bad = {}
+    for line, reason in refusals_in_run_block(source).items():
+        if not driver_mod.refused_before_launch(reason):
+            bad[line] = reason
+    return bad
+
+
+def test_every_refusal_in_run_block_is_one_the_driver_reads_as_unspent():
+    """BL-62: `run_block`'s refusal strings are exported from block.py
+    and the driver's classifier reads block.py's tuple, not a copy, so
+    every `_refuse` call site in the runner is a reason the driver
+    treats as a block that spent nothing. Corrupt: retype the tuple in
+    the driver and add a refusal to the runner only -- the identity
+    check fails; or add `_refuse("disk_full")` to `run_block` -- the
+    new site shows up below as unclassified, before any block reads it
+    as spent.
+    """
+    assert driver_mod.PRE_LAUNCH_REFUSALS is block_mod.PRE_LAUNCH_REFUSALS
+    assert (driver_mod.PRE_LAUNCH_REFUSAL_PREFIXES
+            is block_mod.PRE_LAUNCH_REFUSAL_PREFIXES)
+    found = refusals_in_run_block(BLOCK_PATH.read_text())
+    assert KNOWN_REFUSALS <= set(found.values()), found
+    assert unclassified_refusals(BLOCK_PATH.read_text()) == {}
+
+
+def test_a_refusal_added_to_run_block_without_a_driver_entry_fails_the_walk():
+    """The gate for BL-62, demonstrated on a copy of the runner's source
+    rather than the tree: a tenth refusal spliced into `run_block` as a
+    bare literal, and as a named constant that was never added to
+    `PRE_LAUNCH_REFUSALS`, is what the walk above reports. Corrupt: make
+    `_leading_reason` return the literal for every shape -- the constant
+    case below passes for the wrong reason and the walk goes blind to a
+    constant left out of the tuple.
+    """
+    source = BLOCK_PATH.read_text()
+    marker = "        return _refuse(REFUSAL_GRANT_ENDED)\n"
+    assert source.count(marker) == 1
+    literal = source.replace(
+        marker, marker + '    if False:\n        return _refuse("disk_full")\n')
+    bad = unclassified_refusals(literal)
+    assert list(bad.values()) == ["disk_full"]
+    assert unclassified_refusals(source) == {}
+
+    named = source.replace(
+        marker, marker + "    if False:\n        return _refuse(REFUSAL_DISK_FULL)\n")
+    block_mod.REFUSAL_DISK_FULL = "disk_full"
+    try:
+        bad = unclassified_refusals(named)
+        assert list(bad.values()) == ["disk_full"]
+    finally:
+        del block_mod.REFUSAL_DISK_FULL
+
+    unreadable = source.replace(
+        marker, marker + "    if False:\n        return _refuse(reason_fn())\n")
+    assert list(unclassified_refusals(unreadable).values()) == [None]
+
+
+# ---------------------------------------------------------------------
+# A receipt the driver cannot rewrite halts the run instead of indexing
+# ---------------------------------------------------------------------
+
+def test_a_receipt_the_driver_cannot_rewrite_halts_before_any_cycle_receipt(
+        tmp_path):
+    """BL-59: the driver's own rewrite of the block receipt has no
+    handler of its own any more. `run_block` writes the receipt through
+    the same field check and the driver only adds keys, so the rewrite
+    cannot fail on any receipt the runner produces today; if the runner's
+    shape ever changes under the driver, the `ReceiptFieldError` reaches
+    the `block_runner_raised` halt. The injected fault is a runner that
+    writes its receipt and then hands back a dict missing a required
+    field. Corrupt: catch the error and record it as
+    `receipt_rewrite_error` (the deleted branch) -- the cycle receipt is
+    then written from an in-memory receipt carrying `S` and `arm_id`
+    that `block_receipt.json` on disk does not, the spend below reads 1,
+    and the two receipts disagree with no field saying so.
+    """
+    inner = fake_run_block()
+
+    def run(plan):
+        receipt = inner(plan)
+        del receipt["watchdog_trips"]
+        return receipt
+
+    driver, _sleeps = make_driver(tmp_path, run_block=run)
+    assert driver.run() == driver_mod.EXIT_HALT
+    assert driver.record["exit_reason"] == "block_runner_raised"
+    halt = json.loads((driver.out_dir
+                       / driver_mod.HALT_RECEIPT_NAME).read_text())
+    assert halt["detail"].startswith("ReceiptFieldError: ")
+    assert "watchdog_trips" in halt["detail"]
+    assert driver.record["blocks_launched"] == 0
+    assert driver.record["blocks"] == []
+    wall_dir = tmp_path / "runs" / "forge" / "cv_hall"
+    assert grant_mod.blocks_spent_under_grant(wall_dir,
+                                              driver_mod.GRANT) == 0
+    # The receipt on disk is the runner's own, untouched by the driver:
+    # it carries no S and no arm_id, and no cycle receipt indexes it.
+    pilot_out = Path(inner.calls[0]["cmd"][
+        inner.calls[0]["cmd"].index("--out") + 1])
+    on_disk = json.loads((pilot_out / block_mod.BLOCK_RECEIPT_NAME).read_text())
+    assert "S" not in on_disk and "arm_id" not in on_disk
+    assert on_disk["watchdog_trips"] == 0
+    # The only cycle receipt in place is the control-only one the fake
+    # forge_cycle wrote; the driver never reached its own, and never
+    # kept the control copy it makes on the way to writing it.
+    cycle_dir = pilot_out.parent
+    in_place = json.loads((cycle_dir / loop_mod.CYCLE_RECEIPT_NAME).read_text())
+    assert in_place["blocks_under_grant"] == 0
+    assert in_place["stop_reason"] == loop_mod.STOP_CONTROL_ONLY
+    assert not (cycle_dir / "cycle_receipt_after_control.json").exists()
+    src = DRIVER_PATH.read_text()
+    assert "receipt_rewrite_error" not in src
+    assert "except block_mod.ReceiptFieldError" not in src

@@ -293,16 +293,14 @@ GRID_SPACING_S = 60
 #: A block refused on one of these ran nothing, so it is not one of the
 #: grant's blocks and no cycle receipt may be written for it: a receipt
 #: carrying ``blocks_under_grant: 1`` for a block that never started
-#: would spend the grant on a refusal. Two of them are prefixes because
-#: the runner appends the underlying error
-#: (``root_state_unreadable:<exc>``, ``launch_failed:<exc>``).
-#: Everything else in ``abort_reason`` is a watchdog trip, which is a
-#: block that ran.
-PRE_LAUNCH_REFUSALS = (
-    "no_grant_anchor", "grant_ended", "cmd_missing_out_flag",
-    "grant_blocks_unbounded", "grant_blocks_exhausted",
-    "bank_floor_unwritable", "root_state_sha_mismatch")
-PRE_LAUNCH_REFUSAL_PREFIXES = ("root_state_unreadable:", "launch_failed:")
+#: would spend the grant on a refusal. Everything else in
+#: ``abort_reason`` is a watchdog trip, which is a block that ran.
+#: The tuples are ``block.py``'s own, not a copy: a refusal added to
+#: ``run_block`` reaches this classifier by the same edit, and
+#: ``tests/test_forge_grant_driver.py`` walks every ``_refuse`` call
+#: site in ``block.py`` against them.
+PRE_LAUNCH_REFUSALS = block_mod.PRE_LAUNCH_REFUSALS
+PRE_LAUNCH_REFUSAL_PREFIXES = block_mod.PRE_LAUNCH_REFUSAL_PREFIXES
 
 
 def refused_before_launch(abort_reason) -> bool:
@@ -1328,21 +1326,18 @@ class GrantDriver:
         receipt["loadavg_timeline_rows"] = timeline_rows
         receipt_dir = (Path(receipt["receipt_path"]).parent
                        if receipt.get("receipt_path") else pilot_out)
-        receipt_rewrite_error = None
-        try:
-            block_mod.write_block_receipt(receipt, receipt_dir)
-        except block_mod.ReceiptFieldError as exc:
-            # The receipt run_block wrote is already on disk and is
-            # unchanged by this; what is lost is the four fields the
-            # grant's entry adds. Recorded rather than raised, because
-            # a run that dies here has spent the block and kept none of
-            # its reading.
-            receipt_rewrite_error = str(exc)
+        # run_block already wrote this receipt through the same check,
+        # and the lines above only add keys, so a ReceiptFieldError here
+        # means run_block's receipt shape changed under the driver. It
+        # propagates to the block_runner_raised halt: the cycle receipt
+        # below is never written from an in-memory receipt the file on
+        # disk cannot reproduce.
+        block_mod.write_block_receipt(receipt, receipt_dir)
 
         abort_reason = receipt.get("abort_reason")
         aborted = (bool(receipt.get("aborted"))
                    or int(receipt.get("watchdog_trips") or 0) > 0)
-        exhausted = abort_reason == "grant_blocks_exhausted"
+        exhausted = abort_reason == block_mod.REFUSAL_GRANT_BLOCKS_EXHAUSTED
         refused = refused_before_launch(abort_reason)
         blocks = [(loop_mod.POSITIVE_CONTROL_TAG, control_receipt),
                   (pilot_tag, receipt)]
@@ -1425,7 +1420,6 @@ class GrantDriver:
             "grant_ceiling": receipt.get("grant_ceiling"),
             "cycle_stop_reason": stop_reason,
             "refused_before_launch": refused,
-            "receipt_rewrite_error": receipt_rewrite_error,
             "proposal_frozen_sha256": frozen["frozen_sha256"],
             "proposal_frozen_verified_after_block": frozen_still,
             "redundancy_waiver": REDUNDANCY_WAIVER,

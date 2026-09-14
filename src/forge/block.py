@@ -306,6 +306,33 @@ _STOP_VALUES = ("budget", "stalled", "abort", "complete")
 #: the value ``forge_cycle`` re-derives the positive control from.
 ABORT_REASON_INCOMPLETE = "abort_incomplete"
 
+#: ``run_block``'s refusals that happen BEFORE it launches a child, in
+#: the order the checks run. A block refused on one of these ran
+#: nothing: it is not one of the grant's blocks, and
+#: ``scripts/forge_grant_driver.py::refused_before_launch`` reads these
+#: same tuples to decide that no cycle receipt is written for it. They
+#: live here and nowhere else so a refusal added to ``run_block`` cannot
+#: be missing from the driver's list; the driver's test walks every
+#: ``_refuse`` call site in this file against them. Two are prefixes
+#: because the runner appends the underlying error after the colon.
+REFUSAL_NO_GRANT_ANCHOR = "no_grant_anchor"
+REFUSAL_GRANT_ENDED = "grant_ended"
+REFUSAL_CMD_MISSING_OUT_FLAG = "cmd_missing_out_flag"
+REFUSAL_GRANT_BLOCKS_UNBOUNDED = "grant_blocks_unbounded"
+REFUSAL_GRANT_BLOCKS_EXHAUSTED = "grant_blocks_exhausted"
+REFUSAL_BANK_FLOOR_UNWRITABLE = "bank_floor_unwritable"
+REFUSAL_ROOT_STATE_SHA_MISMATCH = "root_state_sha_mismatch"
+REFUSAL_ROOT_STATE_UNREADABLE_PREFIX = "root_state_unreadable:"
+REFUSAL_LAUNCH_FAILED_PREFIX = "launch_failed:"
+
+PRE_LAUNCH_REFUSALS = (
+    REFUSAL_NO_GRANT_ANCHOR, REFUSAL_GRANT_ENDED,
+    REFUSAL_CMD_MISSING_OUT_FLAG, REFUSAL_GRANT_BLOCKS_UNBOUNDED,
+    REFUSAL_GRANT_BLOCKS_EXHAUSTED, REFUSAL_BANK_FLOOR_UNWRITABLE,
+    REFUSAL_ROOT_STATE_SHA_MISMATCH)
+PRE_LAUNCH_REFUSAL_PREFIXES = (
+    REFUSAL_ROOT_STATE_UNREADABLE_PREFIX, REFUSAL_LAUNCH_FAILED_PREFIX)
+
 #: The file every block writes its own receipt to, inside the block's
 #: own ``--out`` directory. The grant entries fix the receipt's FIELDS
 #: and say the runner writes it; before this, ``run_block`` returned the
@@ -1611,13 +1638,13 @@ def run_block(
 
     # ---- grant checks, before anything launches (LG rule 9) ----------
     if not _grant_anchor_present(grant_entry, claims_path, wall_id):
-        return _refuse("no_grant_anchor")
+        return _refuse(REFUSAL_NO_GRANT_ANCHOR)
     if _grant_ended(grant_state_path):
-        return _refuse("grant_ended")
+        return _refuse(REFUSAL_GRANT_ENDED)
 
     out_value = _flag_value(cmd, "--out")
     if out_value is None:
-        return _refuse("cmd_missing_out_flag")
+        return _refuse(REFUSAL_CMD_MISSING_OUT_FLAG)
     child_out = _resolve(repo, out_value)
     child_out.mkdir(parents=True, exist_ok=True)
     out_state["dir"] = child_out
@@ -1645,7 +1672,7 @@ def run_block(
     # default would make that silent -- the exact shape of the defect
     # this whole check exists to close.
     if grant_blocks_allowed is None:
-        return _refuse("grant_blocks_unbounded")
+        return _refuse(REFUSAL_GRANT_BLOCKS_UNBOUNDED)
     # The positive control is exempt from the room check and from that
     # alone: it is not one of the grant's blocks (`blocks_under_grant`
     # in `loop.write_cycle_receipt`, CLAIMS.md addendum of 2026-09-03),
@@ -1671,7 +1698,7 @@ def run_block(
                 "spent": exc.spent, "spending": exc.spending,
                 "wall_dir": str(grant_wall_dir), "refused": True,
             }
-            return _refuse("grant_blocks_exhausted")
+            return _refuse(REFUSAL_GRANT_BLOCKS_EXHAUSTED)
         receipt["grant_ceiling"] = {
             "grant_entry": grant_entry, "allowed": int(grant_blocks_allowed),
             "spent": spent, "spending": grant_blocks_in_flight + 1,
@@ -1684,7 +1711,7 @@ def run_block(
     # to banking whatever it finds.
     bank_floor = _make_bank_floor(child_out)
     if bank_floor is None:
-        return _refuse("bank_floor_unwritable")
+        return _refuse(REFUSAL_BANK_FLOOR_UNWRITABLE)
 
     root_state_path = _resolve(repo, _flag_value(cmd, "--root-state"))
     # Kept pointing at the file the PLAN named, across the sandbox
@@ -1714,12 +1741,12 @@ def run_block(
         try:
             _original_root_bytes = Path(root_state_path).read_bytes()
         except OSError as exc:
-            return _refuse(f"root_state_unreadable:{exc}")
+            return _refuse(REFUSAL_ROOT_STATE_UNREADABLE_PREFIX + str(exc))
         receipt["root_state_sha256_before"] = hashlib.sha256(
             _original_root_bytes).hexdigest()
         _computed_root_sha = receipt["root_state_sha256_before"][:16]
         if root_state_sha is not None and root_state_sha != _computed_root_sha:
-            return _refuse("root_state_sha_mismatch")
+            return _refuse(REFUSAL_ROOT_STATE_SHA_MISMATCH)
         sandbox_dir = child_out / "sandbox"
         sandbox_dir.mkdir(parents=True, exist_ok=True)
         root_state_copy = sandbox_dir / f"root_state{Path(root_state_path).suffix}"
@@ -1737,7 +1764,7 @@ def run_block(
     try:
         child_pid = launch_fn(cmd, child_out / "block.log", repo)
     except OSError as exc:
-        return _refuse(f"launch_failed:{exc}")
+        return _refuse(REFUSAL_LAUNCH_FAILED_PREFIX + str(exc))
 
     progress_path = child_out / "progress.jsonl"
     lock_path = child_out / ".run.lock"
