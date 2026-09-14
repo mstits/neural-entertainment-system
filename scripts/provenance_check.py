@@ -16,6 +16,10 @@ Checks, failing loud on any violation:
      actually mechanical, plus one currency check: an entry whose
      validation has since run must not still be summarised in README as
      never validated — see check_forge_entries.
+  7. Every FORGE grant entry (#### FORGE-GRANT-<wall>-<date>) has the
+     figures it states re-derived from the block receipts it names, by
+     the registered interval rule, and refuses on a disagreement,
+     naming the entry and the field. See check_forge_grant_numbers.
 
 The allowlist is authoritative; provenance sidecars are advisory (a
 sidecar mislabel has already happened once).
@@ -564,6 +568,398 @@ def check_forge_entries(repo: Path, run_tests: bool = True) -> tuple[list[str], 
     return errors, report
 
 
+# ---- FORGE grant entries, re-derived from the receipts they name --------
+#
+# A grant entry's closeout states per-arm means of S, sigma_pool and its
+# degrees of freedom, D, the interval and the verdict. Every one of those
+# is typed by hand from a report, and check_forge_entries above reads
+# only structure and vocabulary, so a wrong digit passes it. Here each
+# figure is re-derived from the block receipts the entry names, by the
+# same registered rule the gate reads (src/forge/interval.py), and a
+# disagreement is a refusal that names the entry and the field.
+
+FORGE_GRANT_HEADING_RE = re.compile(r'^#### (FORGE-GRANT-[\w-]+)\s*$')
+_RECEIPT_PATH_RE = re.compile(r'docs/receipts/forge/[\w./-]*[\w/]')
+_ARM_MEAN_RE = re.compile(
+    r'`([A-Za-z_]\w*)` mean (-?\d+\.\d+)(?: cells)? over (\d+)')
+_SIGMA_POOL_RE = re.compile(r'`sigma_pool`\s*(?:=|at|of|is)?\s*(\d+\.\d+)')
+_SIGMA_DF_RE = re.compile(
+    r'`sigma_pool`\s*=\s*\d+\.\d+ cells on (\d+) degrees of freedom')
+_D_RE = re.compile(r'`D` = (-?\d+\.\d+) cells')
+_INTERVAL_RE = re.compile(
+    r'95 percent interval \[(-?\d+\.\d+), \+?(-?\d+\.\d+)\] cells')
+_DELTA_MIN_RE = re.compile(r'`delta_min` of (\d+(?:\.\d+)?) cells')
+_VERDICT_RE = re.compile(
+    r'the verdict is \*\*(MECHANISM_(?:VALIDATED|FAIL|INDETERMINATE))\*\*')
+#: Block statistics are compared at the precision the receipts write S
+#: at (src/forge/block.py rounds S to four places), and an entry's
+#: figures are compared at the precision the entry states them at.
+_S_DECIMALS = 4
+
+
+def parse_forge_grant_entries(claims_path: Path) -> list[dict]:
+    """The grant entries of CLAIMS.md's FORGE section, one per
+    '#### FORGE-GRANT-<wall>-<date>' heading. Each runs to the next
+    '#### ' heading or the end of the section. The anchor is the id the
+    receipts carry in their own `grant_entry` field, so an entry and
+    its blocks are paired by that string and never by directory name.
+
+    parse_forge_entries does not see these: its header regex wants
+    whitespace after the tag and a grant header reads '**FORGE-GRANT,'.
+    """
+    if not claims_path.exists():
+        return []
+    lines = claims_path.read_text().split("\n")
+    try:
+        section_start = next(
+            i for i, l in enumerate(lines) if l.strip() == FORGE_SECTION_HEADER)
+    except StopIteration:
+        return []
+    section_end = len(lines)
+    for i in range(section_start + 1, len(lines)):
+        if lines[i].startswith("## "):
+            section_end = i
+            break
+    starts = [i for i in range(section_start, section_end)
+              if FORGE_GRANT_HEADING_RE.match(lines[i])]
+    entries = []
+    for idx, s in enumerate(starts):
+        e = section_end
+        for j in range(s + 1, section_end):
+            if lines[j].startswith("#### "):
+                e = j
+                break
+        heading = FORGE_GRANT_HEADING_RE.match(lines[s]).group(1)
+        entries.append({
+            "anchor": f"CLAIMS.md#{heading}",
+            "line": s + 1,
+            "text": "\n".join(lines[s:e]),
+        })
+    return entries
+
+
+def _stated_matches(stated: str, derived: float) -> bool:
+    """Equal at the precision the entry states the figure at."""
+    decimals = len(stated.split(".", 1)[1]) if "." in stated else 0
+    return f"{derived:.{decimals}f}" == f"{float(stated):.{decimals}f}"
+
+
+def _forge_grant_block_receipts(repo: Path, entry_text: str,
+                                 anchor: str) -> tuple[list[dict], list[str]]:
+    """The block receipts an entry names that ran under its anchor.
+
+    Every `docs/receipts/forge/...` path in the entry is a candidate,
+    its parent when it names a file; that directory and its immediate
+    subdirectories are read for a `cycle_receipt.json`. A cycle whose
+    `grant_entry` is another grant's is skipped, which is how a grant
+    entry that cites its predecessor's receipts does not inherit its
+    predecessor's blocks. Each proposal receipt inside a matching cycle
+    is one block; the tag its progress rows live under comes from the
+    receipt's own `receipt_path`.
+    """
+    problems: list[str] = []
+    candidates: set[Path] = set()
+    for rel in sorted(set(_RECEIPT_PATH_RE.findall(entry_text))):
+        p = repo / rel
+        if not p.exists():
+            continue
+        base = p if p.is_dir() else p.parent
+        for d in [base, *sorted(x for x in base.iterdir() if x.is_dir())]:
+            if (d / "cycle_receipt.json").is_file():
+                candidates.add(d)
+    blocks: list[dict] = []
+    for d in sorted(candidates):
+        rel = str(d.relative_to(repo))
+        try:
+            cycle = json.loads((d / "cycle_receipt.json").read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{rel}/cycle_receipt.json unreadable: {exc}")
+            continue
+        if not isinstance(cycle, dict) or cycle.get("grant_entry") != anchor:
+            continue
+        for prop in cycle.get("proposals") or []:
+            receipt = prop.get("receipt") if isinstance(prop, dict) else None
+            if not isinstance(receipt, dict):
+                continue
+            if receipt.get("grant_entry") != anchor:
+                continue
+            tag = Path(str(receipt.get("receipt_path") or "")).parent.name
+            blocks.append({
+                "rel": rel, "dir": d, "tag": tag or "pilot_0",
+                "arm": receipt.get("arm_id"), "S": receipt.get("S"),
+                "S_field": receipt.get("S_field"),
+            })
+    return blocks, problems
+
+
+def _rederive_block_statistic(block: dict) -> tuple[float | None, str | None]:
+    """S for one block from its own progress rows, never from the
+    receipt's S: the mean of the receipt's `S_field` over
+    `<tag>/progress.jsonl`, rounded the way the receipt rounds it. A
+    receipt whose S disagrees with its own rows is a problem in the
+    receipt, returned as the second element; so is a receipt with no
+    `S_field` at all, because a number nothing can re-derive is not
+    evidence for an entry that quotes it.
+    """
+    label = f"{block['rel']} ({block['tag']})"
+    field = block["S_field"]
+    if not isinstance(field, str) or not field:
+        return None, f"{label}: receipt names no S_field, S cannot be re-derived"
+    progress = block["dir"] / block["tag"] / "progress.jsonl"
+    if not progress.is_file():
+        return None, f"{label}: {block['tag']}/progress.jsonl is missing"
+    values = []
+    for n, line in enumerate(progress.read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            return None, f"{label}: progress.jsonl row {n} is not JSON"
+        v = row.get(field) if isinstance(row, dict) else None
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            return None, (f"{label}: progress.jsonl row {n} carries no "
+                          f"numeric {field!r}")
+        values.append(float(v))
+    if not values:
+        return None, f"{label}: progress.jsonl holds no rows"
+    derived = round(sum(values) / len(values), _S_DECIMALS)
+    declared = block["S"]
+    if isinstance(declared, (int, float)) and not isinstance(declared, bool):
+        if round(float(declared), _S_DECIMALS) != derived:
+            return None, (f"{label}: receipt S {declared} disagrees with the "
+                          f"mean of {field!r} over its {len(values)} progress "
+                          f"rows, {derived}")
+    return derived, None
+
+
+def _reference_arm_name(repo: Path) -> tuple[str | None, str]:
+    """The registry's scored reference arm (`Arm.kind` REFERENCE_KIND),
+    the arm every other arm is read against. Imported at call time so
+    running this file as a script (scripts/ on sys.path, not the repo
+    root) still finds `src`.
+    """
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    try:
+        from src.forge import registry as _registry
+    except ImportError as exc:
+        return None, f"src.forge.registry could not be imported: {exc}"
+    names = [a.name for a in _registry.ARMS
+             if a.kind == _registry.REFERENCE_KIND]
+    if len(names) != 1:
+        return None, f"registry names {len(names)} reference arm(s): {names}"
+    return names[0], f"registry reference arm {names[0]!r}"
+
+
+def check_forge_grant_numbers(repo: Path) -> tuple[list[str], dict]:
+    """Re-derive every figure a FORGE grant entry states from the block
+    receipts it names, and refuse on a disagreement.
+
+    For each '#### FORGE-GRANT-...' entry: the blocks are the proposal
+    receipts under the entry's anchor in the `docs/receipts/forge/`
+    paths it cites; S per block is the mean of the receipt's `S_field`
+    over that block's own progress rows (checked against the receipt's
+    S); per-arm means, `sigma_pool` on n - k degrees of freedom, D, the
+    95 percent interval and the verdict come from
+    `src.forge.interval.interval_verdict`, the rule `forge_gate` reads,
+    against the registry's reference arm under the `delta_min` the
+    entry pre-registers. Each figure the entry states, matched by the
+    narrow patterns above, must equal the re-derived one at the
+    precision the entry states it at.
+
+    An entry that states a figure and names no block receipt under its
+    anchor is refused: an unverifiable number is not a verified one. An
+    entry that states none of these figures reads "n/a" with the reason,
+    never "pass". Returns (errors, report), errors one string per
+    disagreement naming the entry and the field.
+    """
+    errors: list[str] = []
+    entry_reports: list[dict] = []
+    reference, reference_detail = _reference_arm_name(repo)
+
+    for entry in parse_forge_grant_entries(repo / "CLAIMS.md"):
+        anchor = entry["anchor"]
+        label = f"FORGE grant entry {anchor} (CLAIMS.md:{entry['line']})"
+        text = re.sub(r'\s+', ' ', entry["text"])
+        entry_errors: list[str] = []
+        checks: list[dict] = []
+
+        def compare(field: str, stated, derived, ok: bool) -> None:
+            checks.append({"field": field, "stated": stated,
+                           "derived": derived,
+                           "result": "pass" if ok else "fail"})
+            if not ok:
+                shown = derived
+                if isinstance(stated, str) and "." in stated and isinstance(derived, float):
+                    shown = f"{derived:.{len(stated.split('.', 1)[1])}f}"
+                entry_errors.append(
+                    f"{label}: {field} states {stated} but the receipts "
+                    f"re-derive {shown}")
+
+        stated_means = {}
+        for arm, mean, count in _ARM_MEAN_RE.findall(text):
+            stated_means.setdefault(arm, set()).add((mean, int(count)))
+        stated_sigma = sorted(set(_SIGMA_POOL_RE.findall(text)))
+        stated_df = sorted(set(_SIGMA_DF_RE.findall(text)))
+        stated_d = sorted(set(_D_RE.findall(text)))
+        stated_ci = sorted(set(_INTERVAL_RE.findall(text)))
+        stated_delta = sorted(set(_DELTA_MIN_RE.findall(text)))
+        stated_verdict = sorted(set(_VERDICT_RE.findall(text)))
+        stated_count = (len(stated_means) + len(stated_sigma) + len(stated_df)
+                        + len(stated_d) + len(stated_ci) + len(stated_verdict))
+
+        blocks, problems = _forge_grant_block_receipts(repo, entry["text"], anchor)
+        for pr in problems:
+            entry_errors.append(f"{label}: {pr}")
+
+        arms: dict[str, list[float]] = {}
+        derivable = True
+        for block in blocks:
+            value, problem = _rederive_block_statistic(block)
+            if problem is not None:
+                derivable = False
+                if stated_count or block["S"] is not None:
+                    entry_errors.append(f"{label}: {problem}")
+                continue
+            arms.setdefault(str(block["arm"]), []).append(value)
+
+        derived: dict = {"blocks": len(blocks), "arms": {}}
+        if stated_count and not blocks:
+            entry_errors.append(
+                f"{label}: states {stated_count} figure(s) but names no block "
+                f"receipt under its anchor, so none of them can be re-derived")
+        elif stated_count and not derivable:
+            entry_errors.append(
+                f"{label}: states {stated_count} figure(s) and at least one "
+                f"named block could not be re-derived (above)")
+        elif blocks and derivable:
+            for arm, values in sorted(arms.items()):
+                derived["arms"][arm] = {"m": len(values),
+                                        "mean": sum(values) / len(values)}
+            for arm, stated in sorted(stated_means.items()):
+                if arm not in arms:
+                    entry_errors.append(
+                        f"{label}: mean(S)[{arm}] is stated but no block "
+                        f"under the anchor ran arm {arm!r}")
+                    continue
+                for mean, count in sorted(stated):
+                    compare(f"mean(S)[{arm}]", mean, derived["arms"][arm]["mean"],
+                            _stated_matches(mean, derived["arms"][arm]["mean"]))
+                    compare(f"blocks[{arm}]", count, len(arms[arm]),
+                            count == len(arms[arm]))
+
+            needs_rule = bool(stated_sigma or stated_df or stated_d
+                              or stated_ci or stated_verdict)
+            if needs_rule:
+                if str(repo) not in sys.path:
+                    sys.path.insert(0, str(repo))
+                from src.forge.interval import (
+                    IntervalInputError, interval_verdict, pooled_sigma)
+                try:
+                    pool = pooled_sigma([arms[a] for a in sorted(arms)])
+                except IntervalInputError as exc:
+                    pool = None
+                    entry_errors.append(f"{label}: sigma_pool cannot be "
+                                        f"re-derived: {exc}")
+                if pool is not None:
+                    derived["sigma_pool"] = pool["sigma"]
+                    derived["df"] = pool["df"]
+                    for s in stated_sigma:
+                        compare("sigma_pool", s, pool["sigma"],
+                                _stated_matches(s, pool["sigma"]))
+                    for s in stated_df:
+                        compare("df", s, pool["df"], int(s) == pool["df"])
+
+                wants_verdict = bool(stated_d or stated_ci or stated_verdict)
+                if wants_verdict and pool is not None:
+                    if reference is None:
+                        entry_errors.append(
+                            f"{label}: the verdict cannot be re-derived, "
+                            f"{reference_detail}")
+                    elif reference not in arms:
+                        entry_errors.append(
+                            f"{label}: the verdict cannot be re-derived, no "
+                            f"block under the anchor ran the reference arm "
+                            f"{reference!r}")
+                    elif len(stated_delta) != 1:
+                        entry_errors.append(
+                            f"{label}: the verdict cannot be re-derived, the "
+                            f"entry states {len(stated_delta)} distinct "
+                            f"`delta_min` of N cells: {stated_delta}")
+                    else:
+                        delta_min = float(stated_delta[0])
+                        derived["delta_min"] = delta_min
+                        pooled = [arms[a] for a in sorted(arms)]
+                        others = [a for a in arms if a != reference]
+                        readings = {}
+                        for a in others:
+                            try:
+                                readings[a] = interval_verdict(
+                                    arms[a], arms[reference], delta_min,
+                                    pooled_blocks=pooled)
+                            except IntervalInputError as exc:
+                                entry_errors.append(
+                                    f"{label}: interval rule refused "
+                                    f"{a} against {reference}: {exc}")
+                        if readings:
+                            # The entry states one D, one interval and one
+                            # verdict; they are read for the arm the argmax
+                            # names, which is the only arm a k = 2 grant has
+                            # and the arm a wider pool's closeout reports.
+                            best = max(readings, key=lambda a: derived["arms"][a]["mean"])
+                            iv = readings[best]
+                            derived["compared_arm"] = best
+                            derived["verdict"] = iv["verdict"]
+                            derived["d"] = iv["d"]
+                            derived["ci"] = (iv["ci_low"], iv["ci_high"])
+                            for s in stated_d:
+                                compare("D", s, iv["d"], _stated_matches(s, iv["d"]))
+                            for lo, hi in stated_ci:
+                                compare("ci_low", lo, iv["ci_low"],
+                                        _stated_matches(lo, iv["ci_low"]))
+                                compare("ci_high", hi, iv["ci_high"],
+                                        _stated_matches(hi, iv["ci_high"]))
+                            for v in stated_verdict:
+                                compare("verdict", v, iv["verdict"], v == iv["verdict"])
+                        elif not entry_errors:
+                            entry_errors.append(
+                                f"{label}: states a verdict but no arm other "
+                                f"than the reference ran under the anchor")
+
+        if entry_errors:
+            overall, detail = "fail", f"{len(entry_errors)} disagreement(s)"
+        elif checks:
+            overall = "pass"
+            detail = (f"{len(checks)} figure(s) re-derived from "
+                      f"{len(blocks)} block receipt(s)")
+        elif blocks:
+            overall = "n/a"
+            detail = (f"{len(blocks)} block receipt(s) under the anchor, but "
+                      f"the entry states no per-arm mean, sigma_pool, D, "
+                      f"interval or verdict to check")
+        else:
+            overall = "n/a"
+            detail = "names no block receipt under its anchor and states no figure"
+        entry_reports.append({
+            "anchor": anchor, "line": entry["line"], "overall": overall,
+            "detail": detail, "blocks": len(blocks), "arms": derived["arms"],
+            "sigma_pool": derived.get("sigma_pool"), "df": derived.get("df"),
+            "delta_min": derived.get("delta_min"),
+            "compared_arm": derived.get("compared_arm"),
+            "verdict": derived.get("verdict"), "checks": checks,
+        })
+        errors.extend(entry_errors)
+
+    report = {
+        "total": len(entry_reports),
+        "passed": sum(1 for r in entry_reports if r["overall"] == "pass"),
+        "entries": entry_reports,
+        "reference_arm": reference,
+    }
+    return errors, report
+
+
 def main() -> int:
     errors: list[str] = []
     allow = [ln.strip() for ln in ALLOWLIST.read_text().splitlines()
@@ -650,6 +1046,11 @@ def main() -> int:
     forge_errors, forge_report = check_forge_entries(REPO)
     errors.extend(forge_errors)
 
+    # FORGE grant entries, each figure re-derived from the receipts the
+    # entry names. See check_forge_grant_numbers.
+    grant_errors, grant_report = check_forge_grant_numbers(REPO)
+    errors.extend(grant_errors)
+
     if errors:
         print("PROVENANCE CHECK FAILED:")
         for e in errors:
@@ -665,7 +1066,9 @@ def main() -> int:
           f"{soak_verified} soak trail(s) chain-verified "
           f"({soak_scoreable} scoreable), "
           f"{forge_report['passed']}/{forge_report['total']} FORGE "
-          f"entries mechanically clean")
+          f"entries mechanically clean, "
+          f"{grant_report['passed']}/{grant_report['total']} FORGE grant "
+          f"entries re-derived from their receipts")
     print("FORGE ledger — criteria not mechanically checkable "
           "(reported, not silently skipped):")
     for c in forge_report["uncheckable"]:

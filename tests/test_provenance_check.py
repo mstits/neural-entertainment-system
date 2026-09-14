@@ -366,3 +366,195 @@ the hall is still unsolved.
     entry = report["entries"][0]
     assert entry["readme_current"][0] == "pass", entry["readme_current"]
     assert errors == []
+
+
+# ---- FORGE grant entries re-derived from their receipts (BL-61) --------
+#
+# A grant entry's closeout figures are typed by hand from a report. The
+# committed grant 2 receipts under docs/receipts/forge/cv_hall_g2/ are
+# the fixture: the landed entry passes against them, and the same entry
+# with one digit or one word changed fails naming the entry and the
+# field. The corrupted copies live in a tmp repo whose docs/receipts/forge
+# is a symlink to the real one, so nothing here writes into the tree.
+
+import os
+import shutil
+from pathlib import Path
+
+REAL_REPO = Path(provenance_check.REPO)
+G2_ANCHOR = "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08"
+G2_RECEIPTS = REAL_REPO / "docs" / "receipts" / "forge" / "cv_hall_g2"
+
+
+def _grant2_entry_text() -> str:
+    entries = provenance_check.parse_forge_grant_entries(REAL_REPO / "CLAIMS.md")
+    return next(e for e in entries if e["anchor"] == G2_ANCHOR)["text"]
+
+
+def _grant_repo(tmp_path, entry_text: str, *, link_receipts=True):
+    """A tmp repo holding one FORGE section with `entry_text` and the
+    real forge receipts reachable at the real relative path."""
+    repo = tmp_path
+    (repo / "docs" / "receipts").mkdir(parents=True)
+    if link_receipts:
+        os.symlink(REAL_REPO / "docs" / "receipts" / "forge",
+                   repo / "docs" / "receipts" / "forge")
+    (repo / "CLAIMS.md").write_text(
+        "# Claims Policy\n\n### FORGE entries\n\n"
+        + entry_text + "\n\n## Quarantine\n\nnothing here.\n")
+    return repo
+
+
+def _grant2_result(repo):
+    errors, report = provenance_check.check_forge_grant_numbers(repo)
+    entry = next(e for e in report["entries"] if e["anchor"] == G2_ANCHOR)
+    return [e for e in errors if G2_ANCHOR in e], entry
+
+
+def test_grant2_closeout_rederives_from_the_committed_receipts():
+    """The landed entry against the landed receipts: ten figures, twenty
+    blocks, and the derived values are the ones the entry states."""
+    g2_errors, entry = _grant2_result(REAL_REPO)
+
+    assert g2_errors == []
+    assert entry["overall"] == "pass", entry["detail"]
+    assert entry["blocks"] == 20
+    assert entry["arms"]["baseline"]["m"] == 10
+    assert entry["arms"]["ortho"]["m"] == 10
+    assert f"{entry['arms']['baseline']['mean']:.4f}" == "3072.2412"
+    assert f"{entry['arms']['ortho']['mean']:.4f}" == "3166.5117"
+    assert f"{entry['sigma_pool']:.4f}" == "109.2691"
+    assert entry["df"] == 18
+    assert entry["delta_min"] == 179.1
+    assert entry["compared_arm"] == "ortho"
+    assert entry["verdict"] == "MECHANISM_INDETERMINATE"
+    fields = {c["field"] for c in entry["checks"]}
+    assert {"mean(S)[baseline]", "mean(S)[ortho]", "sigma_pool", "df",
+            "D", "ci_low", "ci_high", "verdict"} <= fields
+    assert all(c["result"] == "pass" for c in entry["checks"])
+
+
+def test_grant2_entry_copied_unchanged_passes_in_a_tmp_repo(tmp_path):
+    repo = _grant_repo(tmp_path, _grant2_entry_text())
+
+    g2_errors, entry = _grant2_result(repo)
+
+    assert g2_errors == []
+    assert entry["overall"] == "pass"
+    assert entry["blocks"] == 20
+
+
+def test_grant2_sigma_with_one_digit_changed_fails_naming_the_field(tmp_path):
+    text = _grant2_entry_text()
+    assert text.count("`sigma_pool` = 109.2691") == 1
+    repo = _grant_repo(tmp_path, text.replace(
+        "`sigma_pool` = 109.2691", "`sigma_pool` = 109.2961"))
+
+    g2_errors, entry = _grant2_result(repo)
+
+    assert entry["overall"] == "fail"
+    assert len(g2_errors) == 1, g2_errors
+    assert "sigma_pool states 109.2961" in g2_errors[0]
+    assert "CLAIMS.md:" in g2_errors[0]
+    assert "109.2691" in g2_errors[0]
+
+
+def test_grant2_arm_mean_with_one_digit_changed_fails(tmp_path):
+    text = _grant2_entry_text()
+    assert text.count("`baseline` mean 3072.2412") == 1
+    repo = _grant_repo(tmp_path, text.replace(
+        "`baseline` mean 3072.2412", "`baseline` mean 3027.2412"))
+
+    g2_errors, entry = _grant2_result(repo)
+
+    assert entry["overall"] == "fail"
+    assert len(g2_errors) == 1, g2_errors
+    assert "mean(S)[baseline] states 3027.2412" in g2_errors[0]
+    assert "3072.2412" in g2_errors[0]
+
+
+def test_grant2_verdict_word_changed_fails(tmp_path):
+    text = _grant2_entry_text()
+    assert text.count("the verdict is **MECHANISM_INDETERMINATE**") == 1
+    repo = _grant_repo(tmp_path, text.replace(
+        "the verdict is **MECHANISM_INDETERMINATE**",
+        "the verdict is **MECHANISM_VALIDATED**"))
+
+    g2_errors, entry = _grant2_result(repo)
+
+    assert entry["overall"] == "fail"
+    assert len(g2_errors) == 1, g2_errors
+    assert "verdict states MECHANISM_VALIDATED" in g2_errors[0]
+    assert "MECHANISM_INDETERMINATE" in g2_errors[0]
+
+
+def test_grant2_block_receipt_whose_S_disagrees_with_its_rows_fails(tmp_path):
+    """A receipt is checked against its own progress rows before its S
+    feeds an arm mean; one receipt with a moved S is a refusal that
+    names the block, and the entry's figures are not compared on top of
+    a receipt the check could not trust."""
+    import json as _json
+    repo = _grant_repo(tmp_path, _grant2_entry_text(), link_receipts=False)
+    g2 = repo / "docs" / "receipts" / "forge" / "cv_hall_g2"
+    g2.mkdir(parents=True)
+    target = "g2_block00_baseline_20260908T194500"
+    for child in G2_RECEIPTS.iterdir():
+        if child.name == target:
+            shutil.copytree(child, g2 / child.name)
+        else:
+            os.symlink(child, g2 / child.name)
+    receipt_path = g2 / target / "cycle_receipt.json"
+    cycle = _json.loads(receipt_path.read_text())
+    assert cycle["proposals"][0]["receipt"]["S"] == 2866.7647
+    cycle["proposals"][0]["receipt"]["S"] = 2868.7647
+    receipt_path.write_text(_json.dumps(cycle))
+
+    g2_errors, entry = _grant2_result(repo)
+
+    assert entry["overall"] == "fail"
+    assert any(target in e and "receipt S 2868.7647 disagrees" in e
+               and "2866.7647" in e for e in g2_errors), g2_errors
+    assert entry["checks"] == []
+
+
+def test_grant_entry_stating_figures_without_receipts_is_refused(tmp_path):
+    entry = (
+        "#### FORGE-GRANT-nowhere-2026-01-01\n\n"
+        "**FORGE-GRANT, nowhere, granted 2026-01-01.** `baseline` mean "
+        "3072.2412 cells over 10 blocks, `ortho` mean 3166.5117 over 10, "
+        "`sigma_pool` = 109.2691 cells on 18 degrees of freedom.")
+    repo = _grant_repo(tmp_path, entry)
+
+    errors, report = provenance_check.check_forge_grant_numbers(repo)
+
+    assert report["passed"] == 0
+    assert report["entries"][0]["overall"] == "fail"
+    assert len(errors) == 1
+    assert "FORGE-GRANT-nowhere-2026-01-01" in errors[0]
+    assert "names no block receipt under its anchor" in errors[0]
+
+
+def test_grant_entry_stating_no_figures_reads_n_a_not_pass(tmp_path):
+    entry = (
+        "#### FORGE-GRANT-quiet-2026-01-01\n\n"
+        "**FORGE-GRANT, quiet, granted 2026-01-01.** Nothing has run; "
+        "receipts will land under `docs/receipts/forge/cv_hall_g2/`.")
+    repo = _grant_repo(tmp_path, entry)
+
+    errors, report = provenance_check.check_forge_grant_numbers(repo)
+
+    assert errors == []
+    assert report["passed"] == 0
+    assert report["entries"][0]["overall"] == "n/a"
+    # the named directory holds another grant's blocks, and none of them
+    # count for this anchor.
+    assert report["entries"][0]["blocks"] == 0
+
+
+def test_parse_forge_grant_entries_splits_on_grant_headings():
+    entries = provenance_check.parse_forge_grant_entries(REAL_REPO / "CLAIMS.md")
+    anchors = [e["anchor"] for e in entries]
+    assert G2_ANCHOR in anchors
+    g2 = next(e for e in entries if e["anchor"] == G2_ANCHOR)
+    assert g2["text"].startswith("#### FORGE-GRANT-cv_hall-2026-09-08")
+    assert "FORGE-GRANT-contra_wall" not in g2["text"]
