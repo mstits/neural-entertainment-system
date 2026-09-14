@@ -204,7 +204,8 @@ LONG_VALUE_FLAGS = frozenset({"--check-hash-based-pycs"})
 # the decision that it is light is recorded in tests/test_proc_shape.py,
 # the one tree that may name it.
 LIGHT = {
-    "box_lock.py", "check_adoption.py", "check_learned_lineage.py",
+    "box_lock.py", "check_adoption.py", "check_extension_fresh.py",
+    "check_learned_lineage.py",
     "check_mechanism_receipt.py", "check_unsafe_inventory.py",
     "clear_reachability.py", "engine_status.py", "main.py",
     "mistakes_tally.py", "provenance_check.py", "scoreboard.py",

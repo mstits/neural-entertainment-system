@@ -15,9 +15,17 @@ Four independent sub-checks, each importable and independently testable:
                                   that do not filter through
                                   is_quarantined()
 
-Exit code is nonzero iff any sub-check finds a violation, so this can be
-wired into `make test` / `make check` as a fast, no-pytest gate. Run
-standalone for a human-readable report; `--json` for machine output.
+Exit code is nonzero iff any sub-check finds a violation. Run standalone
+for a human-readable report; `--json` for machine output.
+
+`--gate` is what `make test` runs (through `make adoption-check`): only
+sub-check (a), judged against the committed allowlist
+docs/adoption_inert_allowlist.txt, which pins the inert keys accepted
+on 2026-09-13. The gate fails on an inert key the list does not name
+and on a listed key that is no longer inert, so the list can only
+shrink and never says more than the census does. Sub-checks (b), (c)
+and (d) still have findings this repo has not accepted; they stay a
+hand-run report until an item accepts or fixes them.
 
 Read-only: never writes into --repo. All four sub-checks are pure
 functions over the filesystem plus (a) an import of
@@ -139,6 +147,69 @@ def census_inert_keys(repo: Path, config_schema) -> dict[str, list[str]]:
         if missing:
             inert[name] = missing
     return inert
+
+
+# ---------------------------------------------------------------------------
+# (a) against the committed allowlist: the gate `make test` runs
+# ---------------------------------------------------------------------------
+
+ALLOWLIST_REL = Path("docs") / "adoption_inert_allowlist.txt"
+
+
+def read_allowlist(path: Path) -> set[tuple[str, str]]:
+    """`REGISTRY:key` per line; blank lines and `#` comments skipped.
+    A missing file is an empty allowlist, so a tree without one gates
+    every inert key. Any other line shape raises: a typo here would
+    otherwise read as one fewer accepted key and one more finding, and
+    the two are not the same thing."""
+    entries: set[tuple[str, str]] = set()
+    if not path.is_file():
+        return entries
+    for n, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        registry, sep, key = line.partition(":")
+        if not sep or not registry.strip() or not key.strip():
+            raise ValueError(f"{path}:{n}: expected REGISTRY:key, got {raw!r}")
+        entries.add((registry.strip(), key.strip()))
+    return entries
+
+
+def gate_inert_keys(inert: dict[str, list[str]],
+                    allowlist: set[tuple[str, str]]) -> dict[str, list[str]]:
+    """The inert census against the allowlist. `new` is every inert key
+    the list does not name: the finding the gate refuses on. `stale` is
+    every listed key that is not inert now, because a config adopted it
+    or the registry dropped it; refused too, so the list tracks the
+    census and only ever shrinks."""
+    found = {(registry, key) for registry, keys in inert.items() for key in keys}
+    return {
+        "new": sorted(f"{r}:{k}" for r, k in found - allowlist),
+        "stale": sorted(f"{r}:{k}" for r, k in allowlist - found),
+    }
+
+
+def report_gate(gate: dict[str, list[str]], allowlist_path: Path,
+                inert_total: int) -> int:
+    """Print the gate's verdict and return its exit code."""
+    if not gate["new"] and not gate["stale"]:
+        print(f"adoption gate: {inert_total} inert keys, every one on "
+              f"{allowlist_path}")
+        return 0
+    if gate["new"]:
+        print(f"adoption gate: {len(gate['new'])} inert key(s) not on "
+              f"{allowlist_path} (set each in a config, or add its line "
+              "with the decision that accepts it):")
+        for entry in gate["new"]:
+            print(f"  {entry}")
+    if gate["stale"]:
+        print(f"adoption gate: {len(gate['stale'])} allowlisted key(s) no "
+              "longer inert (adopted, or gone from the registry); delete "
+              "the line:")
+        for entry in gate["stale"]:
+            print(f"  {entry}")
+    return 1
 
 
 # ---------------------------------------------------------------------------
@@ -515,10 +586,13 @@ def _load_config_schema(repo: Path):
     return importlib.import_module("src.training.config_schema")
 
 
-def run_all(repo: Path) -> dict:
+def run_all(repo: Path, allowlist: Path | None = None) -> dict:
     config_schema = _load_config_schema(repo)
+    inert = census_inert_keys(repo, config_schema)
+    allowlist = allowlist if allowlist is not None else repo / ALLOWLIST_REL
     return {
-        "inert_by_nonadoption": census_inert_keys(repo, config_schema),
+        "inert_by_nonadoption": inert,
+        "inert_gate": gate_inert_keys(inert, read_allowlist(allowlist)),
         "lockless_writers": census_lockless_writers(repo),
         "solve_keys": census_solve_keys(repo),
         "unquarantined_globs": census_unquarantined_globs(repo),
@@ -529,9 +603,26 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, default=REPO)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--gate", action="store_true",
+                    help="only the inert-key census, judged against the "
+                         "allowlist; what make test runs")
+    ap.add_argument("--allowlist", type=Path, default=None,
+                    help=f"default: <repo>/{ALLOWLIST_REL.as_posix()}")
     args = ap.parse_args(argv)
+    allowlist = (args.allowlist if args.allowlist is not None
+                 else args.repo / ALLOWLIST_REL)
 
-    result = run_all(args.repo)
+    if args.gate:
+        inert = census_inert_keys(args.repo, _load_config_schema(args.repo))
+        gate = gate_inert_keys(inert, read_allowlist(allowlist))
+        if args.json:
+            print(json.dumps({"inert_by_nonadoption": inert,
+                              "inert_gate": gate}, indent=2))
+            return 1 if gate["new"] or gate["stale"] else 0
+        return report_gate(gate, allowlist, sum(len(v) for v in inert.values()))
+
+    result = run_all(args.repo, allowlist)
+    allowlisted = read_allowlist(allowlist)
 
     if args.json:
         print(json.dumps(result, indent=2))
@@ -542,7 +633,8 @@ def main(argv=None) -> int:
         for registry, keys in result["inert_by_nonadoption"].items():
             print(f"  {registry}: {len(keys)} inert")
             for k in keys:
-                print(f"    - {k}")
+                mark = "  (allowlisted)" if (registry, k) in allowlisted else ""
+                print(f"    - {k}{mark}")
 
         print("\n== (b) writers under runs/ or checkpoints/ with no run_lock import ==")
         if not result["lockless_writers"]:

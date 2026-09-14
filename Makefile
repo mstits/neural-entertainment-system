@@ -2,7 +2,8 @@
         build build-pgo build-pgo-apply selftest clean clean-rust train eval scoreboard \
         test-fast selftest-learning demo gui setup-check setup-game \
         ppu_layout_check ppu-batch-profile rust-check unsafe-inventory-check \
-        clear-lint mechanism-check purity-check probe-purity box-free
+        clear-lint mechanism-check purity-check probe-purity box-free \
+        pool-test extension-fresh-check
 
 help:
 	@echo "NES-Evolve Makefile targets:"
@@ -36,6 +37,15 @@ help:
 	@echo "  Test:"
 	@echo "    make test              - pytest suite (incl. slow real-emulator guards)"
 	@echo "    make test-fast         - pytest suite minus slow tests (fast inner loop)"
+	@echo "    make pool-test         - nes_core pool/spectator/frame-anchor tests behind"
+	@echo "                             --features python, which cargo test --lib cannot"
+	@echo "                             link; a make test prerequisite"
+	@echo "    make extension-fresh-check"
+	@echo "                           - refuse when nes_core/src is newer than the"
+	@echo "                             installed .so (fix: make build); a make test prerequisite"
+	@echo "    make adoption-check    - registry keys zero configs set, against the"
+	@echo "                             committed docs/adoption_inert_allowlist.txt;"
+	@echo "                             a make test prerequisite"
 	@echo "    make probe-purity      - re-measure unwitnessed reward bytes (DO-10 hash-pinned receipt)"
 	@echo "    make selftest-learning - real-loop guard: vanilla_ppo learns SMB (~25s)"
 	@echo "    make selftest          - GUI widget construction (headless)"
@@ -191,15 +201,18 @@ mistakes-check:
 	@.venv/bin/python scripts/mistakes_tally.py --check > /dev/null || \
 	  (.venv/bin/python scripts/mistakes_tally.py --check; exit 1)
 
-# Adoption census: registry keys nobody sets, checkpoint/run writers with
-# no run_lock import, solve: key drift against KNOWN_SOLVE_KEYS, and glob
-# readers with no quarantine awareness. Exits 1 on real findings by
-# design (this repo has them today) -- not wired into `test:` as a
-# prerequisite; run by hand or from a dedicated CI-equivalent step.
+# Adoption gate, a `test:` prerequisite: the registry keys zero configs
+# set, checked against docs/adoption_inert_allowlist.txt. That file
+# pins the inert set as it stood on 2026-09-13 (25 keys), the accepted
+# red state. A key not on the list fails `make test`; a listed key that
+# gains a config fails too until its line is deleted, so the list only
+# shrinks. The full census (lockless writers under runs/ and
+# checkpoints/, solve: key drift, glob readers with no quarantine
+# awareness) is the bare script without --gate; it still exits 1 on
+# findings this repo has today, and nothing has accepted those.
 .PHONY: adoption-check
 adoption-check:
-	@.venv/bin/python scripts/check_adoption.py > /dev/null || \
-	  (.venv/bin/python scripts/check_adoption.py; exit 1)
+	@.venv/bin/python scripts/check_adoption.py --gate
 
 # Lineage guard for the four banked LEARNED rates: each run manifest's
 # own recorded profile pointer, that profile's checkpoint_scale, every
@@ -226,7 +239,17 @@ git-safe-selftest:
 census-selftest:
 	@.venv/bin/python tests/test_worktree_census.py
 
-test: box-free rust-check unsafe-inventory-check clear-lint purity-check mistakes-check
+# The extension pytest imports is whatever `make build` last wrote into
+# the venv: nothing in this chain rebuilds it, and rust-check installs
+# nothing. Refuse when any nes_core source is newer than the installed
+# .so, naming the .so by the build id run manifests record, so a Rust
+# edit cannot pass pytest against last week's binary. Fix: make build.
+extension-fresh-check:
+	@.venv/bin/python scripts/check_extension_fresh.py
+
+# pool-test runs last among the prerequisites: it is the only one that
+# compiles and runs the whole crate, so the cheap refusals come first.
+test: box-free rust-check extension-fresh-check unsafe-inventory-check clear-lint purity-check mistakes-check adoption-check pool-test
 	. .venv/bin/activate && pytest tests/ -q --timeout=120
 
 test-fast: box-free
@@ -243,6 +266,11 @@ parity: box-free
 # they are invisible to plain `cargo test --lib`. This target links with
 # dynamic_lookup and preloads the venv's libpython so they actually run.
 # Single-threaded: the spectator pacing tests assert wall-clock bands.
+# A `test:` prerequisite since DO-37 landed. Two operational rules, both
+# measured: put no SIP-protected binary in front of this target (`nice`
+# is one) or the test binary aborts before `main` with no `test result:`
+# line, and never run it while a pytest shares the venv. To lower
+# priority, renice the shell instead.
 pool-test: box-free
 	CARGO_TARGET_DIR=/tmp/nes_pool_test_target \
 	RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup" \

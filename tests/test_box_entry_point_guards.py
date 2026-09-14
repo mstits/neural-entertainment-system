@@ -87,7 +87,8 @@ HEAVY_MAKE_TARGETS = {
 LIGHT_MAKE_TARGETS = {
     "help", "scoreboard", "clean", "engine", "engine-check",
     "provenance-check", "mistakes-check", "clear-lint", "mechanism-check",
-    "unsafe-inventory-check", "adoption-check", "lineage-check",
+    "unsafe-inventory-check", "adoption-check", "extension-fresh-check",
+    "lineage-check",
     "worktree-census", "git-safe-selftest", "census-selftest", "box-free",
 }
 

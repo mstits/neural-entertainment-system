@@ -1,0 +1,44 @@
+# Registry keys that zero files under configs/ set, as the census stood on
+# 2026-09-13 at c4e9a6fe02a0: the accepted red state, pinned. One line per
+# key, REGISTRY:key. scripts/check_adoption.py --gate (make adoption-check,
+# a make test prerequisite) fails on an inert key missing from this file
+# and on a line whose key is no longer inert, so the list only shrinks:
+# adopt a key in a config, then delete its line here in the same change.
+# Never add a line without a config-side decision on the record.
+
+# KNOWN_TOP_KEYS: 7
+KNOWN_TOP_KEYS:env_spec
+KNOWN_TOP_KEYS:expected_md5
+KNOWN_TOP_KEYS:rom_md5
+KNOWN_TOP_KEYS:seed
+KNOWN_TOP_KEYS:start_state
+KNOWN_TOP_KEYS:stop_after_worlds
+KNOWN_TOP_KEYS:tensorboard
+
+# KNOWN_REINFORCE_KEYS: 13
+KNOWN_REINFORCE_KEYS:asm_bulk_cycles
+KNOWN_REINFORCE_KEYS:autocast_fp16
+KNOWN_REINFORCE_KEYS:bc_demo_path
+KNOWN_REINFORCE_KEYS:checkpoint_keep_last
+KNOWN_REINFORCE_KEYS:drq_aug
+KNOWN_REINFORCE_KEYS:drq_pad
+KNOWN_REINFORCE_KEYS:episode_metrics
+KNOWN_REINFORCE_KEYS:gx_count_bonus_coef
+KNOWN_REINFORCE_KEYS:inherit_curriculum_on_fresh
+KNOWN_REINFORCE_KEYS:num_instances
+KNOWN_REINFORCE_KEYS:rnd_predictor_update_fraction
+KNOWN_REINFORCE_KEYS:torch_compile
+KNOWN_REINFORCE_KEYS:vmap_forward
+
+# KNOWN_BACKWARD_CURRICULUM_KEYS: 1
+KNOWN_BACKWARD_CURRICULUM_KEYS:enabled
+
+# KNOWN_CONSOLIDATE_LEVEL_KEYS: 2
+KNOWN_CONSOLIDATE_LEVEL_KEYS:tol
+KNOWN_CONSOLIDATE_LEVEL_KEYS:winner
+
+# KNOWN_CONSOLIDATE_PROBE_KEYS: 1
+KNOWN_CONSOLIDATE_PROBE_KEYS:eval_rng
+
+# KNOWN_ADVERSARY_KEYS: 1
+KNOWN_ADVERSARY_KEYS:mode

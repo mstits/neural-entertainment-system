@@ -409,3 +409,124 @@ def test_census_lockless_writers_finds_real_missed_writers():
     ):
         assert expected in hits, f"{expected} not flagged: {sorted(hits)}"
         assert hits[expected]
+
+
+# ---------------------------------------------------------------------------
+# (a) against the committed allowlist: the gate `make test` runs (BL-49)
+# ---------------------------------------------------------------------------
+
+def test_read_allowlist_parses_registry_and_key_lines(tmp_path):
+    p = tmp_path / "allow.txt"
+    p.write_text(
+        "# pinned 2026-09-13\n"
+        "\n"
+        "KNOWN_TOP_KEYS:seed\n"
+        "  KNOWN_REINFORCE_KEYS : checkpoint_keep_last  \n"
+    )
+    assert ca.read_allowlist(p) == {
+        ("KNOWN_TOP_KEYS", "seed"),
+        ("KNOWN_REINFORCE_KEYS", "checkpoint_keep_last"),
+    }
+
+
+def test_read_allowlist_is_empty_when_the_file_is_absent(tmp_path):
+    assert ca.read_allowlist(tmp_path / "nowhere.txt") == set()
+
+
+def test_read_allowlist_refuses_a_line_that_is_not_registry_colon_key(tmp_path):
+    p = tmp_path / "allow.txt"
+    p.write_text("KNOWN_TOP_KEYS:seed\ncheckpoint_keep_last\n")
+    with pytest.raises(ValueError, match=r"allow\.txt:2"):
+        ca.read_allowlist(p)
+
+
+def test_gate_passes_when_every_inert_key_is_allowlisted():
+    inert = {"KNOWN_REINFORCE_KEYS": ["gamma"], "KNOWN_TOP_KEYS": ["seed"]}
+    allow = {("KNOWN_REINFORCE_KEYS", "gamma"), ("KNOWN_TOP_KEYS", "seed")}
+    assert ca.gate_inert_keys(inert, allow) == {"new": [], "stale": []}
+
+
+def test_gate_refuses_a_new_inert_key():
+    """The gate sentence: a config key with zero adoption fails."""
+    inert = {"KNOWN_REINFORCE_KEYS": ["gamma", "lr"]}
+    allow = {("KNOWN_REINFORCE_KEYS", "gamma")}
+    assert ca.gate_inert_keys(inert, allow)["new"] == ["KNOWN_REINFORCE_KEYS:lr"]
+
+
+def test_gate_refuses_a_stale_allowlist_line():
+    """The ratchet: a key that gained a config leaves the census, and its
+    line must leave the list in the same change."""
+    inert = {"KNOWN_REINFORCE_KEYS": ["gamma"]}
+    allow = {("KNOWN_REINFORCE_KEYS", "gamma"), ("KNOWN_TOP_KEYS", "seed")}
+    assert ca.gate_inert_keys(inert, allow)["stale"] == ["KNOWN_TOP_KEYS:seed"]
+
+
+def test_report_gate_exit_codes_and_names_the_offenders(tmp_path, capsys):
+    path = tmp_path / "allow.txt"
+    assert ca.report_gate({"new": [], "stale": []}, path, 3) == 0
+    out = capsys.readouterr().out
+    assert "3 inert keys" in out and str(path) in out
+
+    rc = ca.report_gate(
+        {"new": ["KNOWN_REINFORCE_KEYS:lr"], "stale": ["KNOWN_TOP_KEYS:seed"]},
+        path, 3)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "KNOWN_REINFORCE_KEYS:lr" in out
+    assert "KNOWN_TOP_KEYS:seed" in out
+    assert "delete the line" in out
+
+
+def test_gate_end_to_end_on_a_tmp_tree(tmp_path):
+    """census_inert_keys and gate_inert_keys composed the way --gate
+    composes them, on a tree whose one config leaves `gamma` unset."""
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "a.yaml").write_text(
+        "name: a\nreinforce:\n  lr: 0.1\n"
+    )
+    schema = _fake_config_schema(
+        KNOWN_TOP_KEYS=frozenset(),
+        KNOWN_REINFORCE_KEYS={"lr", "gamma"},
+        KNOWN_BACKWARD_CURRICULUM_KEYS=frozenset(),
+        KNOWN_CONSOLIDATE_LEVEL_KEYS=frozenset(),
+        KNOWN_CONSOLIDATE_PROBE_KEYS=frozenset(),
+        KNOWN_SIL_KEYS=frozenset(),
+        KNOWN_ADVERSARY_KEYS=frozenset(),
+    )
+    inert = ca.census_inert_keys(tmp_path, schema)
+    allow = tmp_path / ca.ALLOWLIST_REL
+    allow.parent.mkdir()
+
+    allow.write_text("")
+    assert ca.gate_inert_keys(inert, ca.read_allowlist(allow))["new"] == [
+        "KNOWN_REINFORCE_KEYS:gamma"]
+
+    allow.write_text("KNOWN_REINFORCE_KEYS:gamma\n")
+    assert ca.gate_inert_keys(inert, ca.read_allowlist(allow)) == {
+        "new": [], "stale": []}
+
+    (tmp_path / "configs" / "b.yaml").write_text(
+        "name: b\nreinforce:\n  gamma: 0.99\n"
+    )
+    inert = ca.census_inert_keys(tmp_path, schema)
+    assert ca.gate_inert_keys(inert, ca.read_allowlist(allow))["stale"] == [
+        "KNOWN_REINFORCE_KEYS:gamma"]
+
+
+@pytestmark_real_repo
+def test_committed_allowlist_matches_todays_inert_set(tmp_path, capsys):
+    """The wiring `make test` runs, both ways on the real tree: with the
+    committed allowlist the gate passes, and with an empty allowlist the
+    same census fails naming `checkpoint_keep_last`, the key the
+    continuous-delivery lens used as its positive control."""
+    rc = ca.main(["--repo", str(REAL_REPO), "--gate"])
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "every one on" in out
+
+    empty = tmp_path / "empty_allowlist.txt"
+    empty.write_text("")
+    rc = ca.main(["--repo", str(REAL_REPO), "--gate", "--allowlist", str(empty)])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "KNOWN_REINFORCE_KEYS:checkpoint_keep_last" in out
