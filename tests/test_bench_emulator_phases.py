@@ -88,13 +88,20 @@ def _fake_env(samples: dict):
     return fake
 
 
-def test_main_refuses_reps_below_two_before_touching_the_box(monkeypatch, capsys):
+def test_main_guards_the_box_first_then_refuses_reps_below_two(monkeypatch, capsys):
+    """The box guard is the first thing main() does, as in every entry
+    point (tests/test_box_entry_point_guards.py); the reps check comes
+    next and still refuses before any emulator work starts."""
+    seen = []
+
     def _refuse(*args, **kwargs):
         raise AssertionError("emulator work started")
 
     monkeypatch.setattr(bep, "bench_single_env", _refuse)
-    monkeypatch.setattr(bep.box_lock, "guard", _refuse)
-    assert bep.main(["--reps", "1"]) == 1
+    monkeypatch.setattr(bep.box_lock, "guard", lambda me: seen.append(me))
+    monkeypatch.setattr(sys, "argv", ["bench_emulator_phases.py", "--reps", "1"])
+    assert bep.main() == 1
+    assert seen == ["bench_emulator_phases"]
     assert "no interval" in capsys.readouterr().err
 
 
@@ -112,11 +119,13 @@ def test_main_interleaves_reps_and_exits_two_on_a_failed_check(monkeypatch, tmp_
         return real(rom, frame_skip, steps)
 
     monkeypatch.setattr(bep, "bench_single_env", spy)
-    assert bep.main(["--reps", "5", "--steps", "1"]) == 2
+    monkeypatch.setattr(sys, "argv",
+                        ["bench_emulator_phases.py", "--reps", "5", "--steps", "1"])
+    assert bep.main() == 2
     # Reps outer, configs inner: drift is spread over all three configs.
     assert order == [1, 16, 64] * 5
     assert "FAIL" in capsys.readouterr().out
 
     monkeypatch.setattr(bep, "bench_single_env", _fake_env({1: T1, 16: T16, 64: T64}))
-    assert bep.main(["--reps", "5", "--steps", "1"]) == 0
+    assert bep.main() == 0
     assert "PASS" in capsys.readouterr().out

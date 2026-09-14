@@ -225,19 +225,19 @@ def format_report(r: dict, rom: str) -> str:
     return "\n".join(lines)
 
 
-def main(argv=None) -> int:
+def main() -> int:
+    box_lock.guard("bench_emulator_phases")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--reps", type=int, default=5,
                     help="measurements per config (default 5, minimum 2)")
     ap.add_argument("--steps", type=int, default=400,
                     help="env steps per measurement (default 400)")
-    args = ap.parse_args(argv)
+    args = ap.parse_args()
     if args.reps < 2:
         print("--reps must be at least 2: one sample has no interval",
               file=sys.stderr)
         return 1
 
-    box_lock.guard("bench_emulator_phases")
     rom = str(_REPO / "roms" / "zelda.nes")
     if not Path(rom).exists():
         print(f"ROM not found: {rom}", file=sys.stderr)
