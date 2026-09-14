@@ -3,7 +3,7 @@
         test-fast selftest-learning demo gui setup-check setup-game \
         ppu_layout_check ppu-batch-profile rust-check unsafe-inventory-check \
         clear-lint mechanism-check purity-check probe-purity box-free \
-        pool-test extension-fresh-check
+        pool-test extension-fresh-check self-matching-wait-check
 
 help:
 	@echo "NES-Evolve Makefile targets:"
@@ -46,6 +46,10 @@ help:
 	@echo "    make adoption-check    - registry keys zero configs set, against the"
 	@echo "                             committed docs/adoption_inert_allowlist.txt;"
 	@echo "                             a make test prerequisite"
+	@echo "    make self-matching-wait-check"
+	@echo "                           - refuse a scripts/*.sh or *.py wait loop that"
+	@echo "                             polls pgrep -f or ps | grep with a pattern the"
+	@echo "                             waiter itself carries; a make test prerequisite"
 	@echo "    make probe-purity      - re-measure unwitnessed reward bytes (DO-10 hash-pinned receipt)"
 	@echo "    make selftest-learning - real-loop guard: vanilla_ppo learns SMB (~25s)"
 	@echo "    make selftest          - GUI widget construction (headless)"
@@ -247,9 +251,20 @@ census-selftest:
 extension-fresh-check:
 	@.venv/bin/python scripts/check_extension_fresh.py
 
+# A wait loop in scripts/ that polls `pgrep -f <word>` or `ps | grep
+# <word>` with the word spelled out matches its own shell, or its own
+# grep, or any monitor that quotes it, and reads a quiet box as busy
+# until it is killed (MISTAKES.md 2026-09-08 and 2026-09-09, the same
+# mechanism in two files). The 2026-09-08 fix reached one script; this
+# scan reads every scripts/*.sh and *.py and names the file and line.
+# Fix: bracket one character of the pattern, or wait on a pid file,
+# `box_lock.py wait`, or `proc_shape.py busy`.
+self-matching-wait-check:
+	@.venv/bin/python scripts/check_self_matching_wait.py
+
 # pool-test runs last among the prerequisites: it is the only one that
 # compiles and runs the whole crate, so the cheap refusals come first.
-test: box-free rust-check extension-fresh-check unsafe-inventory-check clear-lint purity-check mistakes-check adoption-check pool-test
+test: box-free rust-check extension-fresh-check unsafe-inventory-check self-matching-wait-check clear-lint purity-check mistakes-check adoption-check pool-test
 	. .venv/bin/activate && pytest tests/ -q --timeout=120
 
 test-fast: box-free

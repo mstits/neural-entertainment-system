@@ -88,7 +88,7 @@ LIGHT_MAKE_TARGETS = {
     "help", "scoreboard", "clean", "engine", "engine-check",
     "provenance-check", "mistakes-check", "clear-lint", "mechanism-check",
     "unsafe-inventory-check", "adoption-check", "extension-fresh-check",
-    "lineage-check",
+    "self-matching-wait-check", "lineage-check",
     "worktree-census", "git-safe-selftest", "census-selftest", "box-free",
 }
 

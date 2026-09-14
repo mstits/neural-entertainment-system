@@ -18,6 +18,12 @@ target, and each of these tests fails the moment its wiring is undone:
          refuses when nes_core/src is newer than the installed .so.
   BL-49  `adoption-check`: scripts/check_adoption.py --gate, the inert
          registry-key census against docs/adoption_inert_allowlist.txt.
+  BL-35  `self-matching-wait-check`: scripts/check_self_matching_wait.py,
+         the static scan of scripts/*.sh and *.py for a wait loop that
+         polls pgrep -f or ps | grep with a pattern the waiter carries.
+         tests/test_check_self_matching_wait.py seeds the shape and
+         holds the scan to naming the file and line; this file holds
+         `make test` to running it.
 
 Nothing here runs make, cargo or the scripts: the Makefile is parsed as
 text, so this file is safe on a box that holds the lock.
@@ -192,3 +198,25 @@ def test_adoption_check_runs_the_gate_against_the_committed_allowlist():
 def test_adoption_check_is_phony_and_in_help():
     assert "adoption-check" in _phony_targets()
     assert "make adoption-check" in _help_text()
+
+
+# --------------------------------------------------------------- BL-35
+
+
+def test_make_test_scans_for_the_self_matching_wait():
+    assert "self-matching-wait-check" in _rule_prerequisites("test"), (
+        "`make test` no longer runs `self-matching-wait-check`, so a wait "
+        "loop that polls the process table with its own pattern lands "
+        "unseen, the shape MISTAKES.md carries twice in two days (BL-35)"
+    )
+
+
+def test_self_matching_wait_check_runs_the_scanner():
+    recipe = _rule_recipe("self-matching-wait-check")
+    assert "scripts/check_self_matching_wait.py" in recipe
+    assert (REPO / "scripts" / "check_self_matching_wait.py").is_file()
+
+
+def test_self_matching_wait_check_is_phony_and_in_help():
+    assert "self-matching-wait-check" in _phony_targets()
+    assert "make self-matching-wait-check" in _help_text()
