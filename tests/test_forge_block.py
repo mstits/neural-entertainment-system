@@ -3072,3 +3072,80 @@ def test_block_receipt_killed_mid_write_is_never_half_on_disk(
     assert torn and torn[0] != path
     after = json.loads(path.read_text())
     assert after == before, "a torn rewrite reached the receipt a reader opens"
+
+
+def test_receipt_write_failure_leaves_no_index_row(tmp_path, monkeypatch):
+    """BL-63. ``run_block`` writes the receipt first and the index row
+    second, so a block whose receipt write fails leaves no index row:
+    an index row always has a receipt behind it. Before this the row
+    went down first, inside ``try/except OSError: pass``, and a disk
+    that filled between the two writes left a row in ``blocks.jsonl``
+    pointing at a receipt that did not exist, with the night halted
+    ``block_runner_raised`` and the grant slot spent.
+
+    The failure is injected at ``write_json_atomic``, the one disk
+    write the receipt goes through, as the ``ENOSPC`` the finding names.
+    The same block then runs again with the injection lifted, as the
+    control that proves the row is written at all on the clean path
+    and names the receipt that is on disk.
+
+    Revert-verify: put the index append back above ``_finish`` and the
+    first assertion fails by name, one row in ``blocks.jsonl`` for a
+    block with no ``block_receipt.json``.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+
+    def disk_full(path, obj):
+        raise OSError(28, "No space left on device", str(path))
+
+    monkeypatch.setattr(block_module, "write_json_atomic", disk_full)
+    with pytest.raises(OSError) as raised:
+        _twenty_minute_block(tmp_path, "nospc", attended_log=log,
+                             block_index=index)
+    assert raised.value.errno == 28
+    assert not (tmp_path / "out_nospc" / "block_receipt.json").exists()
+    assert not index.exists() or index.read_text() == "", (
+        "an index row was written for a block with no receipt:\n"
+        + index.read_text())
+
+    monkeypatch.undo()
+    receipt = _twenty_minute_block(tmp_path, "clean", attended_log=log,
+                                   block_index=index)
+    receipt_file = tmp_path / "out_clean" / "block_receipt.json"
+    assert receipt_file.exists()
+    rows = [json.loads(line) for line in index.read_text().splitlines()]
+    assert [r["block"] for r in rows] == ["cyc-clean"]
+    assert rows[0]["receipt_path"] == str(receipt_file)
+    assert rows[0]["grant_entry"] == GRANT_ENTRY
+    assert round(rows[0]["run_lock_hours"], 4) == receipt["run_lock_hours"]
+
+
+def test_index_append_failure_is_not_swallowed(tmp_path, monkeypatch):
+    """BL-63, the other half. An index write that fails propagates out
+    of ``run_block`` with the receipt already on disk, instead of being
+    dropped by ``except OSError: pass`` with no field anywhere saying
+    the block has no durable row. The driver's ``block_runner_raised``
+    halt then lands on a block whose receipt a person can read.
+
+    Revert-verify: wrap the ``append_block_index`` call at the end of
+    ``run_block`` in ``try/except OSError: pass`` again and
+    ``pytest.raises`` fails by name, the block returning complete with
+    no row and no error.
+    """
+    log = tmp_path / "attended.jsonl"
+    index = tmp_path / "blocks.jsonl"
+
+    def unwritable_index(index_path, **kwargs):
+        raise OSError(30, "Read-only file system", str(index_path))
+
+    monkeypatch.setattr(block_module, "append_block_index", unwritable_index)
+    with pytest.raises(OSError) as raised:
+        _twenty_minute_block(tmp_path, "rofs", attended_log=log,
+                             block_index=index)
+    assert raised.value.errno == 30
+    on_disk = json.loads(
+        (tmp_path / "out_rofs" / "block_receipt.json").read_text())
+    assert on_disk["stop"] == "budget" and on_disk["aborted"] is False
+    assert on_disk["cycle_id"] == "cyc-rofs"
+    assert not index.exists()

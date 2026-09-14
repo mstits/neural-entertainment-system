@@ -1167,7 +1167,7 @@ def resolve_attended_hours(attended_log: Path, *, block: str,
 
     Machine hours come from the block index ``run_block`` appends to,
     with ``machine_hours`` overriding it for the block being written
-    right now, whose index row may not exist if the file is unwritable.
+    right now, whose index row is not written until its receipt is.
     A covered id the index has never heard of contributes zero to the
     denominator of the share, which makes this block's share LARGER and
     its ratio SMALLER -- the conservative direction, and unreachable
@@ -1910,23 +1910,10 @@ def run_block(
     # the ratio printed beside them.
     rl_hours = (run_lock_hours_fn() if run_lock_hours_fn is not None
                else (wall_clock_fn() - t_start) / 3600.0)
-    # The index row goes down before the log is read, so that the
-    # declaration a person writes after this batch can name this block
-    # at all, and so proration has this block's machine hours. It
-    # carries `grant_entry`, which by here is the anchor
-    # `_grant_anchor_present` found in CLAIMS.md -- a block with no
-    # anchor was refused long before this line, so no index row this
-    # function writes can be unscoped. An unwritable index costs the
-    # block its durable row and not its receipt, which is why the hours
-    # AND the grant are passed to the reader too.
-    try:
-        append_block_index(
-            block_index, block=str(cycle_id), run_lock_hours=rl_hours,
-            grant_entry=grant_entry,
-            receipt_path=(str(out_state["dir"] / BLOCK_RECEIPT_NAME)
-                          if out_state["dir"] is not None else None))
-    except OSError:
-        pass
+    # This block's own hours and grant reach the reader directly: its
+    # index row is not on disk yet (it goes down after the receipt, see
+    # the end of this function), and a row for the block being written
+    # is the one thing the index cannot be asked for.
     if attended_hours_fn is not None:
         at_hours, at_source, at_reason = (
             attended_hours_fn(), ATTENDED_SOURCE_OVERRIDE, None)
@@ -1960,4 +1947,21 @@ def run_block(
     # and the grant itself depend on came through untouched.
     receipt["root_state_sha256_after"] = _full_sha_of_file(shared_root_path)
 
-    return _finish(receipt)
+    # Receipt first, index row second, and neither write is caught
+    # (BL-63). The index row used to go down before the receipt inside
+    # `try/except OSError: pass`; a receipt write that then failed
+    # halted the night with the slot spent, an index row on disk and
+    # nothing behind it, and an index write that failed left no trace
+    # at all. In this order a block that fails at the receipt leaves no
+    # index row, so an index row always has a receipt behind it, and a
+    # block that fails at the index has its receipt on disk and raises,
+    # so the driver halts on a block a person can still read. The row
+    # carries `grant_entry`, which by here is the anchor
+    # `_grant_anchor_present` found in CLAIMS.md: a block with no anchor
+    # was refused long before this line, so no index row this function
+    # writes can be unscoped.
+    _finish(receipt)
+    append_block_index(
+        block_index, block=str(cycle_id), run_lock_hours=rl_hours,
+        grant_entry=grant_entry, receipt_path=receipt["receipt_path"])
+    return receipt
