@@ -6,6 +6,32 @@ archive the enforced rules in the project instruction file get audited against.
 Rules below are **drafts, not enforced.** A root cause graduates to an enforced
 one-line invariant only after recurring across 4–5 separate entries.
 
+**What earns an entry** (added 2026-09-13; before this, whether an event got an
+entry depended on which session was writing and whether its prompt said to).
+Five boundaries earn the four-field form (what happened, root cause,
+consequence, prevention), and only these:
+
+1. An incident: something broke or was found broken in live state. Here, a
+   reverted landing, a change in what `make test`'s gate reports, or box-hours
+   lost to a job that should not have started.
+2. A correction landing on already-closed work: a later pass overturns what a
+   closed pass concluded, a banked claim or a signed adjudication included.
+3. A drill completing: a measurement or replay run on purpose to test a claim
+   or a mechanism, `scripts/drill_*.sh` included.
+4. A closeout where something went wrong on the way: the work landed and the
+   process to get there had a defect worth naming.
+5. A session or wave closeout: the end of an overnight run, a workflow wave,
+   or a working session.
+
+A recurrence of a mechanism an entry already names is an incident under 1
+whatever it cost. Below these five, an event gets the one-line form: the
+same heading, `## YYYY-MM-DD [tag] title`, so the tally still counts it, and
+one body line, `- **One line:** what it cost and the rule that would have
+caught it.` A ten-minute slip caught within the minute does not read at the
+depth of a 36-box-hour loss. A session that writes nothing states at its
+close which of the five did not fire, so a quiet day reads differently from a
+skipped one.
+
 **Graduation watch**: DERIVED, not hand-maintained. Verify with
 `.venv/bin/python scripts/mistakes_tally.py`; `--check` fails on drift.
 
@@ -91,6 +117,7 @@ committed inside the log that records it. It is now derived.
 - **Root cause:** The queue was ordered by what was ready to run, not by what a run needs before it can teach anything. A registered run looks like progress on the day it lands its receipts, and an instrument does not.
 - **Consequence:** Five runs whose only readable signal was the primary count; no calibrated witness to say whether a cell had reached a room, no spread to size by, and five arms that were never firing in any of them. All three are now landed, so nothing is redone; the cost is the week.
 - **Prevention (draft):** A new target's first registered run is preceded by, in this order: a one-hour pilot archive, the arms audit on that archive, the witness instruments calibrated on it, and the sd read from it. The registration template carries those four receipts as required fields.
+- **Reconciled (2026-09-13):** The same day's `[process]` entry "Five audit batches over the claims ledger and the README..." names a second cause for the same stalled week, spend going to prose over traces. The two are separate and compound; neither subsumes the other. This entry's ordering defect is why the instruments did not exist before runs 1 to 5 ran; that entry's spend defect is why, once the runs had stalled, the week's reading went to documents instead of archives. Both preventions stand, and the second one is what makes the first bite: a day whose first spend is the archives finds the missing instrument before the next run is queued.
 
 ## 2026-09-09 [inert-treatment] Five arms were inert in every Zelda run this week behind one sentinel latch, twenty-one arms were never armed, and about 640k deep-pool draws were spent on nothing
 
@@ -105,6 +132,7 @@ committed inside the log that records it. It is now derived.
 - **Root cause:** Token spend went where tokens are easy to apply (prose that can be read and rewritten) rather than where the project was stuck (traces that need a hypothesis to read). Audits produce a receipt every hour; trace analysis produces one when it is done.
 - **Consequence:** The public claims are release-clean, which was wanted once. The search's stall was diagnosed on the last day of the week instead of the first, and run 8 and run 9 were chartered before the diagnosis that should shape them.
 - **Prevention (draft):** While a target's primary metric is not moving, the first token spend of a day is on the archives on disk (arms fired, pool state, router and room-graph logs), and prose audits queue behind it. A day's plan names the trace question it will answer before it names the documents it will audit.
+- **Reconciled (2026-09-13):** The same day's `[process]` entry "The instruments that tell a Level 1 run what it reached..." names the earlier cause of the same week: the queue ran registered runs before the instruments they needed. That is an ordering defect and this is a spend defect; they are separate and compound, and neither entry's Prevention replaces the other's. Read together: the runs were queued without their instruments, and when they stalled, the reading that would have found the missing instrument went to prose instead.
 
 ## 2026-09-09 [process] The box waited on an unsigned run, ran the full suite by day, and never used the second machine
 
