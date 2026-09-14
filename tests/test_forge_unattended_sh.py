@@ -74,6 +74,12 @@ DRIVER_FLAGS = ["--grant", "--out", "--stop-file", "--max-blocks"]
 # cycle receipts by exact string match, so this is not cosmetic.
 GRANT_ANCHOR = "CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-08"
 
+# Two `ps -o lstart=` answers, the shape macOS prints. The first is what
+# the driver pid reports while the launch records it; the second is what
+# a process that took the pid over later would report.
+DRIVER_START = "Fri Sep 12 22:04:17 2026"
+LATER_START = "Sun Sep 14 03:51:02 2026"
+
 # Every key forge_unattended_close.sh reads back out of run_record.json.
 # If the launch script stops writing one of these, close either guesses or
 # trips over an empty variable five days later, so the set is pinned here.
@@ -87,6 +93,7 @@ RECORD_KEYS = [
     "caffeinate_bin", "busy_kinds", "box_holder", "preflight_matches",
     "driver_script", "driver_log", "driver_pid_file", "driver_stop_file",
     "driver_summary_file", "driver_argv_file", "processes_file",
+    "driver_pid", "driver_pid_start",
     "sudo_line", "sudo_line_run_by_script",
 ]
 
@@ -169,14 +176,29 @@ exit 0
     # one line. The fixture exercises proc_shape's portability rejoin
     # against a listing that prints newlines raw, which is what
     # `pgrep -fl` did in the 2026-09-08 record.
+    #
+    # `ps -o lstart= -p PID`, which src/utils/run_lock.py runs to
+    # fingerprint a pid, is served from a second table, `ps_lstart`, one
+    # `pid|start time` row per line. A pid with no row prints nothing,
+    # which run_lock reads as "unknown", the same as a real ps that
+    # cannot resolve the pid. A test changes the row between launch and
+    # close to stand in for a pid the kernel has reissued.
     "ps": r"""#!/bin/bash
 printf 'ps %s\n' "$*" >> "$SHIM_LOG"
 pid=""
 prev=""
+want_lstart=false
 for a in "$@"; do
   if [ "$prev" = "-p" ]; then pid="$a"; fi
+  if [ "$a" = "lstart=" ]; then want_lstart=true; fi
   prev="$a"
 done
+if [ "$want_lstart" = "true" ]; then
+  table="$SHIM_DIR/ps_lstart"
+  [ -f "$table" ] || exit 1
+  awk -F'|' -v want="$pid" '$1 == want { print $2 }' "$table"
+  exit 0
+fi
 table="$SHIM_DIR/ps_table"
 [ -f "$table" ] || exit 1
 awk -v want="$pid" '
@@ -360,6 +382,11 @@ def _run_dir(tmp_path: Path) -> Path:
 
 def _record(tmp_path: Path) -> dict:
     return json.loads((_run_dir(tmp_path) / "run_record.json").read_text())
+
+
+def _lstart(shim: Path, pid: int, start: str) -> None:
+    """What `ps -o lstart= -p PID` answers for this pid from now on."""
+    _write(shim / "ps_lstart", "%d|%s\n" % (pid, start))
 
 
 def _reap(pid: int) -> None:
@@ -979,6 +1006,25 @@ def test_launch_writes_a_processes_row_naming_pid_purpose_and_expiry(tmp_path):
     assert "reboot" in row
 
 
+def test_launch_records_the_driver_pids_start_time(tmp_path):
+    """Catches a record that names the driver by pid alone.
+
+    The close script tells the driver from a stranger wearing its pid by
+    the start time src/utils/run_lock.py fingerprints a pid with, so the
+    launch has to read it the same way and write it next to the pid.
+    """
+    shim = _make_shims(tmp_path)
+    repo = _make_repo(tmp_path)
+    _lstart(shim, 4242, DRIVER_START)
+    res = _run(repo / "scripts" / "forge_unattended.sh",
+               _env(repo, shim, tmp_path))
+    assert res.returncode == 0, _all_output(res)
+    record = _record(tmp_path)
+    assert record["driver_pid"] == 4242
+    assert record["driver_pid_start"] == DRIVER_START
+    assert "ps -o lstart= -p 4242" in _log(shim)
+
+
 def test_launch_records_that_it_will_not_resume_after_a_reboot(tmp_path):
     """Catches an ops script that quietly arranges its own restart.
 
@@ -1141,11 +1187,18 @@ def test_check_mode_records_and_starts_nothing(tmp_path):
 # ---------------------------------------------------------------- close
 
 
-def _launched(tmp_path, **env_extra):
-    """A completed launch, ready for the close script to take back."""
+def _launched(tmp_path, driver_start=None, **env_extra):
+    """A completed launch, ready for the close script to take back.
+
+    `driver_start` is what the ps shim reports as the driver pid's start
+    time while the launch records it; None leaves the pid without a
+    fingerprint, which is what an old record looks like.
+    """
     shim = _make_shims(tmp_path)
     repo = _make_repo(tmp_path)
     env = _env(repo, shim, tmp_path, **env_extra)
+    if driver_start is not None:
+        _lstart(shim, int(env["FAKE_DRIVER_PID"]), driver_start)
     res = _run(repo / "scripts" / "forge_unattended.sh", env)
     assert res.returncode == 0, _all_output(res)
     (shim / "shim.log").write_text("")
@@ -1180,10 +1233,8 @@ def test_close_writes_the_stop_file_and_lets_the_driver_finish(tmp_path):
     cannot see the spend.
     """
     pid = _orphan(4)
-    repo, shim, env, run_dir = _launched(tmp_path,
+    repo, shim, env, run_dir = _launched(tmp_path, driver_start=DRIVER_START,
                                          FAKE_DRIVER_PID=str(pid))
-    _write(shim / "ps_table",
-           "%d|caffeinate -i python scripts/forge_grant_driver.py\n" % pid)
     _summary(run_dir, {"blocks_run": 3, "wall_hours": 1.35, "voids": 0})
 
     res = _run(repo / "scripts" / "forge_unattended_close.sh", env,
@@ -1192,6 +1243,7 @@ def test_close_writes_the_stop_file_and_lets_the_driver_finish(tmp_path):
     assert res.returncode == 0, out
     assert (run_dir / "STOP").exists()
     assert "the driver is gone" in out
+    assert "recycled pid" not in out
     assert "blocks: 3" in out
 
 
@@ -1206,9 +1258,8 @@ def test_close_refuses_to_re_enable_while_the_driver_is_still_alive(tmp_path):
     pid = _orphan(60)
     try:
         repo, shim, env, run_dir = _launched(tmp_path,
+                                             driver_start=DRIVER_START,
                                              FAKE_DRIVER_PID=str(pid))
-        _write(shim / "ps_table",
-               "%d|caffeinate -i python scripts/forge_grant_driver.py\n" % pid)
         res = _run(repo / "scripts" / "forge_unattended_close.sh", env,
                    "--poll-secs", "1", "--wait-secs", "3")
         out = _all_output(res)
@@ -1216,7 +1267,7 @@ def test_close_refuses_to_re_enable_while_the_driver_is_still_alive(tmp_path):
         assert (run_dir / "STOP").exists()
         assert "waiting for the driver" in out
         log = _log(shim)
-        assert "ps -p %d" % pid in log
+        assert "ps -o lstart= -p %d" % pid in log
         assert "launchctl enable" not in log
         assert "launchctl bootstrap" not in log
         assert (tmp_path / "runs" / "CURRENT").exists()
@@ -1225,27 +1276,61 @@ def test_close_refuses_to_re_enable_while_the_driver_is_still_alive(tmp_path):
 
 
 def test_close_reads_a_recycled_pid_as_a_finished_driver(tmp_path):
-    """Catches `kill -0` alone deciding whether the driver is alive.
+    """Catches the pid, or the pid plus its command line, deciding
+    whether the driver is alive.
 
     Over 110 hours a pid recycles. A stranger's process wearing the
     driver's old pid would hold the close script at its deadline and
-    leave the engine agent disabled with nothing running.
+    leave the engine agent disabled with nothing running. The stranger
+    here is the worst case for a command-column check: its command line
+    says `forge_grant_driver`, as a shell recalling the launch line or a
+    second manual driver would. Only the start time tells them apart, and
+    the record carries the original's, so the reused pid reads as dead.
     """
     pid = _orphan(60)
     try:
         repo, shim, env, run_dir = _launched(tmp_path,
+                                             driver_start=DRIVER_START,
                                              FAKE_DRIVER_PID=str(pid))
-        _write(shim / "ps_table", "%d|/usr/sbin/cupsd -l\n" % pid)
+        assert _record(tmp_path)["driver_pid_start"] == DRIVER_START
+        _lstart(shim, pid, LATER_START)
+        _write(shim / "ps_table",
+               "%d|caffeinate -i python scripts/forge_grant_driver.py\n" % pid)
         _summary(run_dir, {"blocks_run": 21, "wall_hours": 9.48, "voids": 1})
         res = _run(repo / "scripts" / "forge_unattended_close.sh", env,
                    "--poll-secs", "1", "--wait-secs", "5")
         out = _all_output(res)
         assert res.returncode == 0, out
         assert "recycled pid" in out
-        assert "cupsd" in out
-        assert "ps -p %d" % pid in _log(shim)
+        assert LATER_START in out and DRIVER_START in out
+        assert "the driver is gone (waited 0s)" in out
+        log = _log(shim)
+        assert "ps -o lstart= -p %d" % pid in log
+        assert "command=" not in log
+        assert "launchctl enable" in log
     finally:
         _reap(pid)
+
+
+def test_close_reads_a_pid_with_no_recorded_start_by_the_pid_alone(tmp_path):
+    """Catches the new check refusing to close a run an older launch
+    recorded.
+
+    A record written before the start time was kept has a pid and nothing
+    else. run_lock reads an unknown fingerprint as live, never as a
+    different process, so the close says the pid alone decides and waits
+    for it to go, exactly as it did before.
+    """
+    pid = _orphan(3)
+    repo, shim, env, run_dir = _launched(tmp_path, FAKE_DRIVER_PID=str(pid))
+    assert _record(tmp_path)["driver_pid_start"] == ""
+    _summary(run_dir, {"blocks_run": 1, "wall_hours": 0.4, "voids": 0})
+    res = _run(repo / "scripts" / "forge_unattended_close.sh", env,
+               "--poll-secs", "1", "--wait-secs", "60")
+    out = _all_output(res)
+    assert res.returncode == 0, out
+    assert "no start time for pid %d" % pid in out
+    assert "the driver is gone" in out
 
 
 def test_close_re_enables_and_bootstraps_an_agent_that_was_loaded(tmp_path):

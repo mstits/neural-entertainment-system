@@ -835,6 +835,27 @@ if [ -z "$DRIVER_PID" ]; then
     DRIVER_PID="0"
 fi
 rec_i driver_pid "$DRIVER_PID"
+
+# The pid alone is not identity: over five days it recycles, and the close
+# script has to tell the driver from a stranger wearing its number. The
+# start-time fingerprint is the one src/utils/run_lock.py keeps for its
+# own lockfiles, read through the same function so both sides agree on
+# its shape. Empty means the pid could not be fingerprinted; the close
+# script reads that as "the pid alone decides", never as "a different
+# process".
+DRIVER_PID_START=""
+if [ "$DRIVER_PID" != "0" ]; then
+    DRIVER_PID_START="$("$SYS_PYTHON" - "$REPO" "$DRIVER_PID" <<'PY'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from src.utils.run_lock import pid_start_time
+
+print(pid_start_time(int(sys.argv[2])) or "")
+PY
+)"
+fi
+rec_s driver_pid_start "$DRIVER_PID_START"
 write_processes_file "$DRIVER_PID"
 
 rec_s status "launched"

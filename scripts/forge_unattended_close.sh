@@ -122,7 +122,8 @@ KEYS = [
     "engine_disable_override_before", "engine_disable_override_line",
     "engine_disabled_by_this_run",
     "automatic_install_macos_updates",
-    "driver_pid", "driver_log", "driver_stop_file", "driver_summary_file",
+    "driver_pid", "driver_pid_start", "driver_log", "driver_stop_file",
+    "driver_summary_file",
     "processes_file", "uid",
 ]
 with open(sys.argv[1]) as fh:
@@ -163,29 +164,45 @@ fi
 # ------------------------------------- step 3: wait for it to go away
 #
 # `kill -0` alone is not enough after five days: pids recycle, and a
-# recycled one reads alive. `ps -o command=` on the same pid tells us
-# whether the thing still there is our driver.
+# recycled one reads alive. The launch wrote the driver's start time
+# next to its pid, and src/utils/run_lock.py compares the two the way
+# it does for its own lockfiles: same pid and same start time is the
+# driver, same pid and a different start time is a stranger wearing its
+# number, which is to say the driver is gone. The command column is not
+# consulted: a shell recalling the launch line, or a second manual
+# driver, carries the same words and would read as the original. A
+# record with no start time says so once, and the pid alone decides,
+# which run_lock reads as live until the pid is gone.
+
+if [ -z "$REC_DRIVER_PID_START" ]; then
+    echo "  the record carries no start time for pid $REC_DRIVER_PID," >&2
+    echo "  so a recycled pid cannot be told from the driver; the pid" >&2
+    echo "  alone decides." >&2
+fi
 
 driver_alive() {
     local pid="$1"
     if [ -z "$pid" ] || [ "$pid" = "0" ]; then
         return 1
     fi
-    if ! kill -0 "$pid" 2> /dev/null; then
-        return 1
-    fi
-    local cmd
-    cmd="$(ps -p "$pid" -o command= 2> /dev/null)"
-    case "$cmd" in
-        *forge_grant_driver*) return 0 ;;
-        "")                   return 1 ;;
-        *)
-            echo "  pid $pid is alive but is not the driver:" >&2
-            echo "    $cmd" >&2
-            echo "  reading it as a recycled pid, i.e. the driver is gone." >&2
-            return 1
-            ;;
-    esac
+    "$SYS_PYTHON" - "$REPO" "$pid" "$REC_DRIVER_PID_START" <<'PY'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from src.utils.run_lock import lock_pid_is_live, pid_start_time
+
+pid = int(sys.argv[2])
+recorded = sys.argv[3]
+if lock_pid_is_live(pid, recorded):
+    sys.exit(0)
+now = pid_start_time(pid)
+if recorded and now is not None and now != recorded:
+    print("  pid %d is alive but started at %s, and the driver started"
+          % (pid, now), file=sys.stderr)
+    print("  at %s. Reading it as a recycled pid, i.e. the driver is gone."
+          % recorded, file=sys.stderr)
+sys.exit(1)
+PY
 }
 
 WAITED=0
