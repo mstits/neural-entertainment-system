@@ -154,11 +154,13 @@ KNOWN_TOP_KEYS: frozenset[str] = frozenset({
     "reward_weights", "action_space", "curriculum", "env_spec", "seed",
     "ga_params", "dreamer", "levels", "hysteresis_k", "stop_after_worlds",
     "plr_levels", "tensorboard",
-    # Documentation blocks, not knobs. Nothing under src/ or scripts/
-    # reads either at run time; the purity sweeps and the room-graph
-    # tests read them as records. Registered so a run under
-    # --strict-config is refused only for a key nobody reads by design.
-    "quarantined_external_knowledge", "rediscovered_addresses",
+    # A documentation block, not a knob: nothing under src/ or scripts/
+    # reads it at run time; the room-graph tests read it as a record.
+    # Registered so a run under --strict-config is not refused for
+    # carrying it. The quarantine blocks are the other documentation
+    # convention and are deliberately NOT registered; see
+    # QUARANTINE_PREFIX below.
+    "rediscovered_addresses",
 })
 
 # Sub-keys of `solve` (go_explore_solve.py's GenericGame). Seeded
@@ -289,18 +291,38 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
     return warnings
 
 
+# A top-level key with this prefix is a quarantine block: external
+# knowledge a profile records so that nothing consumes it. The purity
+# tests hold that no source file reads such a block and that its key is
+# never registered, so the validator keeps reporting it as silently
+# ignored, which is the status it should advertise. Under strict that
+# notice is not a refusal: a registered run may carry the block, and a
+# misspelled knob beside it is still refused by name.
+QUARANTINE_PREFIX = "quarantined_"
+
+
+def _quarantine_notices(profile: dict[str, Any], warnings: list[str]) -> list[str]:
+    keys = [k for k in profile
+            if isinstance(k, str) and k.startswith(QUARANTINE_PREFIX)]
+    return [w for w in warnings if any(f"{k!r}" in w for k in keys)]
+
+
 def check_profile(profile: dict[str, Any], *, strict: bool = False,
                   logger=None) -> list[str]:
     """Validate and surface warnings (log.warning), or raise in strict.
 
     Returns the warning list. The trainer launcher calls this at startup
-    so a misspelled knob is loud instead of silent.
+    so a misspelled knob is loud instead of silent. A quarantine block
+    (QUARANTINE_PREFIX) is reported and never refused.
     """
     warnings = validate_profile(profile)
     if warnings:
         msg = "profile schema: " + "; ".join(warnings)
         if strict:
-            raise ConfigSchemaError(msg)
+            notices = _quarantine_notices(profile, warnings)
+            refusals = [w for w in warnings if w not in notices]
+            if refusals:
+                raise ConfigSchemaError("profile schema: " + "; ".join(refusals))
         if logger is not None:
             logger.warning("[config] %s", msg)
         else:

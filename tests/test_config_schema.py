@@ -241,18 +241,19 @@ def test_solve_typo_is_flagged():
     assert any("no_clear_predicat" in w for w in validate_profile(prof))
 
 
-def test_documentation_blocks_pass_strict_and_a_misspelling_is_named():
-    """`quarantined_external_knowledge` and `rediscovered_addresses` are
-    records the purity sweeps and the room-graph tests read; no runtime
-    path consumes them. Registered so the forge's --strict-config launch
-    of a profile that carries one is not refused, while a misspelling
-    of the block is still refused by name (BL-52)."""
-    prof = {"name": "x",
-            "quarantined_external_knowledge": {"q_boss": "0x01A9"},
+def test_a_quarantine_block_is_reported_under_strict_but_not_refused():
+    """A top-level key with the quarantine prefix is a documentation
+    block by convention: the purity tests hold it unregistered and unread,
+    so the validator keeps reporting it as silently ignored, and strict
+    does not refuse a registered run for carrying it. A misspelled knob
+    beside it is still refused by name (BL-52, corrected 2026-09-13)."""
+    prof = {"name": "x", "quarantined_notes": {"q_boss": "0x01A9"},
             "rediscovered_addresses": [{"addr": "0x0010"}]}
-    assert validate_profile(prof) == []
-    check_profile(prof, strict=True)
+    warnings = check_profile(prof, strict=True)
+    assert any("quarantined_notes" in w and "silently ignored" in w
+               for w in warnings)
+    assert not any("rediscovered_addresses" in w for w in warnings)
 
-    typo = {"name": "x", "quarantined_external_knowlege": {}}
-    with pytest.raises(ConfigSchemaError, match="quarantined_external_knowlege"):
+    typo = {"name": "x", "quarantined_notes": {}, "reinforc": {"lr": 1}}
+    with pytest.raises(ConfigSchemaError, match="reinforc"):
         check_profile(typo, strict=True)
