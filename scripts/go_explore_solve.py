@@ -294,6 +294,41 @@ def check_state_sidecar(state_path, flags) -> bool:
     return False
 
 
+def atomic_write(path, write, *, mode: str = "wb") -> None:
+    """Write a flush sidecar the way GoExploreArchive.save writes
+    archive.pkl: into a `.tmp` sibling, fsync, then os.replace onto the
+    final name. A kill or ENOSPC mid-write leaves the previous good file
+    where the reader expects it instead of a torn one.
+
+    `write` gets the open file and does the actual serialisation, so a
+    multi-GB pickle streams straight to disk rather than through a bytes
+    object. The tmp is removed if `write` raises; the final path is never
+    touched until the tmp is complete.
+
+    traces.pkl, roots.json and stasis.json all go through here. Before
+    this landed they were written straight to their final path in the
+    same method that wrote archive.pkl atomically, so a hard kill during
+    flush left a good archive next to a trajectory record the resume path
+    could not unpickle (ddia on checkpoints, 2026-09-13)."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, mode) as f:
+            write(f)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass  # best effort; the rename below still lands a whole file
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
+
+
 def stamp_stats_provenance(archive_path, provenance: dict,
                            key_config: dict | None = None) -> None:
     """Merge run provenance into the archive's stats sidecar.
@@ -9297,17 +9332,22 @@ class Solver:
         self.archive.save(self.out / "archive.pkl")
         stamp_stats_provenance(self.out / "archive.pkl", self.provenance,
                                self.key_config())
-        with open(self.out / "traces.pkl", "wb") as f:
-            pickle.dump(self.traces, f, protocol=pickle.HIGHEST_PROTOCOL)
-        (self.out / "roots.json").write_text(json.dumps(self.roots, indent=2) + "\n")
+        atomic_write(
+            self.out / "traces.pkl",
+            lambda f: pickle.dump(self.traces, f,
+                                  protocol=pickle.HIGHEST_PROTOCOL))
+        roots_text = json.dumps(self.roots, indent=2) + "\n"
+        atomic_write(self.out / "roots.json",
+                     lambda f: f.write(roots_text), mode="w")
         # TERMINAL-STASIS RECEIPT, written whether the signal armed or not.
         # A run that DECLINED to arm and a run that armed and never fired
         # are different facts about the search, and D1 went a whole
         # onboarding wave unnoticed because no artifact recorded either
         # one. The block carries the calibration it earned (or the measured
         # reason it refused) alongside the counters.
-        (self.out / "stasis.json").write_text(
-            json.dumps(self.stasis_stats(), indent=2) + "\n")
+        stasis_text = json.dumps(self.stasis_stats(), indent=2) + "\n"
+        atomic_write(self.out / "stasis.json",
+                     lambda f: f.write(stasis_text), mode="w")
         # The intern table travels with the archive (§2 persistence):
         # ordinals embedded in the flushed keys are meaningless without
         # it, and _resume_room_index refuses a resume that lacks it.
@@ -9366,10 +9406,13 @@ class Solver:
                     "alias_ratio": round(p.alias_ratio, 3),
                     "interaction_blind": p.interaction_blind,
                 }
-            with open(self.out / "traces.pkl", "wb") as f:
-                pickle.dump(traces_snapshot, f, protocol=pickle.HIGHEST_PROTOCOL)
-            (self.out / "roots.json").write_text(
-                json.dumps(roots_snapshot, indent=2) + "\n")
+            atomic_write(
+                self.out / "traces.pkl",
+                lambda f: pickle.dump(traces_snapshot, f,
+                                      protocol=pickle.HIGHEST_PROTOCOL))
+            roots_text = json.dumps(roots_snapshot, indent=2) + "\n"
+            atomic_write(self.out / "roots.json",
+                         lambda f: f.write(roots_text), mode="w")
             # RoomIndex serializes a coherent snapshot under its own
             # lock (append-only + to_json holds it), so the background
             # flush needs no extra coordination with the hot loop.

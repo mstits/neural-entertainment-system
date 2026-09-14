@@ -13,6 +13,7 @@ import ast
 import contextlib
 import copy
 import json
+import pickle
 import sys
 from pathlib import Path
 from types import MethodType, SimpleNamespace
@@ -24,6 +25,7 @@ from scripts.go_explore_solve import (
     GenericGame,
     Solver,
     apply_hw_flags,
+    atomic_write,
     available_hw_flags,
     band_cell_count,
     band_growth_stalled,
@@ -4223,3 +4225,161 @@ def test_t4_lex_yield_actually_discriminates_among_wall_states():
     real_count = _armed(0.0, "count")
     ratio_count = _decile_ratio(real_count, merit, keys)
     assert ratio_count >= 1.5, f"count arm decile ratio too small: {ratio_count}"
+
+
+# ---------------------------------------------------------------------
+# BL-39: the flush sidecars land atomically, like archive.pkl.
+#
+# Before this, flush() wrote archive.pkl through tmp + fsync + rename and
+# then wrote traces.pkl, roots.json and stasis.json straight to their
+# final paths. A kill between the archive write and the sidecar write
+# left a good archive beside a torn traces.pkl, and the resume path
+# (`pickle.load` on prev / "traces.pkl") fails on the torn file. The gate
+# is a kill injected at exactly that point, driven through the REAL
+# Solver.flush and Solver._flush_async_qos on a duck-typed solver, with
+# the directory then loaded the way --resume-archive loads it.
+
+
+class _KilledMidWrite(RuntimeError):
+    pass
+
+
+def _tear_traces_dump(monkeypatch) -> None:
+    # pickle.dump writes half the stream and dies whenever the target is
+    # traces.pkl (final path or its .tmp), and behaves normally for every
+    # other file, so the archive write before it lands whole. From the
+    # filesystem's point of view this is what SIGKILL mid-dump leaves.
+    real_dump = pickle.dump
+
+    def torn(obj, f, protocol=None, **kw):
+        if "traces.pkl" not in Path(f.name).name:
+            return real_dump(obj, f, protocol=protocol, **kw)
+        data = pickle.dumps(obj, protocol=protocol)
+        f.write(data[: max(1, len(data) // 2)])
+        raise _KilledMidWrite("killed mid traces.pkl write")
+
+    monkeypatch.setattr(pickle, "dump", torn)
+
+
+class _WholeArchive:
+    # Stands in for GoExploreArchive.save in the synchronous flush test:
+    # the archive write is not under test there, only what its neighbours
+    # do after it lands.
+    def __init__(self) -> None:
+        self.saves = 0
+
+    def save(self, path) -> None:
+        self.saves += 1
+        Path(path).write_bytes(pickle.dumps({"save": self.saves}))
+
+
+def _flush_solver(tmp_path, *, traces: dict, roots: dict) -> SimpleNamespace:
+    return SimpleNamespace(
+        _flush_thread=None,
+        archive=_WholeArchive(),
+        out=tmp_path,
+        provenance={},
+        key_config=lambda: {},
+        traces=traces,
+        roots=roots,
+        stasis_stats=lambda: {"armed": False, "fired": 0},
+        room_index=None,
+        game=SimpleNamespace(cell_fn=lambda ram: (0,)),
+        args=SimpleNamespace(seed=0),
+        gate_mode="off",
+    )
+
+
+def _resume_load(out: Path) -> dict:
+    # The exact shape of the resume read at Solver.explore (prev / "traces.pkl").
+    with open(out / "traces.pkl", "rb") as f:
+        return pickle.load(f)
+
+
+def _tmp_leftovers(out: Path) -> list[str]:
+    return sorted(p.name for p in out.glob("*.tmp"))
+
+
+def test_atomic_write_keeps_the_previous_file_when_the_writer_dies(tmp_path):
+    target = tmp_path / "roots.json"
+    target.write_text("{\"good\": 1}\n")
+
+    def half_then_die(f):
+        f.write("{\"bad\": ")
+        raise _KilledMidWrite("killed mid write")
+
+    with pytest.raises(_KilledMidWrite):
+        atomic_write(target, half_then_die, mode="w")
+    assert target.read_text() == "{\"good\": 1}\n"
+    assert _tmp_leftovers(tmp_path) == []
+
+    atomic_write(target, lambda f: f.write("{\"good\": 2}\n"), mode="w")
+    assert json.loads(target.read_text()) == {"good": 2}
+    assert _tmp_leftovers(tmp_path) == []
+
+
+def test_flush_writes_the_three_sidecars_and_leaves_no_tmp_behind(tmp_path):
+    solver = _flush_solver(tmp_path, traces={"k": [1, 2]}, roots={"r": 1})
+    Solver.flush(solver)
+    assert _resume_load(tmp_path) == {"k": [1, 2]}
+    assert json.loads((tmp_path / "roots.json").read_text()) == {"r": 1}
+    assert json.loads((tmp_path / "stasis.json").read_text())["armed"] is False
+    assert _tmp_leftovers(tmp_path) == []
+
+
+def test_flush_killed_between_archive_and_traces_leaves_a_resumable_dir(
+        tmp_path, monkeypatch):
+    solver = _flush_solver(tmp_path, traces={"k": [1, 2]}, roots={"r": 1})
+    Solver.flush(solver)
+    before = {name: (tmp_path / name).read_bytes()
+              for name in ("traces.pkl", "roots.json", "stasis.json")}
+
+    # Second flush: the archive lands, then the process dies inside the
+    # traces.pkl dump.
+    solver.traces = {"k": [1, 2, 3]}
+    solver.roots = {"r": 2}
+    _tear_traces_dump(monkeypatch)
+    with pytest.raises(_KilledMidWrite):
+        Solver.flush(solver)
+
+    # The archive write happened (this is the kill point the gate names).
+    assert pickle.loads((tmp_path / "archive.pkl").read_bytes()) == {"save": 2}
+    # Every sidecar is the previous whole file, byte for byte, and the
+    # resume read unpickles it.
+    for name, old in before.items():
+        assert (tmp_path / name).read_bytes() == old, name
+    assert _resume_load(tmp_path) == {"k": [1, 2]}
+    assert json.loads((tmp_path / "roots.json").read_text()) == {"r": 1}
+    assert _tmp_leftovers(tmp_path) == []
+
+
+def test_background_flush_killed_mid_traces_leaves_a_resumable_dir(
+        tmp_path, monkeypatch, capsys):
+    # The background thread's copy of the same shape, driven directly
+    # (no thread) so the injected kill is deterministic. This path saves a
+    # REAL GoExploreArchive first; the torn dump only fires on traces.pkl.
+    solver = _flush_solver(tmp_path, traces={}, roots={})
+    Solver._flush_async_qos(solver, {}, {"k": [1]}, {"r": 1}, (0, 0, 0))
+    assert _resume_load(tmp_path) == {"k": [1]}
+    traces_before = (tmp_path / "traces.pkl").read_bytes()
+
+    def records() -> int:
+        return json.loads((tmp_path / "archive.stats.json").read_text())["records"]
+
+    assert records() == 0
+    _tear_traces_dump(monkeypatch)
+    Solver._flush_async_qos(solver, {}, {"k": [1, 2]}, {"r": 2}, (7, 1, 0))
+    # The failure the thread reports is the injected kill, not something
+    # earlier in the save (a snapshot the real archive cannot serialise
+    # would also print "background flush failed" and never reach the
+    # traces write, which is the wrong test).
+    out = capsys.readouterr().out
+    assert "background flush failed" in out and "killed mid traces.pkl" in out
+    # The archive moved on (its records counter is the second call's);
+    # traces.pkl is the previous whole file and roots.json never reached
+    # its write.
+    assert records() == 7
+    assert (tmp_path / "traces.pkl").read_bytes() == traces_before
+    assert _resume_load(tmp_path) == {"k": [1]}
+    assert json.loads((tmp_path / "roots.json").read_text()) == {"r": 1}
+    assert _tmp_leftovers(tmp_path) == []
