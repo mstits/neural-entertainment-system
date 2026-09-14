@@ -161,7 +161,7 @@ def test_save_winner_overwrites_corrupt_sidecar(tmp_path: Path) -> None:
 def test_save_winner_leaves_no_tmp_files(tmp_path: Path) -> None:
     save_winner(_state(1.0), "mario", 0.5, tmp_path, source_iter=10)
     wdir = tmp_path / "winners"
-    assert not list(wdir.glob("*.tmp"))
+    assert not list(wdir.glob("*.tmp*"))
 
 
 def test_save_winner_stale_but_valid_sidecar_does_not_allow_downgrade(

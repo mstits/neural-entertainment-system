@@ -7,10 +7,12 @@ Trainer or any RL machinery. All functions are pure — they take
 the GA, curriculum, etc. as arguments instead of `self.*`.
 
 Atomicity guarantees that the trainer relies on:
-  * `save_checkpoint_atomic` writes to `<path>.tmp`, fsyncs, then
-    renames over the target. A mid-write Ctrl-C / OOM leaves
-    either the old or the new file visible, never a truncated
-    half-written one.
+  * `save_checkpoint_atomic` writes to `<path>.tmp.<pid>.<uuid>`,
+    fsyncs, then renames over the target. A mid-write Ctrl-C / OOM
+    leaves either the old or the new file visible, never a truncated
+    half-written one. The pid and uuid salt is what keeps two
+    writers sharing a checkpoint dir on distinct tmp inodes; see
+    `_salted_tmp_path`.
   * `archive_previous_run` is best-effort: any failure is logged
     and swallowed — archival must never block training startup.
 
@@ -38,6 +40,7 @@ import logging
 import math
 import os
 import shutil
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -53,6 +56,23 @@ _WINNER_FILENAME = "best.pt"
 _WINNER_META_FILENAME = "best.json"
 
 
+def _salted_tmp_path(path: Path) -> Path:
+    """Per-writer tmp path for the tmp + fsync + rename dance.
+
+    A tmp name derived only from the final name is shared by every
+    writer of that file. Two processes on one checkpoint dir (a
+    crash relaunch racing a manual resume, two consolidate runs
+    pointed at one dir) then open the same inode, torch.save's
+    buffered writes interleave, and whichever os.replace lands last
+    promotes the torn blob to the canonical name. Salting with the
+    pid and a uuid fragment gives each writer its own inode, the
+    same fix `checkpoint_manager.save_iter` carries.
+    """
+    return path.with_suffix(
+        f"{path.suffix}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    )
+
+
 def save_checkpoint_atomic(
     path: Path,
     ga: Any,
@@ -61,11 +81,12 @@ def save_checkpoint_atomic(
 ) -> None:
     """Atomic-write a GA checkpoint + curriculum.json.
 
-    Uses `<path>.tmp` + fsync + rename for the GA file, same dance
-    for `curriculum.json` in `checkpoint_dir`. Either both writes
-    succeed atomically or both leave the old state intact.
+    Uses a per-writer `<path>.tmp.<pid>.<uuid>` + fsync + rename for
+    the GA file, same dance for `curriculum.json` in `checkpoint_dir`.
+    Either both writes succeed atomically or both leave the old state
+    intact.
     """
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path = _salted_tmp_path(path)
     ga.save_checkpoint(str(tmp_path))
     try:
         fd = os.open(str(tmp_path), os.O_RDONLY)
@@ -80,7 +101,7 @@ def save_checkpoint_atomic(
     os.replace(str(tmp_path), str(path))
 
     curr_path = checkpoint_dir / "curriculum.json"
-    curr_tmp = curr_path.with_suffix(curr_path.suffix + ".tmp")
+    curr_tmp = _salted_tmp_path(curr_path)
     with open(curr_tmp, "w") as f:
         json.dump(curriculum.state_dict(), f)
         f.flush()
@@ -379,7 +400,9 @@ def save_winner(
 
     Excluded from rotation by construction: the file lives in `winners/`,
     which `rotate_old_checkpoints` skips. Atomic tmp+fsync+rename for both
-    files so an interrupted save leaves the previous winner intact.
+    files so an interrupted save leaves the previous winner intact; the
+    tmp names are per-writer (`_salted_tmp_path`) so two savers on one
+    `out_dir` can never interleave onto a shared tmp inode.
 
     `best.pt` and `best.json` are written via two independent atomic
     renames (pt first, then the sidecar) rather than one transaction, so
@@ -460,7 +483,7 @@ def save_winner(
         k: (v.detach().cpu() if hasattr(v, "detach") else v)
         for k, v in net_state.items()
     }
-    tmp_pt = best_path.with_suffix(best_path.suffix + ".tmp")
+    tmp_pt = _salted_tmp_path(best_path)
     torch.save(
         {
             "net_state_dict": cpu_state,
@@ -483,7 +506,7 @@ def save_winner(
         "git_sha": _git_sha(),
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
-    tmp_json = meta_path.with_suffix(meta_path.suffix + ".tmp")
+    tmp_json = _salted_tmp_path(meta_path)
     with open(tmp_json, "w") as f:
         json.dump(meta, f, indent=2)
         f.flush()

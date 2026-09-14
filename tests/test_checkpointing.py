@@ -8,6 +8,7 @@ spinning up a full Trainer.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -51,10 +52,11 @@ def test_save_checkpoint_atomic_uses_tmp_rename(tmp_path: Path) -> None:
         checkpoint_dir=tmp_path,
     )
     assert (tmp_path / "gen_00007.pt").read_bytes() == b"genome-payload"
-    assert not (tmp_path / "gen_00007.pt.tmp").exists()
-    assert not (tmp_path / "curriculum.json.tmp").exists()
-    # Verify GA was called against the .tmp path, not the final path.
-    assert ga.calls[0].endswith(".tmp")
+    assert not list(tmp_path.glob("*.tmp*"))
+    # Verify GA was called against a per-writer tmp path, not the
+    # final path.
+    assert ga.calls[0] != str(tmp_path / "gen_00007.pt")
+    assert f"gen_00007.pt.tmp.{os.getpid()}." in ga.calls[0]
 
 
 def test_save_checkpoint_atomic_writes_curriculum_json(tmp_path: Path) -> None:
