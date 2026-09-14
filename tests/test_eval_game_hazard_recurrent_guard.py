@@ -171,3 +171,32 @@ def test_hazard_mask_still_wraps_a_genuine_non_recurrent_checkpoint(
     assert "hazard veto ARMED" in out, (
         "a non-recurrent + hazard_mask run must still arm the veto"
     )
+
+
+def _torn_checkpoint(tmp_path: Path) -> Path:
+    """A winner file cut off mid-write: the first half of a real checkpoint.
+
+    This is what a SIGKILL during a bare torch.save leaves on disk. The
+    zip trailer is gone, so torch.load cannot even find the pickle."""
+    whole = _plain_checkpoint(tmp_path)
+    blob = whole.read_bytes()
+    p = tmp_path / "torn_best.pt"
+    p.write_bytes(blob[: len(blob) // 2])
+    return p
+
+
+def test_torn_winner_file_degrades_eval_with_a_named_status(tmp_path):
+    """The two loads above the winner load already return a status row on
+    failure; the winner load raised straight through. A torn best.pt must
+    come back as a row that names the file, not as an unpickling traceback
+    out of the flagship eval path."""
+    hz = _hazard_ckpt(tmp_path)
+    profile = _profile(tmp_path, hz)
+    torn = _torn_checkpoint(tmp_path)
+
+    result = _run(profile, torn, tmp_path)
+
+    assert result["status"] == "corrupt_checkpoint", result
+    assert result["game"] == "fakegame"
+    assert str(torn) in result["detail"], result["detail"]
+    assert "ckpt_dir" in result

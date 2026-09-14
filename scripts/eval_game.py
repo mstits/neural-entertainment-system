@@ -867,7 +867,21 @@ def eval_one_game(
                 "ckpt_dir": str(ckpt_dir),
             }
 
-    state = torch.load(str(ckpt), map_location="cpu")
+    # Same guard the two loads above carry. The winner file is written by
+    # the trainer while eval may read it, and a save cut off by a kill or
+    # a full disk leaves a torn blob; that must come back as a status row
+    # that names the file, never as an unpickling traceback. torch.load
+    # raises a different type per corruption (RuntimeError, EOFError,
+    # UnpicklingError, BadZipFile), so the catch is broad on purpose.
+    try:
+        state = torch.load(str(ckpt), map_location="cpu")
+    except Exception as load_err:
+        return {
+            "game": game,
+            "status": "corrupt_checkpoint",
+            "detail": f"{ckpt}: {type(load_err).__name__}: {load_err}",
+            "ckpt_dir": str(ckpt_dir),
+        }
     # CPU device: eval is deliberately CPU-only so the cold probe can
     # subprocess it without perturbing the trainer's MPS context/RNG.
     device = torch.device("cpu")
