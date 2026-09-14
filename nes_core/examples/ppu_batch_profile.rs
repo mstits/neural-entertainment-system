@@ -8,7 +8,9 @@
 //! the per-class histogram and the resulting batchable fraction — the
 //! share of visible lines a scanline-granular `advance` (Rung 1/2/3)
 //! could fast-forward in closed form. These numbers validate or refute
-//! the Rung 1-2 gain projections.
+//! the Rung 1-2 gain projections, so they are measured over PROF_REPS
+//! consecutive windows and printed as mean and sample sd across the
+//! windows: one window's count says nothing about how stable it is.
 //!
 //! Build + run (the feature is required — a plain build prints a hint):
 //!   cargo run --release --features ppu_batch_stats \
@@ -18,7 +20,8 @@
 //!   PROF_ROM    = path to the .nes ROM (required in practice)
 //!   PROF_STATE  = path to an NCST start state, or "none"/unset for
 //!                 power-on (a longer warm-up is used then)
-//!   PROF_FRAMES = visible frames to measure (default 900)
+//!   PROF_FRAMES = visible frames per measurement window (default 900)
+//!   PROF_REPS   = measurement windows, run back to back (default 5)
 //!   PROF_FS     = frame_skip cadence for the skip-render loop (16)
 //!   PROF_WARM   = warm-up frames before the measurement window
 //!                 (default 120 with a state, 400 without)
@@ -89,6 +92,22 @@ mod imp {
         }
     }
 
+    /// Mean and sample standard deviation (n - 1) of one value per window.
+    fn mean_sd(xs: &[f64]) -> (f64, f64) {
+        let n = xs.len() as f64;
+        let mean = xs.iter().sum::<f64>() / n;
+        let sd = if xs.len() > 1 {
+            (xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)).sqrt()
+        } else {
+            0.0
+        };
+        (mean, sd)
+    }
+
+    fn fmt_list(xs: &[f64]) -> String {
+        xs.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" ")
+    }
+
     pub fn run() {
         let rom = std::env::var("PROF_ROM")
             .unwrap_or_else(|_| "roms/Super Mario Bros. (World).nes".into());
@@ -107,6 +126,11 @@ mod imp {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(if have_state { 120 } else { 400 });
+        let reps: usize = std::env::var("PROF_REPS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(5)
+            .max(1);
 
         let bytes = std::fs::read(&rom).unwrap_or_else(|e| panic!("read rom {rom}: {e}"));
         let cart = Cartridge::load(&mut std::io::Cursor::new(bytes)).expect("ines");
@@ -126,14 +150,21 @@ mod imp {
 
         // Measure the skip-render workload: skip on all but the last
         // frame of each frame_skip batch (the trainer / spectator path).
-        nes.ppu.reset_batch_stats();
-        for i in 0..frames {
-            let is_last = (i % fs) == fs - 1;
-            advance_one_frame(&mut nes, &mut video_buf, &mut audio, &mut target, !is_last);
+        // One window is one sample; `reps` windows run back to back on
+        // the same warmed-up machine and the spread across them is what
+        // says whether the fraction is stable.
+        let mut windows: Vec<ppu::PpuBatchStats> = Vec::with_capacity(reps);
+        for _ in 0..reps {
+            nes.ppu.reset_batch_stats();
+            for i in 0..frames {
+                let is_last = (i % fs) == fs - 1;
+                advance_one_frame(&mut nes, &mut video_buf, &mut audio, &mut target, !is_last);
+            }
+            windows.push(nes.ppu.batch_stats());
         }
 
-        let s = nes.ppu.batch_stats();
-        let v = s.visible_lines;
+        let total_frames: u64 = windows.iter().map(|s| s.frames).sum();
+        let v: u64 = windows.iter().map(|s| s.visible_lines).sum();
 
         println!("== ppu_batch_profile (Rung-0 batchable fraction) ==");
         println!("rom:    {rom}");
@@ -142,38 +173,49 @@ mod imp {
             if have_state { state.as_str() } else { "(power-on)" }
         );
         println!(
-            "frames: {} measured ({} visible scanlines; fs={fs}, warm={warm})",
-            s.frames, v
+            "frames: {total_frames} measured over {reps} windows of {frames} \
+             ({v} visible scanlines; fs={fs}, warm={warm})"
         );
         println!();
         println!(
-            "  {:<26} {:>12} {:>9} {:>10}",
-            "event class", "lines", "%visible", "per-frame"
+            "  {:<26} {:>12} {:>9} {:>8} {:>10}",
+            "event class", "lines", "%visible", "sd", "per-frame"
         );
-        let row = |name: &str, n: u64| {
-            let pf = if s.frames == 0 { 0.0 } else { n as f64 / s.frames as f64 };
-            println!("  {name:<26} {n:>12} {:>8.2}% {pf:>10.2}", pct(n, v));
+        // Per class: lines summed over all windows, %visible as mean and
+        // sample sd across windows, per-frame from the summed counts.
+        let row = |name: &str, get: fn(&ppu::PpuBatchStats) -> u64| {
+            let n: u64 = windows.iter().map(|s| get(s)).sum();
+            let pf = if total_frames == 0 { 0.0 } else { n as f64 / total_frames as f64 };
+            let per_window: Vec<f64> =
+                windows.iter().map(|s| pct(get(s), s.visible_lines)).collect();
+            let (mean, sd) = mean_sd(&per_window);
+            println!("  {name:<26} {n:>12} {mean:>8.2}% {sd:>8.2} {pf:>10.2}");
         };
-        row("mid-line MMIO (any)", s.lines_mmio);
-        row("  -- $2000-7 reg write", s.lines_reg_write);
-        row("  -- $2002 status read", s.lines_status_read);
-        row("  -- rendering toggle", s.lines_render_toggle);
-        row("sprite-0 pre-hit line", s.lines_sprite0_prehit);
-        row("sprite-overflow line", s.lines_overflow);
-        row("A12 scanline-IRQ line", s.lines_a12);
-        row("mapper write (non-block)", s.lines_mapper_write);
+        row("mid-line MMIO (any)", |s| s.lines_mmio);
+        row("  -- $2000-7 reg write", |s| s.lines_reg_write);
+        row("  -- $2002 status read", |s| s.lines_status_read);
+        row("  -- rendering toggle", |s| s.lines_render_toggle);
+        row("sprite-0 pre-hit line", |s| s.lines_sprite0_prehit);
+        row("sprite-overflow line", |s| s.lines_overflow);
+        row("A12 scanline-IRQ line", |s| s.lines_a12);
+        row("mapper write (non-block)", |s| s.lines_mapper_write);
         println!();
-        println!("  HEADLINE — batchable fraction (visible lines a slice could fast-forward):");
         println!(
-            "    strict  (Rung 1; A12 -> per-dot)   {:>12} / {v}  = {:>6.2}%",
-            s.lines_batchable_strict,
-            pct(s.lines_batchable_strict, v)
+            "  HEADLINE, batchable fraction (visible lines a slice could fast-forward), \
+             mean and sd over {reps} windows:"
         );
-        println!(
-            "    horizon (Rung 2/3; A12 batched)    {:>12} / {v}  = {:>6.2}%",
-            s.lines_batchable_with_a12,
-            pct(s.lines_batchable_with_a12, v)
-        );
+        let headline = |name: &str, get: fn(&ppu::PpuBatchStats) -> u64| {
+            let n: u64 = windows.iter().map(|s| get(s)).sum();
+            let per_window: Vec<f64> =
+                windows.iter().map(|s| pct(get(s), s.visible_lines)).collect();
+            let (mean, sd) = mean_sd(&per_window);
+            println!(
+                "    {name:<34} {n:>12} / {v}  = {mean:>6.2}% sd {sd:.2}  [{}]",
+                fmt_list(&per_window)
+            );
+        };
+        headline("strict  (Rung 1; A12 -> per-dot)", |s| s.lines_batchable_strict);
+        headline("horizon (Rung 2/3; A12 batched)", |s| s.lines_batchable_with_a12);
     }
 }
 

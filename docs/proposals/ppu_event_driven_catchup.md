@@ -4,7 +4,11 @@ Target: `nes_core` on M4 / AArch64, PGO pipeline (`scripts/pgo_build.sh`). Probl
 (measured 2026-07-14): the per-dot PPU state machine costs ~545 µs/frame under
 `skip_render` ≈ 54% of `pool_step`; `Ppu::tick` is entered 82–89k×/frame and **68%
 of PPU-state time is per-cycle dispatch residual** — the cost of *entering* tick and
-running its branch cascade, not leaf work. Goal: advance the PPU in computed slices
+running its branch cascade, not leaf work. The 68% figure and the 545 us/frame
+behind it come from one measurement window; they await the replicated run with an
+interval (BL-54: `scripts/bench_emulator_phases.py --reps`, `PROF_REPS` in
+`nes_core/examples/ppu_batch_profile.rs`) and are quoted here without a tolerance
+until then. Goal: advance the PPU in computed slices
 between observable boundaries. Ceiling: >9% of `pool_step`, likely more, and it may
 unlock CPU bulk batching (inert today at pool scale).
 
