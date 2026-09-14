@@ -108,9 +108,10 @@ def test_curriculum_resume_blob_roundtrips() -> None:
 
 
 def test_old_checkpoint_without_blob_loads_clean() -> None:
-    """A pre-P1-4 checkpoint (no `curriculum_resume` key) must resume without
-    error and leave the pending blob unset — the loop then falls back to the
-    historical fresh-reset defaults."""
+    """A checkpoint without the `curriculum_resume` key (the blob is
+    optional within the current format) must resume without error and leave
+    the pending blob unset; the loop then falls back to the historical
+    fresh-reset defaults."""
     _seed_all()
     with tempfile.TemporaryDirectory(prefix="p14_old_") as _tmp:
         tmp = Path(_tmp)
@@ -121,6 +122,7 @@ def test_old_checkpoint_without_blob_loads_clean() -> None:
 
         torch.save(
             {
+                CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
                 "iter": 20,
                 "net_state_dict": _cpu_state(net),
                 "optimizer_state_dict": opt.state_dict(),

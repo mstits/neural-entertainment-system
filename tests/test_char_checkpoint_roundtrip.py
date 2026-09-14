@@ -64,6 +64,7 @@ import torch
 # re-declaring it (anti-duplication, per the C1 brief). `_bare_tile_trainer`
 # wires exactly the attributes the net build + resume path touch, incl.
 # `_gx_counts = {}` and `_pending_anticollapse = None`, which these tests need.
+from src.training.checkpoint_manager import CheckpointManager
 from tests.test_vanilla_ppo_characterization import _bare_tile_trainer
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -96,9 +97,14 @@ def _cpu_state(net) -> dict:
 
 
 def _write_ckpt(tmp: Path, iter_n: int, payload: dict) -> Path:
-    """Mirror the save block's file naming and write the given payload."""
+    """Mirror the save block's file naming and write the given payload,
+    stamped with the format version the reader requires."""
     path = tmp / f"vanilla_ppo_iter_{iter_n:05d}.pt"
-    torch.save(payload, str(path))
+    torch.save(
+        {CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
+         **payload},
+        str(path),
+    )
     return path
 
 

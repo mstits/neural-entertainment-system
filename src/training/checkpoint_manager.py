@@ -43,6 +43,22 @@ class CheckpointManager:
     # (external audit 2026-08-29, disk at 91%).
     SAVE_FAILURE_LIMIT = 3
 
+    # Format version stamped into every vanilla_ppo_iter_*.pt payload and
+    # checked before anything is loaded from one. The payload is a plain
+    # dict that has grown a key at a time as features landed, and resume
+    # resolved each addition with an `if key in state` guard; nothing said
+    # which format a file was written in, so a checkpoint from before a
+    # mechanism existed and one whose mechanism was simply off this run
+    # looked identical. RoomIndex (scripts/go_explore_solve.py) and the
+    # NCST save-state blob (nes_core/SECURITY.md) both stamp a version and
+    # refuse on mismatch; this is the same discipline for the training
+    # checkpoint. A file without the field is refused, never defaulted:
+    # a default is a guess about history (MISTAKES.md 2026-08-27,
+    # "Resumed an archive from before the mechanism existed"). Bump when
+    # a key is renamed, a value's shape changes, or a key becomes required.
+    CKPT_VERSION = 1
+    CKPT_VERSION_KEY = "ckpt_version"
+
     def __init__(self, trainer, *, checkpoint_dir, device=None, game_name=None):
         self.trainer = trainer
         self.checkpoint_dir = checkpoint_dir
@@ -151,6 +167,13 @@ class CheckpointManager:
                 )
         if state is not None and isinstance(state, dict) \
                 and "net_state_dict" in state:
+            # Version check before a single tensor is loaded. This sits
+            # outside the loop above on purpose: a file that opens but
+            # speaks another format is not torn, so it must not be
+            # quarantined and skipped for the next-older candidate (which
+            # would be the same format, ending in a from-scratch restart
+            # under the supervisor). It is refused, loudly, by name.
+            ckpt_version = self._check_ckpt_version(state, latest)
             net.load_state_dict(state["net_state_dict"], strict=False)
             try:
                 optimizer.load_state_dict(state["optimizer_state_dict"])
@@ -180,8 +203,9 @@ class CheckpointManager:
             self.trainer._vppo_resumed_from_iter = iter_offset
             log.info(
                 "[vanilla_ppo] RESUMED net + optimizer from %s "
-                "(saved at iter %d; continuing checkpoint numbering)",
-                latest, iter_offset,
+                "(saved at iter %d, %s %d; continuing checkpoint "
+                "numbering)",
+                latest, iter_offset, self.CKPT_VERSION_KEY, ckpt_version,
             )
         elif candidates:
             log.error(
@@ -189,6 +213,32 @@ class CheckpointManager:
                 " — starting from random weights", len(candidates),
             )
         return iter_offset
+
+    def _check_ckpt_version(self, state: dict, path) -> int:
+        """Return the checkpoint's format version, or raise ValueError.
+
+        Raises when the field is absent (a checkpoint written before the
+        format was versioned) or when it names a version this build does
+        not speak. The message names the field, the file, and the version
+        this build writes, so the operator can decide what to do with the
+        file: move it aside, or start the run with `fresh_start`.
+        """
+        key = self.CKPT_VERSION_KEY
+        if key not in state:
+            raise ValueError(
+                f"checkpoint {path} has no {key!r} field; this build "
+                f"writes {key}={self.CKPT_VERSION} and does not default a "
+                f"missing version. Move the file aside or resume with "
+                f"fresh_start."
+            )
+        found = state[key]
+        if found != self.CKPT_VERSION:
+            raise ValueError(
+                f"checkpoint {path} carries {key}={found!r}; this build "
+                f"speaks {key}={self.CKPT_VERSION}. Move the file aside or "
+                f"resume with fresh_start."
+            )
+        return int(found)
 
     def write_manifest(
         self, *, game, rom_path, start_state_path, seed, profile,
@@ -285,6 +335,7 @@ class CheckpointManager:
             )
             try:
                 _ckpt_payload = {
+                    self.CKPT_VERSION_KEY: self.CKPT_VERSION,
                     "iter": global_it,
                     "net_state_dict": {
                         k: v.detach().cpu()

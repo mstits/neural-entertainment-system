@@ -21,6 +21,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
+from src.training.checkpoint_manager import CheckpointManager
 from src.training.trainer import Trainer
 
 
@@ -43,6 +44,7 @@ def _write_ckpt(path, iter_num, fill=None):
     opt = torch.optim.Adam(net.parameters())
     torch.save(
         {
+            CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
             "net_state_dict": net.state_dict(),
             "optimizer_state_dict": opt.state_dict(),
             "iter": iter_num,

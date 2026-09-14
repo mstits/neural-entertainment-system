@@ -51,6 +51,8 @@ import pytest
 import torch
 import yaml
 
+from src.training.checkpoint_manager import CheckpointManager
+
 ROOT = Path(__file__).resolve().parent.parent
 _SMB_ROM = ROOT / "roms" / "Super Mario Bros. (World).nes"
 _PROFILE = ROOT / "configs" / "mario_tiles_vanilla.yaml"
@@ -329,6 +331,7 @@ def test_checkpoint_payload_roundtrips_net_and_offset() -> None:
         # absolute iter. (The save block is inline, not a callable, so we
         # mirror its dict; the LOAD path below is the real trainer code.)
         payload = {
+            CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
             "iter": 10,
             "net_state_dict": {
                 k: v.detach().cpu() for k, v in src_net.state_dict().items()
@@ -379,6 +382,7 @@ def test_checkpoint_roundtrips_rnd_state_when_present() -> None:
         rnd_state = {k: v.detach().cpu() for k, v in rnd.state_dict().items()}
 
         payload = {
+            CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
             "iter": 20,
             "net_state_dict": {k: v.detach().cpu() for k, v in net.state_dict().items()},
             "optimizer_state_dict": opt.state_dict(),
@@ -429,6 +433,7 @@ def test_rnd_pending_state_actually_applies_to_live_module_after_late_resume() -
         rnd_state = {k: v.detach().cpu() for k, v in src_rnd.state_dict().items()}
 
         payload = {
+            CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
             "iter": 30,
             "net_state_dict": {k: v.detach().cpu() for k, v in net.state_dict().items()},
             "optimizer_state_dict": opt.state_dict(),
@@ -524,6 +529,7 @@ def test_apply_pending_rnd_state_warns_and_clears_when_rnd_disabled(
         rnd_state = {k: v.detach().cpu() for k, v in rnd.state_dict().items()}
 
         payload = {
+            CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
             "iter": 40,
             "net_state_dict": {k: v.detach().cpu() for k, v in net.state_dict().items()},
             "optimizer_state_dict": opt.state_dict(),

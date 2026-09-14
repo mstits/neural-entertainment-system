@@ -462,7 +462,9 @@ def _sched(n_entries=757, **kw):
 def _write_ckpt(ckpt_dir: Path, it: int, **extra) -> Path:
     """A checkpoint payload shaped like the one the trainer saves."""
     path = Path(ckpt_dir) / f"vanilla_ppo_iter_{it:05d}.pt"
-    torch.save({"iter": it, "net_state_dict": {}, "optimizer_state_dict": {},
+    from src.training.checkpoint_manager import CheckpointManager
+    torch.save({CheckpointManager.CKPT_VERSION_KEY: CheckpointManager.CKPT_VERSION,
+                "iter": it, "net_state_dict": {}, "optimizer_state_dict": {},
                 **extra}, str(path))
     return path
 
