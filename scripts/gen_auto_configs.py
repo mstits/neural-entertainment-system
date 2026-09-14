@@ -11,9 +11,16 @@ when the ROM filename matches one of those titles.
 Output is one YAML per ROM in `configs/auto/`. Designed as starting
 points for hand-tuning, not as production training profiles.
 
+A stub that has been hand-tuned is kept, not rewritten. The script keeps
+no record of what it wrote beyond the file itself, so the mark of a
+hand edit is the content: a target whose text differs from the stub a
+fresh run would produce for the same ROM is left alone and named in the
+output. `--force` overwrites those too.
+
 Usage:
     python scripts/gen_auto_configs.py [--out-dir configs/auto]
                                        [--sweep playability_sweep_v3.json]
+                                       [--force]
 """
 from __future__ import annotations
 
@@ -70,6 +77,25 @@ def slugify(name: str) -> str:
 def is_hand_crafted(rom_name: str) -> bool:
     low = rom_name.lower()
     return any(tag in low for tag in HAND_CRAFTED)
+
+
+def is_hand_tuned(out: Path, fresh: str) -> bool:
+    """True when `out` exists and no longer reads as the stub this script
+    would write for it now.
+
+    A fresh stub and an untouched old stub compare equal, so rewriting
+    the latter changes nothing. Any other difference is an edit this
+    script did not make, and the caller must not erase it unasked.
+    """
+    return out.exists() and out.read_text() != fresh
+
+
+def display_path(path: Path) -> str:
+    """Repo-relative form of `path` when it lives under the repo, else absolute."""
+    try:
+        return str(path.relative_to(REPO))
+    except ValueError:
+        return str(path)
 
 
 def gen_yaml_text(rom_name: str, header: dict) -> str:
@@ -144,6 +170,10 @@ def main() -> int:
         "--bucket", default="advances",
         help="only generate stubs for ROMs in this playability bucket",
     )
+    p.add_argument(
+        "--force", action="store_true",
+        help="overwrite targets that differ from a fresh stub (hand-tuned files)",
+    )
     args = p.parse_args()
 
     if not args.sweep.exists():
@@ -160,6 +190,7 @@ def main() -> int:
     skipped_handcrafted = 0
     skipped_missing = 0
     errored = 0
+    kept_hand_tuned: list[Path] = []
     for entry in target_roms:
         rom_name = entry["rom"]
         rom_path = ROMS_DIR / rom_name
@@ -181,13 +212,23 @@ def main() -> int:
             continue
 
         out = args.out_dir / f"{slugify(rom_name)}.yaml"
-        out.write_text(gen_yaml_text(rom_name, header))
+        text = gen_yaml_text(rom_name, header)
+        if is_hand_tuned(out, text) and not args.force:
+            kept_hand_tuned.append(out)
+            print(
+                f"  keep {rom_name}: {display_path(out)} differs from a fresh "
+                f"stub (hand-tuned); pass --force to overwrite",
+                flush=True,
+            )
+            continue
+        out.write_text(text)
         written += 1
 
     print(
-        f"\n  wrote   {written:>4d} stubs to {args.out_dir.relative_to(REPO)}/\n"
+        f"\n  wrote   {written:>4d} stubs to {display_path(args.out_dir)}/\n"
         f"  skipped {skipped_handcrafted:>4d} (hand-crafted profile in configs/)\n"
         f"  skipped {skipped_missing:>4d} (ROM file missing)\n"
+        f"  kept    {len(kept_hand_tuned):>4d} (hand-tuned, differ from a fresh stub; --force overwrites)\n"
         f"  errored {errored:>4d} (header parse)\n",
         flush=True,
     )
