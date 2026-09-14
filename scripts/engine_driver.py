@@ -45,7 +45,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -87,7 +86,12 @@ MAX_ATTEMPTS_PER_ACTION = 2
 # thrash. Recurring maintenance earns a slot a few times a day,
 # not a hundred times.
 RECURRING_COOLDOWN_H = 6.0
-DISK_FLOOR_GB = 40.0
+# The free-disk floor is shared with every launcher (train_game.py,
+# run_online_campaign.py, night2_runner.py, go_explore_solve.py); this
+# module carried its own 40.0 until 2026-09-13.
+from src.utils.disk_floor import (  # noqa: E402
+    DISK_FLOOR_GB, disk_free_gb as _shared_disk_free_gb,
+)
 # A benchmark measures the machine as much as the method, so it may only
 # run on a quiet one. The 1-minute load average must sit below this, and
 # the machine must have been quiet for QUIET_SETTLE_S, before any action
@@ -187,8 +191,10 @@ def emulator_busy() -> Optional[int]:
 
 
 def disk_free_gb(path: Path = REPO) -> float:
+    # The shared reader raises on a stat error; the scheduler treats
+    # that as no headroom so guard_reasons() blocks rather than crashes.
     try:
-        return shutil.disk_usage(path).free / 1e9
+        return _shared_disk_free_gb(path)
     except OSError:
         return 0.0
 

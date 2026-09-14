@@ -701,16 +701,57 @@ def test_steps_from_skip_to():
 @pytest.mark.slow
 @pytest.mark.timeout(600)
 @requires(*DET_INPUTS)
-def test_dry_run_passes_live():
+def test_dry_run_passes_live(tmp_path):
+    # Hermetic on the one piece of machine state the dry run reads and
+    # this suite does not own: the consol2 seeding plan is checked
+    # against an empty fixture dir, not checkpoints/mario_1_2_consol2/,
+    # whose iteration count advances every time the campaign runs (33
+    # checkpoints on the campaign machine as of 2026-09-02, 32 past the
+    # seed iter, which the runner correctly refuses and which kept this
+    # test red from 2026-08-15). Everything else the dry run touches is
+    # tracked or pinned by sha256, and DET_INPUTS gates the rest.
+    ckpt_dir = tmp_path / "consol2_ckpts"
+    ckpt_dir.mkdir()
     proc = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "night2_runner.py"),
-         "--dry-run"],
+         "--dry-run", "--consol2-ckpt-dir", str(ckpt_dir)],
         cwd=str(ROOT), capture_output=True, text=True, timeout=540)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "ALL CHECKS PASSED" in proc.stdout
     assert "FAIL" not in proc.stdout
     # The key step-1 finding must be REPORTED, not silently branched on.
     assert "SIL" in proc.stdout
+    # The plan ran against the fixture, and planning wrote nothing.
+    assert f"dir={ckpt_dir}" in proc.stdout
+    assert not any(ckpt_dir.iterdir())
+
+
+def test_consol2_ckpt_dir_is_refused_outside_dry_run(monkeypatch, tmp_path):
+    # The flag only redirects the dry run's plan check. Step 3 seeds the
+    # profile's own dir, so a real run given the flag must refuse rather
+    # than quietly ignore it, and refuse before the disk floor runs.
+    monkeypatch.setattr(
+        night2, "disk_floor_breach",
+        lambda path: pytest.fail("disk floor ran before the flag refusal"))
+    monkeypatch.setattr(
+        night2, "run",
+        lambda **kw: pytest.fail("run() must not be reached"))
+    monkeypatch.setattr(sys, "argv",
+                        ["night2_runner.py",
+                         "--consol2-ckpt-dir", str(tmp_path)])
+    with pytest.raises(SystemExit, match="--consol2-ckpt-dir"):
+        night2.main()
+
+
+def test_main_threads_consol2_ckpt_dir_into_dry_run(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(night2, "dry_run",
+                        lambda **kw: seen.update(kw) or 0)
+    monkeypatch.setattr(sys, "argv",
+                        ["night2_runner.py", "--dry-run",
+                         "--consol2-ckpt-dir", str(tmp_path)])
+    assert night2.main() == 0
+    assert seen == {"consol2_ckpt_dir": str(tmp_path)}
 
 
 # ---- launch-time disk floor (src/utils/disk_floor.py) -----------------
@@ -735,7 +776,7 @@ def test_dry_run_bypasses_disk_floor(monkeypatch):
     # even below the floor — mirrors run_online_campaign.py's --dry-run.
     monkeypatch.setattr(night2, "disk_floor_breach",
                         lambda path: "disk floor: 3.0 GB free < 40 GB")
-    monkeypatch.setattr(night2, "dry_run", lambda: 0)
+    monkeypatch.setattr(night2, "dry_run", lambda **kw: 0)
     monkeypatch.setattr(sys, "argv", ["night2_runner.py", "--dry-run"])
     assert night2.main() == 0
 

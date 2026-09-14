@@ -543,18 +543,18 @@ from src.utils.run_lock import (  # noqa: E402
 )
 
 
-# Minimum free disk to START a training run, matching the engine
-# scheduler's DISK_FLOOR_GB. Until 2026-08-29 only the scheduler was
-# guarded — a hand-launched trainer on a 91%-full volume would run for
-# weeks while its own checkpoint saves degraded into swallowed warnings
-# (the mid-run half of that fix is CheckpointManager's consecutive-
-# save-failure escalation; this is the don't-even-start half).
-DISK_FLOOR_GB = 40.0
-
-
-def _disk_free_gb(path: Path) -> float:
-    import shutil as _shutil
-    return _shutil.disk_usage(str(path)).free / 1e9
+# Minimum free disk to START a training run. One constant for every
+# launcher, defined in src/utils/disk_floor.py; until 2026-09-13 this
+# script and engine_driver.py each carried a hand-maintained copy that
+# nothing checked against the shared one. Until 2026-08-29 only the
+# scheduler was guarded: a hand-launched trainer on a 91%-full volume
+# would run for weeks while its own checkpoint saves degraded into
+# swallowed warnings (the mid-run half of that fix is CheckpointManager's
+# consecutive-save-failure escalation; this is the don't-even-start
+# half). _disk_free_gb keeps its historical name: tests patch it here.
+from src.utils.disk_floor import (  # noqa: E402
+    DISK_FLOOR_GB, disk_free_gb as _disk_free_gb,
+)
 
 
 def _check_disk_floor(path: Path, *, allow_low_disk: bool = False) -> bool:

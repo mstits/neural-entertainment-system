@@ -1235,7 +1235,7 @@ def step4_consol2() -> int:
 # ---------------------------------------------------------------------------
 
 
-def dry_run() -> int:
+def dry_run(*, consol2_ckpt_dir: Optional[str] = None) -> int:
     ok = True
 
     def report(label: str, good: bool, detail: str = "") -> None:
@@ -1368,14 +1368,22 @@ def dry_run() -> int:
             report(label, False, repr(e))
 
     # 9. Consol2 seeding plan is coherent (dir-state check only; the
-    #    cured file appears after step 2).
+    #    cured file appears after step 2). The dir defaults to the live
+    #    campaign dir, which is what an operator wants before a real
+    #    night. --consol2-ckpt-dir points the check at a fixture dir
+    #    instead, so the plan logic can be validated on a machine whose
+    #    live dir has already progressed past the seed iter (a correct
+    #    refusal there, and a red test from 2026-08-15 until this flag).
+    #    The dir checked is always printed.
     try:
+        ckpt_dir = (Path(consol2_ckpt_dir) if consol2_ckpt_dir is not None
+                    else consol2_checkpoint_dir(base))
         note = seed_cured_for_consol2(
             REPO / CONFIG["cured_out"],
-            ckpt_dir=consol2_checkpoint_dir(base),
+            ckpt_dir=ckpt_dir,
             source_iter=CONSOL2_CONFIG["source_iter"], plan_only=True)
         report("consol2 seeding plan (cured at iter "
-               f"{CURED_SEED_ITER})", True, note)
+               f"{CURED_SEED_ITER})", True, f"dir={ckpt_dir}; {note}")
     except Exception as e:
         report("consol2 seeding plan (cured at iter "
                f"{CURED_SEED_ITER})", False, repr(e))
@@ -1477,9 +1485,22 @@ def main() -> int:
                          "actor head only) or 'actor+trunk' (the "
                          "fallback if actor-only is too weak; critic "
                          "stays frozen either way).")
+    ap.add_argument("--consol2-ckpt-dir", type=str, default=None,
+                    metavar="DIR",
+                    help="--dry-run only: check the consol2 seeding plan "
+                         "against DIR instead of the live campaign "
+                         "checkpoint dir. A fixture flag; the real "
+                         "seeding in step 3 always uses the profile's "
+                         "own dir, so passing it without --dry-run is "
+                         "refused.")
     args = ap.parse_args()
     if args.dry_run:
-        return dry_run()
+        return dry_run(consol2_ckpt_dir=args.consol2_ckpt_dir)
+    if args.consol2_ckpt_dir is not None:
+        raise SystemExit(
+            "[night2] REFUSING: --consol2-ckpt-dir is a --dry-run fixture "
+            "flag and does not redirect the seeding step 3 performs; "
+            "rerun with --dry-run, or drop the flag.")
     # Free-disk floor (src/utils/disk_floor.py, shared with
     # run_online_campaign.py and go_explore_chain.py): night 2 runs SIL
     # collection through consol2 hands-off for hours, so a volume that
