@@ -1605,7 +1605,11 @@ strict honest clears 3/190 pooled (~1.6%); flag-area-reach rate under
 honest noise ~10–20% by probe. The `clear_rate` key must never again
 be quoted without its predicate; probe tooling now reports both.
 
-ADDENDUM 2026-08-27 — THE 38/100 IS NOW CANONICAL, AND IT HOLDS.
+ADDENDUM 2026-08-27 — THE CANONICAL PROTOCOL RE-MEASURED: 31/100;
+38/100 STANDS AS THE SHARED-STREAM MEASUREMENT. (The title this entry
+was first filed under — "THE 38/100 IS NOW CANONICAL, AND IT HOLDS" —
+said the opposite of its own body and is struck here; the body's
+arithmetic never changed.)
 The consol2 receipts backing "definitive eval ... under the canonical
 protocol" were measured at `eval_rng: shared-stream`, while this
 document's own LEARNED definition requires `--eval-rng per-episode`.
@@ -1642,9 +1646,13 @@ runs/online_1_2_attempt_ledger.md.
 
 ADDENDUM C2-1 (2026-08-27, learning-track audit
 `docs/research/LEARNING_TRACK_AUDIT_2026-08-27.md`) — **the 38/100
-REPRODUCES bit-exactly and is the ledger's live 1-2 number; two sentences
-around it are WEAKENED, and this entry now supersedes the 2/100 headline
-and the policy-class falsification above (ADDENDUM N-1).**
+REPRODUCES bit-exactly; the canonical re-run this entry asked for has
+since been run (the addendum above, same date), and under this ledger's
+canonical protocol the citable 1-2 number is 31/100, with 38/100
+correct as the shared-stream measurement of the same checkpoint. Two
+sentences around it are WEAKENED, and this entry now supersedes the
+2/100 headline and the policy-class falsification above (ADDENDUM
+N-1).**
 
 Independently reproduced eleven days later from the committed checkpoint,
 start state and harness: seed 7 → 0.48 / mean_length 676.16, seed 101 →
@@ -1657,10 +1665,15 @@ start state and harness: seed 7 → 0.48 / mean_length 676.16, seed 101 →
    `--eval-rng per-episode`. The result is NOT an RNG-mode artifact — the
    campaign's own per-episode probe at this checkpoint reads 0.40 strict
    at n=30, and a 10-episode per-episode run on 2026-08-27 read 0.30 —
-   but the pooled 100 should be re-run per-episode before the sentence is
-   restored. **This is the single highest-value outstanding action in the
-   learning track**: two evals convert the repository's strongest positive
-   from nearly-canonical to canonical.
+   and the pooled-100 re-run this entry called for was then run the same
+   day: **31/100 per-episode** (z = -1.04 against the banked 38/100, not
+   significant; Wilson [22.8, 40.6] contains 38; receipts
+   `docs/receipts/consol2_canonical/perep_seed{7,101}.json`). Quote
+   31/100 under the canonical protocol. The outstanding action below is
+   therefore DONE, recorded here so it stops reading as open:
+   ~~**This is the single highest-value outstanding action in the
+   learning track**: two evals convert the repository's strongest
+   positive from nearly-canonical to canonical.~~
 2. **"38% on 1-2" is a property of ONE PRESERVED CHECKPOINT, not of the
    recipe.** The neighbouring probes at iters 1070/1180/1230 read
    0.067/0.033/0.0 and the run was ended by its own pre-registered
@@ -4804,3 +4817,158 @@ would refuse to write `receipts.json` for it and would leave
 `PARITY_REQUIRED.json` instead. That is the gate working, not a regression in
 the solve: the 124,808-frame run itself is unchanged and still receipted at
 `docs/receipts/full_run/`.
+
+## ADDENDUM 2026-12-18 — PURITY COUNTS AND FIDELITY CHANGES AFTER THE 2026-12-17/18 AUDIT WAVE: the engine-purity numbers moved, and two fidelity behavior changes landed with no oracle receipt
+
+Filed as a dated addendum per this ledger's rule; nothing above is edited
+in place. Correction 1 attaches to the ENGINE PURITY 2026-08-27 entry
+(its Counts paragraph at lines 1344-1349 at filing time). Corrections 2
+and 3 register behavior changes the ledger had no entry for; both were
+checked before filing — the ledger carries no VRC, IRQ or APU-fidelity
+entry to amend.
+
+1. **Purity counts (ENGINE PURITY 2026-08-27).** Original: "21 sweep
+   findings ruled SEMANTIC-and-UNWITNESSED, covering **27 individual
+   constants across 11 games — all 27 now annotated**" and "**Reward
+   arithmetic changed: 0.** 12 Python sites corrected. 24 enforced
+   quarantined-address sites now disclosed." (lines 1345-1349). The 21,
+   the 27, the 12 Python sites and "reward arithmetic changed: 0" still
+   stand. What changed: the 2026-12-17 audit found seven Zelda
+   live-shaping addresses that had been live in `rewards.rs` all along
+   but sat in NO quarantine block and carried NO provenance tag, so the
+   scan never counted them; the audit tagged them in place and appended
+   them to the configs' quarantine lists (the Z1 fix), which is the
+   moment they became enforced sites. Current verified counts, counted
+   from the tree at filing: **34 annotated constants** — the original 27
+   plus the seven new addresses `$0627/$0656/$0657/$0659/$0664/$0667/
+   $0668` (the second block declares ten consts, of which `RAM_SWORD`
+   aliases `RAM_INVENTORY_START` at $0657 and `RAM_BOMBS`/`RAM_KEYS`
+   restate already-annotated addresses) — and **31 enforced disclosed
+   sites** (cap raised 24 -> 31, same justification shape as 17 -> 24:
+   the enforcement surface grew, no new breach landed). Evidence:
+   `nes_core/src/rewards.rs:607-656` (second Zelda block,
+   `PURITY: UNWITNESSED-EXTERNAL (2026-12-17 audit)`, consts at
+   :647-656), `configs/zelda.yaml:89-95` (the seven `q_` entries),
+   `docs/purity/engine_quarantine_disclosures.yaml:67-76`
+   (`max_enforced_sites: 31`) and its 31 rows = 21 LIVE_UNRETRACTED +
+   5 MEASUREMENT_INSTRUMENT + 5 FIDELITY_TRACE. The new block's own
+   comment names the largest open exposure and it is repeated here so
+   it stops living only in a source file: map_compass pays 200 per new
+   bit on $0667/$0668 and magic_key 500 on $0664 against zero in-repo
+   measurement, and the zero-or-verify operator decision is recorded
+   nowhere yet.
+
+2. **VRC IRQ model rewritten (new; no prior ledger entry).** The
+   `vrc24.rs` and `vrc6.rs` IRQ counter counted UP and fired at 0xFF —
+   period roughly 0x100 - latch, inverted against documented hardware.
+   The 2026-12-17 audit (M1/M2) rewrote both to the documented model:
+   an 8-bit DOWN counter reloaded from the latch when IRQ enable is
+   written on, decremented once per tick, asserting and reloading as it
+   underflows, so the IRQ period is latch + 1 ticks; in cycle mode the
+   /3 prescaler is now applied to the 113 pseudo-cycles per scanline
+   (113/3 ~= 37.67 decrements; the old code decremented 113 times, 3x
+   too fast). Verified by hand-computed tick arithmetic in the
+   rewritten tests (latch = 3 -> period 4: ticks 1-3 step 3->2->1->0,
+   tick 4 fires). **No Mesen oracle receipt exists for this change**:
+   the `asm_vs_slow_*` oracle family covers MMC1/MMC3/UNROM/Punch-Out/
+   Gradius and no VRC ROM, and `docs/receipts/parity/` holds only the
+   2026-09-01 Bubble Bobble and 2026-09-03 SMB receipts, which pre-date
+   it. Status: **oracle-validated-pending**. Evidence:
+   `nes_core/src/mapper/vrc24.rs:225-261` and `:406-409`, tests at
+   `:628-674`; `nes_core/src/mapper/vrc6.rs:159-187` and `:332-339`,
+   tests at `:630-659`.
+
+3. **APU sweep overflow-mute added (new; no prior ledger entry).**
+   `nes_core/src/apu.rs`'s sweep unit now models the hardware adder's
+   overflow flag (F1, 2026-12-17): a sweep update whose target period
+   exceeds 0x7FF sets `sweep.overflow_mute`, the pulse's `output()`
+   gates on it — the channel silences while the period register itself
+   stays at its last written value — and a timer-period reload
+   ($4003/$4007) clears it. `#[serde(skip)]` keeps the savestate wire
+   layout byte-identical against pre-existing blobs (bincode is
+   positional; an inline field would shift every subsequent apu::State
+   field); the recorded cost is that a restore loses a live overflow
+   mute until the next sweep update or period write re-derives it. This
+   is a fidelity behavior change and also carries **no oracle receipt**;
+   status **oracle-validated-pending**. Evidence:
+   `nes_core/src/apu.rs:713-726` (field and serde note), `:832-838`
+   (clear on reload), `:866-891` (set on overflow), `:905-914` (output
+   gate), tests at `:1441` and `:1475-1514`.
+
+4. **A cited oracle is absent from the repo (found by the 2026-12-18
+   docs audit).** The *CONTRA LOCK ROUTE A+B 2026-08-27* entry cites
+   `runs/contra_lock2/_LANDING/replay_check.py` as the tool that
+   independently re-verified 12 of 12 wall tapes with zero life losses
+   (CLAIMS.md:3424; `docs/research/CONTRA_LOCK2_2026-08-27.md`
+   §9/§10/Receipts), and the file is present in neither the working
+   tree nor git history — it lived under gitignored `runs/` and was
+   never copied in, so that receipt is currently unauditable. A
+   reconstruction now exists at `scripts/replay_check.py`, rebuilt from
+   the citations and from `scripts/replay_sweep.py`'s conventions, and
+   carrying a PROVENANCE banner that states it has not produced the
+   banked receipt. **The original 12/12 receipt remains unverified
+   until that reconstruction is re-run against the tape set**; the
+   tracked research document's numbers are untouched and still rest on
+   the missing artifact.
+
+No banked claim above is retracted by any of the four. Correction 1
+widens a disclosure the entry already framed as the gap and moves two of
+its own numbers; corrections 2 and 3 change emulator fidelity behavior
+the ledger had never numbered; correction 4 registers a cited exhibit
+the repo never contained — which is why they are registered here
+rather than patched onto an entry that does not exist.
+
+5. **Wave 10 (2026-12-18, later the same day): three expansion-audio
+   chips, two PPU fidelity behaviors, the MMC1 CHR-RAM bit, and an
+   adjudication that caught two defects before they shipped.** Filed
+   here because each changes CPU- or audio-observable behavior the
+   ledger has no entry for, and because item 4's reconstruction is
+   wave-10 work. All statically authored and adjudicated; none compiled
+   or executed (constraint of the authoring session).
+
+   - **N163 (mapper 19), Sunsoft-5B (mapper 69), VRC7 (mapper 85)
+     audio implemented** per `docs/design/expansion_audio_2026-12-18.md`.
+     Output-only paths; every calibration constant is marked CALIBRATE
+     and the VRC7 patch ROM is an explicitly-marked structural
+     placeholder until the published table is lifted. Adjudication
+     caught that the 5B mixer used an equality gate instead of the
+     datasheet AND-with-disabled-tied-high rule (audibly identical for
+     solo square waves, wrong under tone+noise mix) — replaced, with a
+     discriminating test. Adjudication also caught that two chips'
+     first "legacy savestate decodes" tests used serde_json, which is
+     self-describing and proves nothing about the positional bincode
+     envelope; replaced with full-envelope round-trips, and the
+     `#[serde(default)]` mid-stream-append comments in mapper19/69/85
+     now state the true semantics (a pre-2026-12-18 blob of those
+     mappers would shift and fail loudly; repo sweeps found no banked
+     blobs of any of the three, so the incompatibility is accepted and
+     documented — this tightens the `cycle_phase` comment's earlier
+     wording, which is itself corrected in place with a dated note).
+     The VRC7 work also settles the `$9010`/`$9030` aliasing audit
+     finding M12 for the audio arm (banking arms byte-identical).
+   - **PPU**: OAMADDR is now zeroed during dots 257-320 of rendered
+     lines (mirrored in the per-dot, fast-path, and closed-form
+     execution paths), and sprite evaluation after the 8th sprite
+     follows the documented m-freeze/63→0-wrap quirk. MMC5's scanline
+     counter is clocked once per rendered scanline by a new PPU-side
+     `on_rendered_scanline` emit at dot 320; the PPUCTRL-heuristic
+     forwarder is deleted. All three carry Mesen-pending notes.
+   - **Cartridge gains `chr_is_ram`** (set at load by the zero-CHR
+     convention, deliberately not serialized — re-derived provenance),
+     closing the exactly-8KB CHR-ROM-vs-RAM hole in the MMC1
+     pattern-table write gate. An incidental find during the same edit:
+     `chr_is_writable` had been placed as a non-trait method inside
+     `impl Mapper for Mapper1` — the tree did not compile before this
+     was moved into the inherent impl.
+   - **The correction-4 reconstruction was itself wave-10 work**,
+     adjudicated (parses clean; unexercised — the tape artifacts are
+     gitignored and absent locally). The zelda override configs now
+     carry `reward_id: zelda` (verified inert post-merge); iq_distill's
+     train-set headline is now labeled honestly; five further test
+     files pin mesen_parity's boundary-row formula, the composite
+     pad-arm adapter, RSSM `first_prev_action`, metrics_sink episode
+     containment, and run_manifest tmp uniqueness.
+
+   Nothing above is retracted by this item; the campaign's receipt
+   surface is `PR_DESCRIPTION.md` and the handoff runbook is
+   `HANDOFF_2026-12-18.md`, both in-tree.

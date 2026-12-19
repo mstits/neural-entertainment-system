@@ -603,10 +603,17 @@ pub static ASM_HITS: AtomicU64 = AtomicU64::new(0);
 
 /// Per-opcode base cycle count for opcodes that have an ASM handler
 /// installed. Zero means "no ASM handler — use Rust fallback". Populated
-/// alongside the dispatch table in `install_opcode_table`. Used by
-/// Nes::step to pre-tick PPU/APU for the instruction's cycles with
-/// the real sinks before entering ASM, so MMIO callbacks observe a
-/// correctly-positioned PPU without needing to tick themselves.
+/// alongside the dispatch table in `install_opcode_table`.
+///
+/// 2026-12-18 (F-fix, static audit): this table is NO LONGER used for
+/// pre-ticking. Its only remaining consumer is the `> 0` gate in
+/// `Nes::step` (nes.rs, `if asm_handler_cycles > 0 && !disable_asm_cpu`)
+/// that decides whether to enter the ASM path at all. PPU/APU
+/// positioning inside an ASM batch is handled by the MMIO callbacks'
+/// cumulative consumed-cycles ticking (`nes_asm_bus_read_byte` /
+/// `nes_asm_bus_write_byte` + the batch-end catch-up in `Nes::step`),
+/// not by pre-ticking from these values. The numeric content beyond
+/// zero-ness is therefore dead; only "is it installed" is read.
 pub static ASM_OPCODE_CYCLES: [AtomicU8; 256] = {
     const Z: AtomicU8 = AtomicU8::new(0);
     [Z; 256]
@@ -746,7 +753,15 @@ pub fn install_opcode_table_once() {
 /// `None` for banked mappers (ASM will bail on any PRG fetch).
 ///
 /// On success the Rust Cpu state is updated to reflect the ASM-run
-/// instruction (pc, a, x, y, sp, flags, cycles_total). On failure,
+/// instruction (pc, a, x, y, sp, flags). `cycles_total` is NOT booked
+/// here (2026-12-17, D audit — this doc previously claimed it was):
+/// this function only reports consumption via
+/// `AsmStepResult::cycles_consumed`, and the `Nes::step` ASM
+/// integration site books it through `Cpu::book_cycles` immediately
+/// after the call. Booking only `cycles_consumed` — not the DMC/OAM
+/// stall extras — mirrors the scalar, where `Cpu::tick` returns during
+/// `stall_cycles` without incrementing `cycles_total` (stall cycles
+/// live in `Nes::cycles` instead). On failure,
 /// PC is rewound past the fetched opcode so the Rust fallback path
 /// re-fetches and executes normally.
 pub struct AsmStepResult {

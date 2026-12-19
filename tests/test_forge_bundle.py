@@ -338,3 +338,67 @@ def test_bundle_string_fields_are_controlled_vocabulary_or_paths(tmp_path):
     assert bundle["arms_tried"] == []
     assert isinstance(bundle["missing"], list)
     assert all(isinstance(m, str) for m in bundle["missing"])
+
+
+# ------------------------- the two KEY_BLIND diseases share one spelling
+
+def _build_spatially_degenerate_archive() -> dict:
+    """The OTHER KEY_BLIND: same interaction-blind shape as the hall
+    fixture (seven constant non-spatial axes, one live 1-bit axis) but
+    the spatial projection itself collapsed -- y-band and gx-bucket
+    (positions 9, 10) constant, so every cell is the same spatial
+    position. wall_taxonomy.py's KEY_BLIND disease, not the receipt's.
+    """
+    cells: dict[tuple, None] = {}
+    for i in range(50):
+        key = (0, 0, 0, 0, i % 3, i % 4, 0, 0, i % 2, 0, 0)
+        cells[key] = None
+    return cells
+
+
+def _spatially_degenerate_fixture(repo: Path) -> None:
+    member_dir = repo / "member_spatial_dead"
+    member_dir.mkdir(parents=True, exist_ok=True)
+    with open(member_dir / "archive.pkl", "wb") as f:
+        pickle.dump(_build_spatially_degenerate_archive(), f)
+    (member_dir / "progress.jsonl").write_text(
+        json.dumps({"elapsed_s": 60, "cells": 50, "steps": 1000,
+                    "stall_flat_windows": 0}) + "\n")
+    _write_manifest(repo, "spatial_dead_fixture", {
+        "wall_id": "spatial_dead_fixture", "prior_best": 100,
+        "prior_best_replay_verified": False,
+        "missing": [],
+        "members": [{"dir": "member_spatial_dead", "shape": "progress"}],
+    })
+
+
+def test_a_spatially_degenerate_key_blind_profile_is_not_forge_key_blind(tmp_path):
+    """FORGE's KEY_BLIND is the gate-opener receipt's disease: the
+    spatial projection LIVE (the receipted archive resolves 308 distinct
+    positions) while the non-spatial axes are constant -- the archive
+    has no memory in which an interaction could be recorded. The
+    taxonomy's same-spelled class is the OTHER disease: the spatial
+    projection itself degenerate. The classifier read only
+    `interaction_blind` + constant-axis count, which both diseases
+    produce, so a spatially-collapsed wall was classed KEY_BLIND and
+    `select_arm` offered it the interaction arm -- whose premise
+    (discover the missing interaction axis) presupposes positions are
+    distinguishable at all.
+
+    Corrupt: drop the `distinct_positions` conjunct in
+    `_classify_key_blind` -- this fixture then classes KEY_BLIND and
+    the missing list stays empty.
+    """
+    _spatially_degenerate_fixture(tmp_path)
+    bundle = build_bundle("spatial_dead_fixture", {"missing": []},
+                          repo=tmp_path)
+    classes = [c["class"] for c in bundle["mechanism_class"]]
+    assert "KEY_BLIND" not in classes
+    assert classes == ["UNKNOWN"]
+    assert any("KEY_BLIND withheld" in m for m in bundle["missing"])
+    assert any("spatial projection" in m for m in bundle["missing"])
+
+    # The receipt's disease still classes as before: spatially live.
+    _cv_hall_fixture(tmp_path)
+    cv = build_bundle("cv_fixture", {"missing": []}, repo=tmp_path)
+    assert [c["class"] for c in cv["mechanism_class"]] == ["KEY_BLIND"]

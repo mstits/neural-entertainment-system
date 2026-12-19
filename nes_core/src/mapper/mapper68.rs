@@ -115,6 +115,17 @@ impl Mapper for Mapper68 {
             0xE000..=0xEFFF => {
                 // Mirroring control: low 2 bits select mode; bit 4
                 // enables CHR-ROM-as-nametable (stubbed).
+                //
+                // OPEN ITEM (2026-12-17, F12 audit, documented-only —
+                // code left unchanged): this implementation reads the
+                // nesdev Sunsoft-4 table as 0 = Horizontal / 1 =
+                // Vertical, but the nesdev MMC5-style table is believed
+                // to read 0 = Vertical / 1 = Horizontal — i.e. the two
+                // low bits may be SWAPPED versus hardware. Pending a
+                // Mesen / Nestopia cross-check on a receipted mapper-68
+                // title before flipping the arms; flipping without the
+                // cross-check risks trading one mirroring bug for its
+                // inverse.
                 self.use_chr_nametables = value & 0x10 != 0;
                 self.cartridge.mirroring = match value & 0x03 {
                     0 => Mirroring::Horizontal,
@@ -209,6 +220,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

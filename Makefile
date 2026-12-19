@@ -97,6 +97,14 @@ launcher control-panel:
 scoreboard:
 	. .venv/bin/activate && python scripts/scoreboard.py
 
+# T1 diagnosis dispatch (DIAGNOSIS_DISPATCH_T1_2026-12-17.md): print the
+# agent-ready brief for a stalled run. `make diagnose RUN=runs/<dir>`
+# builds the bundle on the spot; an existing bundle JSON from
+# --diagnose-bundle-dir can be passed with BUNDLE= instead.
+.PHONY: diagnose
+diagnose:
+	. .venv/bin/activate && python scripts/diagnose_stall.py $(if $(BUNDLE),--bundle $(BUNDLE),--run $(RUN))
+
 rust-check:
 	cd nes_core && cargo check --lib
 

@@ -21,6 +21,7 @@ Rendering:
 from __future__ import annotations
 
 import math
+import time
 from enum import Enum
 
 import numpy as np
@@ -92,7 +93,7 @@ class _TileLabel(QLabel):
     caption is drawn as a bottom-aligned text strip on top of the
     frame and auto-fades after `ttl_ms` milliseconds."""
 
-    def __init__(self) -> None:
+    def __init__(self, worker_id: int = 0) -> None:
         super().__init__()
         self.setStyleSheet("background: black; border: 1px solid #333")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -111,29 +112,51 @@ class _TileLabel(QLabel):
         # None as the sentinel keeps those paths from accidentally
         # matching on the very first call.
         self._last_frame_id: int | None = None
-        # Caption overlay state. None = no caption active. expiry is a
-        # monotonic-ms timestamp after which the caption is cleared.
+        # Caption overlay state. None = no caption active. Expiry is a
+        # time.monotonic() deadline (seconds) after which the caption
+        # is cleared — L3 (2026-12-17): this used to be
+        # QTime.msecsSinceStartOfDay(), which wraps at midnight; a
+        # caption set at 23:59:59 would then stay pinned on its tile
+        # for ~24 hours (now_ms < expiry until the wall clock caught
+        # up). Monotonic time has no wall-clock wrap.
         self._caption_text: str | None = None
-        self._caption_expiry_ms: int = 0
+        self._caption_expiry: float = 0.0
         self._caption_is_banner: bool = False
         # Persistent name tag rendered in the top-right corner so the
         # user can tell at a glance which genome occupies this tile.
         # None = no name yet.
         self._name_tag: str | None = None
+        # G6 (2026-12-18): genome badges carry a TTL (monotonic expiry,
+        # same mechanism as the caption above) so a worker that changes
+        # genome without a narrator improvement event can't keep a stale
+        # badge forever. Expired tags fall back to the tile's default
+        # label — its worker id. Refreshed on every set_name_tag call.
+        self._name_tag_expiry: float = 0.0
+        self._worker_id: int = worker_id
+        self._default_tag: str = f"worker {worker_id}"
 
-    def set_name_tag(self, name: str | None) -> None:
-        """Set (or clear) the top-right genome name badge."""
-        if self._name_tag != name:
-            self._name_tag = name
-            self.update()  # schedule a repaint
+    def set_name_tag(self, name: str | None, ttl_ms: int = 10_000) -> None:
+        """Set (or clear) the top-right genome name badge. G6
+        (2026-12-18): the badge expires `ttl_ms` milliseconds after the
+        last set and falls back to the default worker-id label."""
+        if name is None:
+            if self._name_tag is not None:
+                self._name_tag = None
+                self._name_tag_expiry = 0.0
+                self.update()  # schedule a repaint
+            return
+        # Refresh the expiry on every call, even for an unchanged name —
+        # a repeated set keeps the badge alive.
+        self._name_tag = name
+        self._name_tag_expiry = time.monotonic() + ttl_ms / 1000.0
+        self.update()  # schedule a repaint
 
     def set_caption(self, text: str, ttl_ms: int = 4500, banner: bool = False) -> None:
         """Show a short caption overlay at the bottom of the tile for
         `ttl_ms` milliseconds. `banner=True` highlights it in gold for
         first-of-its-kind events."""
-        from PyQt6.QtCore import QTime
         self._caption_text = text
-        self._caption_expiry_ms = QTime.currentTime().msecsSinceStartOfDay() + ttl_ms
+        self._caption_expiry = time.monotonic() + ttl_ms / 1000.0
         self._caption_is_banner = banner
         self.update()
 
@@ -204,12 +227,25 @@ class _TileLabel(QLabel):
 
         elif self._scale_mode is ScaleMode.PIXEL_PERFECT:
             # Nearest-neighbor at the largest integer multiple that fits.
-            scale = max(1, min(tgt_w // NES_WIDTH, tgt_h // NES_HEIGHT))
-            pix = QPixmap.fromImage(qimg).scaled(
-                NES_WIDTH * scale, NES_HEIGHT * scale,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
+            # G5 (2026-12-18): only when the tile is at least 1x. The old
+            # max(1, ...) floor made a 128x120 tile scale the 256x240
+            # pixmap UP to 256x240 and clip it to its center; tiles that
+            # small can't be pixel-perfect at all, so fall back to a
+            # fit-inside fractional nearest-neighbor downscale — the
+            # least-bad approximation, and far better than clipping.
+            if tgt_w >= NES_WIDTH and tgt_h >= NES_HEIGHT:
+                scale = max(1, min(tgt_w // NES_WIDTH, tgt_h // NES_HEIGHT))
+                pix = QPixmap.fromImage(qimg).scaled(
+                    NES_WIDTH * scale, NES_HEIGHT * scale,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.FastTransformation,
+                )
+            else:
+                pix = QPixmap.fromImage(qimg).scaled(
+                    tgt_w, tgt_h,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.FastTransformation,
+                )
 
         elif self._scale_mode is ScaleMode.SHARP_BILINEAR:
             # Two-stage: nearest-neighbor to the largest integer multiple
@@ -249,18 +285,30 @@ class _TileLabel(QLabel):
         strip (bottom, autofading) onto `pix` in place. Called after
         upscaling so overlay text sits at display resolution —
         readable regardless of NES pixel density."""
-        from PyQt6.QtCore import QRect, Qt as _Qt, QTime
+        from PyQt6.QtCore import QRect, Qt as _Qt
         from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 
         if self._name_tag is None and self._caption_text is None:
             return
 
         # Expire stale captions before drawing. Avoids the next paint
-        # showing text that's already past its TTL.
+        # showing text that's already past its TTL. Monotonic deadline
+        # — no midnight wrap (see the L3 note in __init__).
         if self._caption_text is not None:
-            now_ms = QTime.currentTime().msecsSinceStartOfDay()
-            if now_ms >= self._caption_expiry_ms:
+            if time.monotonic() >= self._caption_expiry:
                 self._caption_text = None
+
+        # G6 (2026-12-18): expire stale genome name badges in the same
+        # repaint pass, falling back to the tile's default worker-id
+        # label. The new value is drawn in THIS pass, so the fallback is
+        # visible on the very next frame without an extra repaint.
+        if (
+            self._name_tag is not None
+            and self._name_tag != self._default_tag
+            and time.monotonic() >= self._name_tag_expiry
+        ):
+            self._name_tag = self._default_tag
+            self._name_tag_expiry = 0.0
 
         p = QPainter(pix)
         try:
@@ -395,7 +443,7 @@ class EmulatorGrid(QMainWindow):
         self.frame_labels: list[_TileLabel] = []
         fast_paint = self.num_instances > FAST_PAINT_THRESHOLD
         for i in range(self.num_instances):
-            label = _TileLabel()
+            label = _TileLabel(worker_id=i)
             label._fast_paint = fast_paint
             row = i // self.cols
             col = i % self.cols
@@ -435,11 +483,15 @@ class EmulatorGrid(QMainWindow):
 
     # -------------- caption / name overlay API ---------------------
 
-    def set_tile_name(self, worker_id: int, name: str | None) -> None:
+    def set_tile_name(self, worker_id: int, name: str | None, ttl_ms: int = 10_000) -> None:
         """Set the top-right genome name badge on tile `worker_id`.
-        No-op for out-of-range indices (demo tile, shrunk grids)."""
+        G6 (2026-12-18): the badge carries a TTL (default 10 s, same
+        monotonic-expiry mechanism as captions) so a worker that changes
+        genome without a new narrator event can't keep a stale badge
+        indefinitely; it falls back to the tile's default worker-id
+        label. No-op for out-of-range indices (demo tile, shrunk grids)."""
         if 0 <= worker_id < len(self.frame_labels):
-            self.frame_labels[worker_id].set_name_tag(name)
+            self.frame_labels[worker_id].set_name_tag(name, ttl_ms=ttl_ms)
 
     def show_caption(
         self,
@@ -458,10 +510,12 @@ class EmulatorGrid(QMainWindow):
     def _refresh_frames(self) -> None:
         if self._frame_provider is None:
             return
-        # Always pull from the provider (it also feeds the highlight
-        # recorder), but skip all paint work while minimized — nobody
-        # sees it, and at 64 tiles the QImage+scale pass is the single
-        # biggest Qt-main-thread cost.
+        # Always pull from the provider, but skip all paint work while
+        # minimized — nobody sees it, and at 64 tiles the QImage+scale
+        # pass is the single biggest Qt-main-thread cost. (G4
+        # (2026-12-18): highlight ingest no longer rides on this
+        # provider — AppController._ingest_frames owns it, so closing
+        # this window can't starve the highlight ring.)
         items = self._frame_provider()
         if self.isMinimized():
             return

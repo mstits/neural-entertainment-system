@@ -29,6 +29,12 @@ def bench_nes_py_single(frame_skip: int) -> float:
 
     env = NESEnv(ROM)
     env.reset()
+    # NOTE (symmetric laziness, deliberate): first-frame lazy init is
+    # INSIDE the timed region for both single-env arms below — nes-py
+    # pays its mapper/APU warm-up on its first timed step and nes_core
+    # pays the equivalent on its first timed step. So the ratio is
+    # fair even though both absolute fps numbers include one lazy
+    # frame. Don't "fix" one arm without the other.
     t0 = time.perf_counter()
     steps = FRAMES_SINGLE // frame_skip
     for _ in range(steps):
@@ -52,12 +58,24 @@ def bench_nes_core_single(frame_skip: int) -> float:
     return FRAMES_SINGLE / el
 
 
-def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
-    """nes-py worker for multiprocess parallel test."""
+def _nes_py_worker(rom: str, n_steps: int, frame_skip: int,
+                   ready_ev: mp.Event, start_ev: mp.Event, done_ev: mp.Event):
+    """nes-py worker for multiprocess parallel test. Resets, signals
+    ready, waits for start, runs — so the parent's timer excludes
+    CPython spawn + env construction + reset (same gate as
+    bench_vs_nes_py_sweep.py, which the nes_core Pool arm already
+    honors by putting its own pool setup outside its timer)."""
     from nes_py import NESEnv
 
     env = NESEnv(rom)
     env.reset()
+    # 2-step warm-up so all workers are past mapper / APU init when
+    # timing starts (mirrors the Pool arm's warm-up).
+    for _ in range(2):
+        for _ in range(frame_skip):
+            env.step(0)
+    ready_ev.set()
+    start_ev.wait()
     for _ in range(n_steps):
         for _ in range(frame_skip):
             env.step(0)
@@ -67,17 +85,32 @@ def _nes_py_worker(rom: str, n_steps: int, frame_skip: int, done_ev: mp.Event):
 
 def bench_nes_py_parallel(num_workers: int, frame_skip: int) -> float:
     ctx = mp.get_context("spawn")
-    evs = [ctx.Event() for _ in range(num_workers)]
+    ready = [ctx.Event() for _ in range(num_workers)]
+    start = ctx.Event()
+    done = [ctx.Event() for _ in range(num_workers)]
     procs = [
-        ctx.Process(target=_nes_py_worker, args=(ROM, STEPS_PARALLEL, frame_skip, evs[i]))
+        ctx.Process(
+            target=_nes_py_worker,
+            args=(ROM, STEPS_PARALLEL, frame_skip, ready[i], start, done[i]),
+        )
         for i in range(num_workers)
     ]
-    t0 = time.perf_counter()
+    # Spawn + env construction + reset happen BEFORE the timer starts;
+    # timing covers only the actual stepping (matches the nes_core
+    # Pool arm, whose pool build/reset/warm-up is also outside its
+    # timer). Previously the timer started before p.start(), inflating
+    # the nes_core-vs-nes-py ratio by ~12 CPython spawns per arm.
     for p in procs:
         p.start()
+    for ev in ready:
+        ev.wait()
+    t0 = time.perf_counter()
+    start.set()
+    for ev in done:
+        ev.wait()
+    el = time.perf_counter() - t0
     for p in procs:
         p.join()
-    el = time.perf_counter() - t0
     total_frames = num_workers * STEPS_PARALLEL * frame_skip
     return total_frames / el
 

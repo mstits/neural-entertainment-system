@@ -8,9 +8,11 @@ Compares three compute-unit targets for the same trained-shape CNN:
   - Core ML with `compute_units=ALL` (ANE preferred, GPU/CPU fallback)
   - Core ML with `compute_units=CPU_ONLY` (baseline)
 
-Use case: the replay viewer and future deployed-inference paths
-could use ANE instead of MPS for 3-5× power efficiency (and
-sometimes faster wall-time on Apple Silicon with a 16-core ANE).
+What this measures: WALL-TIME per forward pass only. It does NOT
+measure power. Any power-efficiency claims about the ANE are
+asserted, not measured here — verify with an external tool
+(e.g. `powermetrics`) before quoting one.
+
 Not a training-path optimization — training needs backprop which
 ANE doesn't support.
 
@@ -75,6 +77,26 @@ def bench_coreml(mlmodel_path: str, batch: int, iters: int, warmup: int = 20) ->
     return (time.perf_counter() - t0) * 1000.0
 
 
+def _ane_verified(mlmodel) -> bool:
+    """Best-effort check that the model's compute plan actually places
+    ops on the ANE. coremltools' compute-plan API only exists on newer
+    versions / macOS 15+ and its exact names vary, so any failure here
+    returns False (caller then reports ANE as asserted-not-verified,
+    which is the honest default)."""
+    import coremltools as ct
+    try:
+        if not hasattr(ct, "compute_plan"):
+            return False
+        plan = ct.compute_plan.get_compute_plan(mlmodel)
+        # Walk the plan's device descriptors looking for an ANE entry.
+        # The class/attribute names vary by coremltools version, so
+        # stringify and search — a plan that mentions "ANE" in any
+        # device descriptor means the ANE is in the schedule.
+        return "ANE" in str(plan).upper()
+    except Exception:
+        return False
+
+
 def main() -> int:
     import coremltools as ct  # raises if not installed
 
@@ -93,12 +115,16 @@ def main() -> int:
         results.append(("MPS", batch, t_mps))
         print(f"  MPS:              {t_mps:8.1f} ms  ({t_mps/iters:.3f} ms/fwd)")
 
-        # Core ML export (all compute units — ANE preferred)
+        # Core ML export. 2026-12-18: compute_units=ALL lets the ANE
+        # run ops but silently falls back to GPU/CPU where it can't —
+        # the label below is honest about that. ANE execution is
+        # ASSERTED-NOT-VERIFIED unless the compute-plan check in
+        # _ane_verified() succeeds for this build of coremltools.
         example = torch.zeros(batch, 4, 84, 84)
         traced = torch.jit.trace(net.to("cpu"), example)
         for label, units in [
-            ("CoreML(ANE)", ct.ComputeUnit.ALL),
-            ("CoreML(CPU)", ct.ComputeUnit.CPU_ONLY),
+            ("CoreML(compute_units=ALL)", ct.ComputeUnit.ALL),
+            ("CoreML(compute_units=CPU_ONLY)", ct.ComputeUnit.CPU_ONLY),
         ]:
             mlmodel = ct.convert(
                 traced,
@@ -113,21 +139,26 @@ def main() -> int:
             tmpath = f"/tmp/policy_ane_bench_b{batch}.mlpackage"
             mlmodel.save(tmpath)
             t_cml = bench_coreml(tmpath, batch, iters)
+            extra = ""
+            if units == ct.ComputeUnit.ALL:
+                extra = ("  [ANE execution verified via compute plan]"
+                         if _ane_verified(mlmodel)
+                         else "  [ANE execution asserted, NOT verified]")
             results.append((label, batch, t_cml))
-            print(f"  {label:16}  {t_cml:8.1f} ms  ({t_cml/iters:.3f} ms/fwd)")
+            print(f"  {label:32}  {t_cml:8.1f} ms  ({t_cml/iters:.3f} ms/fwd){extra}")
 
     print("\n== summary ==")
-    print(f"{'target':20}{'batch':>8}{'ms/fwd':>12}{'vs MPS':>12}")
-    print("-" * 52)
+    print(f"{'target':32}{'batch':>8}{'ms/fwd':>12}{'vs MPS':>12}")
+    print("-" * 64)
     for label, batch, t in results:
         if label == "MPS":
             ref = t
-            print(f"{label:20}{batch:>8}{t/iters:>12.3f}{'1.000x':>12}")
+            print(f"{label:32}{batch:>8}{t/iters:>12.3f}{'1.000x':>12}")
             continue
         # Find MPS baseline for this batch.
         ref = next(x[2] for x in results if x[0] == "MPS" and x[1] == batch)
         ratio = t / ref
-        print(f"{label:20}{batch:>8}{t/iters:>12.3f}{ratio:>11.3f}x")
+        print(f"{label:32}{batch:>8}{t/iters:>12.3f}{ratio:>11.3f}x")
     print()
     return 0
 

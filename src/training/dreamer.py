@@ -53,6 +53,11 @@ from src.utils.reward_functions import build_reward_function
 
 log = logging.getLogger(__name__)
 
+# Warn-once-per-process flag for a raising frame sink (mirrors
+# Trainer._emit_frame_sink's `self._frame_sink_warned` guard, hoisted
+# to module level here — 2026-12-17 audit).
+_frame_sink_warned = False
+
 
 # ---------------------------------------------------------------------
 # Config
@@ -145,6 +150,19 @@ class DreamerTrainer:
         self.frame_skip = int(game_profile.get("frame_skip", 16))
 
         # Read Dreamer config from the profile, falling back to defaults.
+        #
+        # 2026-12-17 audit — UNMEASURED DEFAULTS: the following keys gate
+        # the world-model update at the hardcoded fallbacks below with NO
+        # shipped-config coverage (no profile YAML in the repo sets them
+        # under `dreamer:`) and no shipped measurement behind the value:
+        #   wm_lr, wm_grad_clip, discount, lambd, target_tau, deter_dim,
+        #   kl_free_nats, train_every_steps, log_every_steps, resume,
+        #   num_workers (the last is not even a `dreamer:` key — the
+        #   field is set from `num_instances`; listed for completeness
+        #   per the audit finding).
+        # Each is a paper-plausible placeholder, not a tuned choice —
+        # changing any of them changes the WM update path with nothing
+        # in the shipped configs or experiment log to anchor the number.
         d_cfg = game_profile.get("dreamer", {}) or {}
         self.cfg = DreamerConfig(
             num_workers=num_instances,
@@ -210,6 +228,13 @@ class DreamerTrainer:
         # Per-worker RSSM state for online action selection. Reset on
         # episode boundaries.
         self._rssm_states: list[RSSMState] = []
+        # Per-worker last-EXECUTED action. Contract (2026-12-17 audit):
+        # at the top of `_collect_step` this still holds the PREVIOUS
+        # step's action — exactly what observe() consumes as
+        # `first_prev_action` (the latent advancing into obs_t
+        # conditions on a_{t-1}); the store happens after the pool
+        # step, and a done resets the slot to 0 alongside the fresh
+        # RSSM state. Zeros here mean "no action taken yet".
         self._prev_actions = np.zeros(num_instances, dtype=np.int64)
 
         # Bookkeeping for metrics + checkpointing.
@@ -419,6 +444,8 @@ class DreamerTrainer:
             for _ in range(self.num_instances)
         ]
         self._prev_actions[:] = 0
+        # (Matches the fresh `_rssm_states` above: a run start is an
+        # episode start, so no previous action exists yet.)
         self._episode_steps = np.zeros(self.num_instances, dtype=np.int64)
 
         try:
@@ -506,10 +533,18 @@ class DreamerTrainer:
             )
             new_states: list[RSSMState] = []
             for i in range(self.num_instances):
+                # 2026-12-17 audit: pass the executed previous action as
+                # `first_prev_action`. With L=1 the old call hit
+                # observe()'s t=0 branch, which used a zero prev-action
+                # and IGNORED `action_seq` entirely — the online latent
+                # advanced into obs_t blind to what action was just
+                # taken. Replay training callers are unaffected (they
+                # pass nothing and keep the zero convention).
                 states_i = self.wm.rssm.observe(
                     embed[i:i + 1].unsqueeze(1),
                     prev_action_oh[i:i + 1].unsqueeze(1),
                     init_state=self._rssm_states[i],
+                    first_prev_action=prev_action_oh[i:i + 1],
                 )
                 new_states.append(states_i[-1])
             self._rssm_states = new_states
@@ -527,10 +562,21 @@ class DreamerTrainer:
         )
         results: list[StepResult] = self.pool.step_all(bitmasks)
         if self._frame_sink is not None:
+            global _frame_sink_warned
             try:
                 self._frame_sink(results)
-            except Exception:
-                pass
+            except Exception as exc:
+                # 2026-12-17 audit: was a bare `except: pass` — a broken
+                # GUI sink killed the live view with zero signal. Mirror
+                # Trainer._emit_frame_sink (trainer.py): warn ONCE per
+                # process, name the exception, keep training.
+                if not _frame_sink_warned:
+                    _frame_sink_warned = True
+                    log.warning(
+                        "frame_sink raised (%s); suppressing further "
+                        "frame-sink errors this run. GUI live-view may "
+                        "be stale, but training continues.", exc,
+                    )
 
         next_stacked = np.empty_like(stacked)
         for i, r in enumerate(results):
@@ -549,6 +595,20 @@ class DreamerTrainer:
                 done=done_flag,
             )
             self._episode_steps[i] += 1
+            # 2026-12-17 audit — `_prev_actions` ordering (now that it
+            # actually feeds the latent via observe's
+            # `first_prev_action`). Contract: `_prev_actions[i]` holds
+            # the action executed in the PREVIOUS env step, i.e. the
+            # value stored before this step's action is chosen. That is
+            # exactly what the observe() call at the TOP of
+            # `_collect_step` must consume: the latent advancing into
+            # obs_t conditions on a_{t-1}. This step's `action_idx[i]`
+            # only becomes "previous" after the pool step above, so the
+            # store happens here — after the step, per worker — and the
+            # next iteration's observe reads it. (Previously a single
+            # batched store ran after the loop; same semantics, moved
+            # inline so the done branch below can override it.)
+            self._prev_actions[i] = int(action_idx[i])
             if done_flag:
                 # End-of-episode: reset the worker's stacker, RSSM
                 # state, and reward function state. The pool itself
@@ -557,8 +617,17 @@ class DreamerTrainer:
                 self._rssm_states[i] = self.wm.rssm.initial_state(1, self.device)
                 self._reward_fns[i].reset()
                 self._episode_steps[i] = 0
+                # Also zero the prev-action tracker. `r` here is the
+                # pool's auto-reset observation — the FIRST frame of a
+                # new episode — and the RSSM state was just re-zeroed,
+                # so the next observe() must condition on "no previous
+                # action" (zeros), not on the terminal action of the
+                # episode that just ended. Pre-fix this was masked
+                # (observe ignored its action input at t=0); post-fix
+                # the stale value would have leaked into the fresh
+                # state's first latent.
+                self._prev_actions[i] = 0
 
-        self._prev_actions[:] = action_idx
         return next_stacked
 
     # ----- training ---------------------------------------------------
@@ -735,8 +804,21 @@ class DreamerTrainer:
             "best_fitness": ac_stats.get("imag_return_mean", 0.0),
             "avg_fitness": ac_stats.get("imag_value_mean", 0.0),
             "stage": "dreamer",
-            "success_rate": 0.0,
-            "episodes": 0,
+            # 2026-12-17 audit: the fabricated `"success_rate": 0.0` /
+            # `"episodes": 0` placeholders are dropped. Evidence: this
+            # trainer writes metrics.jsonl directly (it does not go
+            # through MetricsSink, whose DASHBOARD_REQUIRED_KEYS never
+            # included either key — both are in DASHBOARD_OPTIONAL_KEYS);
+            # every GUI consumer tolerates absence
+            # (training_dashboard.parse_metric_row defaults success_rate
+            # to 0.0; main_window/metrics_window show "-" for a missing
+            # `episodes`). The trainer tracks no episode counter and no
+            # success signal (`_episode_steps` counts steps within the
+            # current episode only), so there was nothing real to put in
+            # the keys — a constant 0.0 success curve and a stuck "0
+            # episodes" header were fabricated claims, not data. Dropping
+            # them renders identically (the parser's default is the same
+            # 0.0) except the header now honestly shows "-".
             **{f"{k}": v for k, v in wm_stats.items()},
             **{f"{k}": v for k, v in ac_stats.items()},
             "timestamp": time.time(),

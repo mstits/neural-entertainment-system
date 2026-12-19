@@ -485,6 +485,57 @@ impl Cpu {
             v: false,
             n: false,
         };
+        // 2026-12-17 (F1, audit): reset previously touched only PC/SP/
+        // flags, so every in-flight pipeline field survived — an NMI
+        // sequence mid-entry ran its remaining cycles pushing the fresh
+        // reset PC and jumped to $FFFA before any boot code; a stale
+        // `nmi_pended` fired the old NMI one instruction into boot; and
+        // an in-flight $4014 DMA stall (up to 513 cycles) burned
+        // post-reset, shifting boot PPU alignment. Quiesce the whole
+        // pipeline the same way `Cpu::new()` (power-up, all-default)
+        // starts it:
+        self.instruction = None;
+        self.cycle = 0;
+        self.opcode = 0;
+        self.stall_cycles = 0;
+        self.nmi_pended = false;
+        // Mid-instruction temporaries — dead once instruction/cycle are
+        // cleared, but zeroed so nothing stale can leak into a later
+        // apply_state-adjacent path.
+        self.addr_abs = 0;
+        self.temp_addr_low = 0;
+        self.base_addr = 0;
+        self.rel_offset = 0;
+        self.fetched_data = 0;
+        // Interrupt LINE inputs: cleared, then re-sampled every tick by
+        // `Nes::tick`'s `set_nmi_line` / `update_irq_line`. Clearing (not
+        // re-deriving from the pre-reset PPU/APU state here, which would
+        // sample lines the very-next-tick PPU/APU reset is about to drop)
+        // matches hardware convention: a level still asserted after reset
+        // re-detects as a fresh falling edge on the next sample and re-
+        // pends, exactly as a held /NMI line services an NMI after a real
+        // 6502 reset. The I flag itself is already set above (hardware
+        // reset masks IRQ; that part of the old behavior is deliberate).
+        self.nmi_line_low = false;
+        self.irq_line_low = false;
+        // Poll latches re-sync from the post-reset values (`poll_interrupts`
+        // re-syncs both at every boundary; boot's first boundary must not
+        // see pre-reset residue).
+        self.nmi_poll_latch = false;
+        self.i_poll_latch = self.flags.i;
+    }
+
+    /// Book CPU cycles consumed outside the per-cycle interpreter. The
+    /// Rust bulk path (`try_bulk_step`) and the `branch` helper increment
+    /// `cycles_total` inline; the AArch64 ASM fast path (`try_step_asm`)
+    /// only reports its consumed cycles in `AsmStepResult`, so the
+    /// `Nes::step` call site books them here (2026-12-17, D2 audit:
+    /// a savestate taken after ASM-run instructions carried a stale CYC).
+    /// Gated to the same cfg as the sole caller so non-ASM builds don't
+    /// carry (and lint on) an unused method.
+    #[cfg(all(target_arch = "aarch64", feature = "asm_cpu"))]
+    pub(crate) fn book_cycles(&mut self, cycles: u64) {
+        self.cycles_total += cycles;
     }
 
     pub fn initialize_nestest(&mut self) {
@@ -555,6 +606,13 @@ impl Cpu {
                 self.regs.pc = self.regs.pc.wrapping_add(operand_bytes);
                 self.cycle = 0;
                 self.opcode = 0;
+                // 2026-12-17 (F4, audit): this branch `return`s early, so
+                // it skipped the unconditional `cycles_total += 1` at the
+                // bottom of `tick` — this consumed tick (the cycle that
+                // resolved the unmodeled opcode) was never booked and
+                // KIL/TAS/LAS/SHA exits under-counted CYC by one per
+                // fallback exit. Account it here before the return.
+                self.cycles_total += 1;
                 self.poll_interrupts();
                 return true;
             }
@@ -2055,7 +2113,12 @@ impl Cpu {
     fn st_abs_indexed_x_dummy_read(self: &mut Cpu, bus: &mut SystemBus) -> bool {
         let index = self.regs.x as u16;
         let base_addr = self.addr_abs;
-        self.addr_abs = base_addr + index;
+        // 2026-12-17 (F2, audit): plain `+` panicked in debug builds on
+        // e.g. `STA $FFFF,X` with X=1 (0xFFFF+1 overflowed u16); release
+        // wrapped to $0000, which is the hardware-correct behavior the
+        // read-side counterparts already use (`wrapping_add` at
+        // `indexed_optimistic_fetch` / `read_abs_indexed_x_data`).
+        self.addr_abs = base_addr.wrapping_add(index);
         bus.read_byte((base_addr & 0xFF00) | (self.addr_abs & 0x00FF));
 
         false
@@ -2064,7 +2127,9 @@ impl Cpu {
     fn st_abs_indexed_y_dummy_read(self: &mut Cpu, bus: &mut SystemBus) -> bool {
         let index = self.regs.y as u16;
         let base_addr = self.addr_abs;
-        self.addr_abs = base_addr + index;
+        // 2026-12-17 (F2, audit): same debug-overflow fix as the X form
+        // above — wrap instead of panic, matching the read-side convention.
+        self.addr_abs = base_addr.wrapping_add(index);
         bus.read_byte((base_addr & 0xFF00) | (self.addr_abs & 0x00FF));
 
         false
@@ -2618,7 +2683,11 @@ impl Cpu {
     }
 
     fn rts_finish(&mut self, _bus: &mut SystemBus) -> bool {
-        self.regs.pc = self.addr_abs + 1;
+        // 2026-12-17 (F2, audit): an RTS pulling return address $FFFF
+        // overflowed `u16` on the +1 in debug builds (release wrapped to
+        // $0000, hardware-correct). Wrap explicitly, per the file's
+        // `wrapping_add` convention.
+        self.regs.pc = self.addr_abs.wrapping_add(1);
         true
     }
 
@@ -2906,6 +2975,13 @@ impl Cpu {
     // See http://visual6502.org/wiki/index.php?title=6502_Opcode_8B_%28XAA,_ANE%29
     fn xaa(&mut self, bus: &mut SystemBus) -> bool {
         self.regs.a = self.regs.a & self.regs.x & self.next_pc_byte(bus);
+        // 2026-12-17 (F3, audit): XAA previously left N/Z stale —
+        // `A=$FF,X=$00,imm=$55 -> A=$00` kept Z clear, so a following
+        // BEQ misbranched. XAA is the unstable illegal opcode (the exact
+        // AND/magic-constant behavior varies by die), and this repo pins
+        // the "plain AND of A,X,imm" semantics whose ALU result sets N/Z
+        // like every other ALU helper (`and_value` et al.).
+        self.set_zero_negative(self.regs.a);
         true
     }
 
@@ -2960,7 +3036,11 @@ impl Cpu {
         let value = self.regs.y;
         let index = self.regs.x;
 
-        let addr = base + index as u16;
+        // 2026-12-17 (F2, audit): `SHY $FFFF,X` with X=1 overflowed u16
+        // on the plain `+` in debug builds; release wrapped to $0000,
+        // which is the hardware-correct indexed store address. Wrap
+        // explicitly per the file's `wrapping_add` convention.
+        let addr = base.wrapping_add(index as u16);
 
         self.fetched_data = value & ((base >> 8) + 1) as u8;
 
@@ -2984,7 +3064,9 @@ impl Cpu {
         let value = self.regs.x;
         let index = self.regs.y;
 
-        let addr = base + index as u16;
+        // 2026-12-17 (F2, audit): `SHX $FFFF,Y` with Y=1 — same
+        // debug-overflow wrap as `shy_logic` above.
+        let addr = base.wrapping_add(index as u16);
 
         self.fetched_data = value & ((base >> 8) + 1) as u8;
 
@@ -6888,5 +6970,161 @@ mod cpu_coverage_tests {
         );
         let (_cycles, ret, _status) = run_pending_interrupt(&mut restored, &mut bus);
         assert_eq!(ret, 0x0202, "pushed return address: after the post-CLI NOP");
+    }
+
+    // ---- 2026-12-17 (F1, audit): reset must quiesce the pipeline ----
+    // `Cpu::reset` used to touch only PC/SP/flags; every in-flight field
+    // survived into boot. The min-NROM image has an all-zero reset
+    // vector, so boot PC is $0000 and boot code is plain RAM — the
+    // asserts below pin what the first post-reset instruction IS, not
+    // just register values.
+
+    #[test]
+    fn reset_quiesces_in_flight_nmi_entry() {
+        // A reset landing with `instruction = Some(NMI_INTERRUPT)` used
+        // to run the 7-cycle NMI entry after the vector read — pushing
+        // the fresh reset PC and jumping through $FFFA before any boot
+        // code. Post-fix the first post-reset cycle is a plain opcode
+        // fetch at the reset vector.
+        let mut p = parts();
+        let mut bus = p.bus();
+        // Boot program at the reset PC ($0000): LDA #$42 ; LDA #$11.
+        load_prog(&mut bus, 0x0000, &[0xA9, 0x42, 0xA9, 0x11]);
+        let mut cpu = Cpu::new();
+        // Manufacture the in-flight NMI entry a mid-sequence reset would
+        // find (fields set directly, as the savestate/audit scenarios do).
+        cpu.instruction = Some(NMI_INTERRUPT);
+        cpu.cycle = 2; // mid-entry, past the dummy-read cycle
+        cpu.nmi_line_low = true;
+        cpu.nmi_pended = true;
+        cpu.addr_abs = 0xBEEF; // stale mid-instruction temporary
+
+        cpu.reset(&mut bus);
+
+        assert_eq!(pending_name(&cpu), None, "reset clears the in-flight NMI entry");
+        assert!(!cpu.nmi_pended, "reset clears the stale pend");
+        assert!(!cpu.nmi_line_low, "line input cleared; re-sampled next tick");
+        assert_eq!(cpu.cycle, 0);
+        assert_eq!(cpu.opcode, 0);
+        assert_eq!(cpu.addr_abs, 0, "mid-instruction temporaries zeroed");
+        assert!(cpu.stall_cycles == 0);
+
+        // Boot executes real code: LDA #$42 (2 cycles), then LDA #$11 —
+        // never a 7-cycle NMI entry to $FFFA.
+        let cycles = run_one(&mut cpu, &mut bus);
+        assert_eq!(cycles, 2, "first boot instruction is a plain 2-cycle fetch");
+        assert_eq!(cpu.regs.a, 0x42);
+        assert_eq!(cpu.regs.pc, 0x0002);
+        assert_eq!(pending_name(&cpu), None, "no NMI serviced into boot");
+
+        let cycles = run_one(&mut cpu, &mut bus);
+        assert_eq!(cycles, 2);
+        assert_eq!(cpu.regs.a, 0x11);
+        assert_eq!(cpu.regs.pc, 0x0004);
+        assert_eq!(
+            pending_name(&cpu),
+            None,
+            "nmi_pended=true pre-reset must not fire the stale NMI one instruction into boot"
+        );
+    }
+
+    #[test]
+    fn reset_clears_in_flight_dma_stall() {
+        // An in-flight $4014 DMA leaves stall_cycles=513/514 on the CPU;
+        // pre-fix those burned post-reset, shifting boot PPU alignment.
+        // Post-fix the first boot instruction books exactly its own
+        // cycles (2), with zero stall carryover.
+        let mut p = parts();
+        let mut bus = p.bus();
+        load_prog(&mut bus, 0x0000, &[0xA9, 0x42]); // LDA #$42 at reset PC
+        let mut cpu = Cpu::new();
+        cpu.stall_cycles = 0xFF; // max u8 residue; 513 doesn't fit u8
+
+        cpu.reset(&mut bus);
+
+        assert_eq!(cpu.stall_cycles, 0, "reset books 0 stall cycles");
+        let cycles = run_one(&mut cpu, &mut bus);
+        assert_eq!(cycles, 2, "boot fetch not preceded by any stall burn");
+        assert_eq!(cpu.regs.a, 0x42);
+    }
+
+    // ---- 2026-12-17 (F2, audit): debug-overflow wraps on indexed stores ----
+
+    #[test]
+    fn sta_abs_x_wrapping_past_ffff_writes_page_zero() {
+        // `STA $FFFF,X` with X=1: the dummy-read cycle computed
+        // 0xFFFF + 1 with a plain `+` — a debug-build panic, release
+        // wrap to $0000. Pin the wrapped (hardware-correct) store: the
+        // byte lands in RAM page zero, and the dummy read happens on
+        // the un-carried page ($FF00).
+        let mut p = parts();
+        let mut bus = p.bus();
+        load_prog(&mut bus, 0x0200, &[0x9D, 0xFF, 0xFF]); // STA $FFFF,X
+        let mut cpu = Cpu::new();
+        cpu.regs.pc = 0x0200;
+        cpu.regs.x = 0x01;
+        cpu.regs.a = 0x5A;
+
+        let cycles = run_one(&mut cpu, &mut bus);
+        assert_eq!(cycles, 5, "abs,X store page-crosses -> 5 cycles");
+        assert_eq!(
+            bus.peek_byte(0x0000),
+            0x5A,
+            "wrapped store lands at $0000, not $10000"
+        );
+    }
+
+    // ---- 2026-12-17 (F3, audit): XAA sets N/Z from its result ----
+
+    #[test]
+    fn xaa_zeroing_result_sets_zero_flag() {
+        // The audit's exact case: A=$FF, X=$00, imm=$55 -> A=$00 with a
+        // previously-stale Z; a following BEQ must now branch.
+        let mut p = parts();
+        let mut bus = p.bus();
+        // XAA #$55 ; BEQ +1  (branch taken iff Z set; +1 lands on the NOP)
+        load_prog(&mut bus, 0x0200, &[0x8B, 0x55, 0xF0, 0x01, 0xEA]);
+        let mut cpu = Cpu::new();
+        cpu.regs.pc = 0x0200;
+        cpu.regs.a = 0xFF;
+        cpu.regs.x = 0x00;
+
+        run_one(&mut cpu, &mut bus);
+        assert_eq!(cpu.regs.a, 0x00, "FF & 00 & 55 = 0");
+        assert!(cpu.flags.z, "XAA must set Z from its result");
+        assert!(!cpu.flags.n);
+
+        // The follow-on BEQ branches: PC walks 0x0202 -> operand -> 0x0205.
+        let cycles = run_one(&mut cpu, &mut bus);
+        assert_eq!(cycles, 3, "taken same-page branch");
+        assert_eq!(cpu.regs.pc, 0x0205, "BEQ branched on XAA's fresh Z");
+    }
+
+    // ---- 2026-12-17 (F4, audit): unmodeled-opcode fallback books CYC ----
+
+    #[test]
+    fn kil_slot_opcode_books_its_consumed_cycles() {
+        // The fallback branch `return`s before tick's unconditional
+        // cycles_total increment, so a KIL-slot opcode ($02) under-
+        // counted: pre-fix CYC advanced by 1 (fetch only), post-fix by
+        // 2 (fetch + the fallback-resolution cycle), matching the two
+        // ticks the path actually consumes.
+        let mut p = parts();
+        let mut bus = p.bus();
+        load_prog(&mut bus, 0x0200, &[0x02]);
+        let mut cpu = Cpu::new();
+        cpu.regs.pc = 0x0200;
+        let before = cpu.cycles_total;
+
+        assert!(!cpu.tick(&mut bus), "cycle 1: opcode fetch");
+        assert_eq!(cpu.cycles_total, before + 1);
+        assert!(cpu.tick(&mut bus), "cycle 2: fallback resolves the slot");
+        assert_eq!(
+            cpu.cycles_total,
+            before + 2,
+            "the consumed fallback tick must be booked"
+        );
+        // The 1-byte KIL form owes no operand bytes: PC advanced by 1.
+        assert_eq!(cpu.regs.pc, 0x0201);
     }
 }

@@ -139,6 +139,13 @@ CONFIG: dict[str, Any] = {
     "collect_temperature": 1.0,
     "collect_seed": 20260815,
     "collect_workers": 6,
+    # 2026-12-18 (external audit F2): the launch-time floor check in
+    # main() guarded only the start; step 1 collects hands-off for
+    # hours. Re-check free disk inside the collection loop on this
+    # cadence — elapsed-time fallback, because this loop has no poll
+    # tick to mirror run_online_campaign.py's per-tick check on (its
+    # steps are emulator frames).
+    "disk_check_interval_s": 300.0,
     # Keep predicate: the ~14% sampled success regime — an episode whose
     # frontier reached x>=3267 carried the run through the 1-2 wall
     # (x~2674) into the exit zone. episode_success also keeps (both
@@ -699,7 +706,23 @@ def collect_trajectories(
     device = torch.device("cpu")
     episodes: list[dict] = []
     n_rounds = (int(n_episodes) + lanes - 1) // lanes
+    # 2026-12-18 (external audit F2): periodic disk-floor check at the
+    # round boundary. The launch-time check in main() only guarded the
+    # start; a volume that fills mid-collection used to surface only as
+    # swallowed writes at the end. run_online_campaign's convention is a
+    # check per poll tick; this loop has none, so the family fallback
+    # applies — every disk_check_interval_s of elapsed time. Interval
+    # initialization means the stub-pool unit tests (millisecond runs)
+    # never touch the stat.
+    last_floor_check = time.monotonic()
     for rnd in range(n_rounds):
+        if (time.monotonic() - last_floor_check
+                >= CONFIG["disk_check_interval_s"]):
+            reason = disk_floor_breach(REPO)
+            if reason:
+                raise RuntimeError(
+                    f"[night2] step 1 collection aborting: {reason}")
+            last_floor_check = time.monotonic()
         pool.reset_all()
         lane: list[Optional[dict]] = []
         for i in range(lanes):
@@ -1212,6 +1235,10 @@ def step3_gate() -> dict:
 
 
 def step4_consol2() -> int:
+    # 2026-12-18 (external audit F2): the exec'd consol2 now carries its
+    # own launch + per-poll disk-floor checks and its own run-lock
+    # (external audit F1), so this step no longer inherits consol2's
+    # floor hole — the child self-guards across the hours it trains.
     log_path = REPO / CONFIG["consol2_console_log"]
     log_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(REPO / CONFIG["consol2_script"])]
@@ -1249,7 +1276,11 @@ def dry_run() -> int:
     try:
         from src.training.config_schema import check_profile
         base = _load_yaml(REPO / CONFIG["consol2_profile"])
-        warns = check_profile(base, strict=False)
+        # 2026-12-17 (external audit, fail-open fix stage c): strict —
+        # warn-only here never refused anything, and the report label
+        # below already claims "strict". The consol2 profile is a
+        # hand-authored, registry-clean profile.
+        warns = check_profile(base, strict=True)
         report("consol2 profile schema (strict)", not warns,
                "; ".join(warns) if warns else CONFIG["consol2_profile"])
     except Exception as e:
@@ -1484,7 +1515,11 @@ def main() -> int:
     # run_online_campaign.py and go_explore_chain.py): night 2 runs SIL
     # collection through consol2 hands-off for hours, so a volume that
     # fills mid-run must refuse before step 1 rather than degrade into
-    # swallowed checkpoint-save warnings.
+    # swallowed checkpoint-save warnings. This start check is launch-time
+    # only; step 1's collection loop re-checks every
+    # disk_check_interval_s (2026-12-18, external audit F2), and the
+    # exec'd consol2 self-guards its own training loop (external audit
+    # F1).
     _disk_reason = disk_floor_breach(REPO)
     if _disk_reason:
         raise SystemExit(f"[night2] REFUSING to start: {_disk_reason}")

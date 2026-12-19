@@ -309,9 +309,18 @@ class TauScheduler:
         if advance_entries < 1:
             raise ValueError(
                 f"advance_entries must be >= 1, got {advance_entries}")
-        if not 0.0 <= advance_threshold <= 1.0:
+        # 2026-12-17 audit: 0.0 used to be admitted and made the advance
+        # gate vacuous — `rate < 0` is false even at rate 0.0, so the
+        # cursor marched back unconditionally. Aligned with the trainer's
+        # own stage validation (trainer.py `_parse_curriculum_stages`:
+        # "must be a number in (0, 1]"), which already rejects 0 the
+        # same way. Shipped configs use 0.2-1.0, so nothing in the
+        # shipped set changes behavior.
+        if not 0.0 < advance_threshold <= 1.0:
             raise ValueError(
-                f"advance_threshold must be in [0,1], got {advance_threshold}")
+                f"advance_threshold must be a number in (0, 1], got "
+                f"{advance_threshold!r} — 0 makes the advance gate "
+                f"vacuous (every rung auto-clears)")
         if min_attempts < 1:
             raise ValueError(f"min_attempts must be >= 1, got {min_attempts}")
         tau = tau_init + n_entries if tau_init < 0 else tau_init

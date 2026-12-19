@@ -7,6 +7,11 @@
 # push into dungeons + new screens faster, and bumps entropy to prevent
 # policy collapse.
 
+# 2026-12-18 (config-sweep audit): pins reward_id so a standalone load of
+# this override passes the fail-closed generic-row gate; post-merge
+# behavior is unchanged since the base profile carries the same id.
+reward_id: zelda
+
 reward_weights:
   exploration_bonus: 40.0    # was 20 — even more exploration dominance
   dungeon_enter:    50.0     # was 15 — finding a dungeon is a big deal

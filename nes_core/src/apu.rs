@@ -9,6 +9,15 @@ use serde_derive::{Deserialize, Serialize};
 pub const CPU_CYCLES_PER_SAMPLE: u64 = 41;
 pub const SAMPLE_RATE: u32 = (CPU_FREQUENCY / CPU_CYCLES_PER_SAMPLE) as u32;
 
+/// Mixer filter chain coefficients (ST1, savestate audit 2026-12-18).
+/// Fixed at construction — configuration, not state — but named so
+/// `apply_filter_state` can rebuild the chain around a restored
+/// accumulator snapshot without duplicating the magic numbers from
+/// `Apu::new`.
+const FILTER_LOW_PASS_K: f32 = 0.815_686;
+const FILTER_HIGH_PASS_1_K: f32 = 0.996_039;
+const FILTER_HIGH_PASS_2_K: f32 = 0.999_835;
+
 static DUTY_CYCLE_TABLE: &[[u8; 8]] = &[
     [0, 1, 0, 0, 0, 0, 0, 0],
     [0, 1, 1, 0, 0, 0, 0, 0],
@@ -83,11 +92,16 @@ pub struct Apu {
     dmc: Dmc,
     frame_counter: FrameCounter,
 
-    // `Send` bound is required so the parent `Nes` (and the PyO3
-    // `NESEnvironment` wrapping it) implement `Send` and can live on
-    // a `#[pyclass]`. `Filter` impls in this module are stack-only
-    // numerics, so the bound is satisfied at zero cost.
-    filter: Box<dyn Filter + Send>,
+    // Mixer filter chain. The topology is fixed at construction
+    // (LowPass -> HighPass -> HighPass, coefficients below), so the
+    // concrete type replaces the former `Box<dyn Filter + Send>` (ST1,
+    // savestate audit 2026-12-18): a concrete chain is `Send` (f32
+    // accumulators only — the requirement that kept the old `dyn` bound
+    // so the parent `Nes` and the PyO3 `NESEnvironment` wrapping it can
+    // live on a `#[pyclass]`), and its accumulator state becomes directly
+    // addressable for the savestate snapshot. Bonus: one dynamic
+    // dispatch removed from the per-sample hot path.
+    filter: FilterChain<FilterChain<LowPassFilter, HighPassFilter>, HighPassFilter>,
 
     pub settings: Settings,
 
@@ -99,6 +113,12 @@ pub struct Apu {
     sample_output_enabled: bool,
 }
 
+// ST1 (savestate audit 2026-12-18): deliberately UNCHANGED. The mixer
+// filter-chain accumulators are serialized as of 2026-12-18 — but as a
+// dedicated v6-envelope component (`FilterState` below), not as fields
+// appended here: bincode is positional and this struct is followed in
+// the `nes::State` stream by `input::State` and `cycles`, so an append
+// would EOF-fail every legacy blob's decode. See `FilterState`.
 #[derive(Deserialize, Serialize)]
 pub struct State {
     pub cycles: u64,
@@ -109,6 +129,36 @@ pub struct State {
     pub noise: Noise,
     pub dmc: Dmc,
     pub frame_counter: FrameCounter,
+}
+
+/// ST1 (savestate audit 2026-12-18): the mixer filter chain's
+/// accumulator state — the one undocumented unserialized field. The
+/// chain is `LowPass(FILTER_LOW_PASS_K) -> HighPass(FILTER_HIGH_PASS_1_K)
+/// -> HighPass(FILTER_HIGH_PASS_2_K)` (see `Apu::new`); `Default` is the
+/// power-on state (`LowPassFilter::new` / `HighPassFilter::new` both
+/// zero their accumulators), which is exactly what a pre-2026-12-18
+/// restore produced.
+///
+/// Serialized as of 2026-12-18, as a dedicated component of the v6
+/// savestate envelope (see `crate::serialize`) — NOT appended to
+/// `State` above. `nes::State` is the frozen version-1 payload and
+/// bincode is positional: `apu::State` is followed in the `nes::State`
+/// stream by `input::State` and `cycles`, so appended fields would shift their
+/// decode and EOF-fail every legacy blob (`#[serde(default)]` is inert
+/// under bincode — the same reason the oam_dma engine and the PPU
+/// odometer travel as their own envelope components instead of inside
+/// `nes::State`). Old blobs carry no filter component and restore with
+/// the destination's filters untouched — for the fresh-machine restore
+/// path (tapes, pool warm-starts) that is bit-identical to the previous
+/// behavior. Audio-only state: nothing here is CPU-observable, so CPU
+/// trajectories are unaffected either way.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct FilterState {
+    pub low_pass_last_out: f32,
+    pub high_pass_1_last_in: f32,
+    pub high_pass_1_last_out: f32,
+    pub high_pass_2_last_in: f32,
+    pub high_pass_2_last_out: f32,
 }
 
 impl Apu {
@@ -123,11 +173,9 @@ impl Apu {
             noise: Noise::new(),
             dmc: Dmc::new(),
             frame_counter: FrameCounter::new(),
-            filter: Box::new(
-                LowPassFilter::new(0.815_686)
-                    .chain(HighPassFilter::new(0.996_039))
-                    .chain(HighPassFilter::new(0.999_835)),
-            ),
+            filter: LowPassFilter::new(FILTER_LOW_PASS_K)
+                .chain(HighPassFilter::new(FILTER_HIGH_PASS_1_K))
+                .chain(HighPassFilter::new(FILTER_HIGH_PASS_2_K)),
             settings: Settings {
                 pulse_1_enabled: true,
                 pulse_2_enabled: true,
@@ -204,6 +252,41 @@ impl Apu {
         self.frame_counter = state.frame_counter;
     }
 
+    /// ST1 (savestate audit 2026-12-18): snapshot the mixer filter
+    /// chain's accumulators. Travels in the v6 envelope as its own
+    /// component — see `FilterState` for why it does not ride inside
+    /// `State`.
+    pub fn get_filter_state(&self) -> FilterState {
+        FilterState {
+            low_pass_last_out: self.filter.a.a.last_out,
+            high_pass_1_last_in: self.filter.a.b.last_in,
+            high_pass_1_last_out: self.filter.a.b.last_out,
+            high_pass_2_last_in: self.filter.b.last_in,
+            high_pass_2_last_out: self.filter.b.last_out,
+        }
+    }
+
+    /// ST1: restore the mixer filter chain's accumulators from a
+    /// snapshot. The topology and coefficients are fixed (config, not
+    /// state), so the chain is rebuilt around the snapshot rather than
+    /// patched in place — one expression, no branch on chain shape.
+    pub fn apply_filter_state(&mut self, state: &FilterState) {
+        self.filter = LowPassFilter {
+            last_out: state.low_pass_last_out,
+            k: FILTER_LOW_PASS_K,
+        }
+        .chain(HighPassFilter {
+            last_in: state.high_pass_1_last_in,
+            last_out: state.high_pass_1_last_out,
+            k: FILTER_HIGH_PASS_1_K,
+        })
+        .chain(HighPassFilter {
+            last_in: state.high_pass_2_last_in,
+            last_out: state.high_pass_2_last_out,
+            k: FILTER_HIGH_PASS_2_K,
+        });
+    }
+
     // Tried `tick_n(n)` as a bulk-advance helper for the nes::Nes
     // block-interpreter path. Measured -55% regression on canonical
     // bench (1600 → 730 sps) — presumably due to PGO's inlining
@@ -231,6 +314,16 @@ impl Apu {
         let cpu_stall_cycles = self.step_timer(mapper);
 
         if self.cycles.is_multiple_of(2) {
+            // OPEN ITEM (audit 2026-12-17, F3, documented-only): this
+            // divider reloads to the flat DIVIDER_COUNT_RELOAD_VALUE
+            // (3728) at every half-step boundary; hardware alternates
+            // 7457/7458 per the nesdev 4-step/5-step tables, and the
+            // flat constant shifts frame-IRQ edges ~5 CPU cycles. Do
+            // NOT change the constant here without the Mesen-gated
+            // frame-IRQ oracle re-measurement + tape migration described
+            // on `FrameCounter::DIVIDER_COUNT_RELOAD_VALUE` — the
+            // replay ecosystem's timing assumptions hang off this
+            // schedule.
             if self.frame_counter.divider_count == 0 {
                 self.frame_counter.divider_count = FrameCounter::DIVIDER_COUNT_RELOAD_VALUE;
                 self.step_frame_counter();
@@ -560,6 +653,16 @@ impl Apu {
     }
 
     fn write_frame_counter(&mut self, value: u8) {
+        // DOCUMENTED ONLY — A2 (audit 2026-12-18): $4017 write-timing
+        // glitch is unmodeled. On hardware the $4017 write's effect is
+        // delayed by ~3-4 CPU cycles, and a write that lands near a
+        // quarter-frame boundary can suppress or double that quarter's
+        // clock. This implementation applies the write atomically at the
+        // write cycle: mode/divider reset, inhibit flag, and (in 5-step
+        // mode) the immediate clock below all take effect instantly.
+        // OPEN ITEM — gated on the Mesen frame-IRQ oracle; low impact
+        // for most ROMs, but it matters for cycle-exact frame-IRQ test
+        // ROMs that write $4017 right on a quarter-frame edge.
         self.frame_counter.mode = if value & 0x80 == 0 {
             FrameCounterMode::FourStep
         } else {
@@ -578,6 +681,23 @@ impl Apu {
         }
 
         if self.frame_counter.mode == FrameCounterMode::FiveStep {
+            // DOCUMENTED ONLY — A3 (audit 2026-12-18, UNVERIFIED
+            // divergence candidate): nesdev documents the $4017 bit-7
+            // side effect as "length counters and sweep units are
+            // clocked immediately." Clocking the envelopes and the
+            // triangle's linear counter here as well is this
+            // implementation's addition — `step_envelope_and_linear_
+            // counter()` is what the next quarter-frame would do, pulled
+            // forward to the write. If that extension is wrong, every
+            // 5-step-mode write causes a spurious envelope clock (one
+            // extra envelope divider tick / volume re-latch on both
+            // pulses and noise) and a spurious linear-counter reload-
+            // flag clear (triangle), because the real next quarter
+            // would then clock them one step later than modeled.
+            // UNVERIFIED — needs the Mesen frame-IRQ oracle; the
+            // existing `five_step_immediate_clock_and_no_frame_irq`
+            // test only observes the length counters, so it cannot
+            // settle whether the envelope/linear side effect belongs.
             self.step_length_counter();
             self.step_sweep();
             self.step_envelope_and_linear_counter();
@@ -700,6 +820,20 @@ struct Sweep {
     divider: u8,
     period: u8,
     shift_count: u8,
+    /// F1 (audit 2026-12-17): the sweep unit's overflow-mute latch. Set
+    /// when a sweep update computes a target period > 0x7FF (the
+    /// hardware adder's overflow flag); the pulse's `output()` gates on
+    /// it, silencing the channel while the period register itself stays
+    /// at its last written value. Cleared by a timer-period reload
+    /// (write to $4003/$4007), which is when hardware re-arms the
+    /// channel. `#[serde(skip)]` keeps the savestate wire layout
+    /// byte-identical (bincode is positional — an inline field would
+    /// shift every subsequent apu::State field against pre-existing
+    /// blobs and break the golden legacy fixture); the cost is that a
+    /// restore loses a live overflow mute until the next sweep update
+    /// or period write re-derives it.
+    #[serde(skip)]
+    overflow_mute: bool,
 }
 
 impl Sweep {
@@ -711,6 +845,7 @@ impl Sweep {
             divider: 0,
             period: 0,
             shift_count: 0,
+            overflow_mute: false,
         }
     }
 }
@@ -803,6 +938,14 @@ impl Pulse {
 
     fn write_timer_hi(&mut self, value: u8) {
         self.timer_period = (self.timer_period & 0x00FF) | (((value & 0x07) as u16) << 8);
+        // F1 (2026-12-17): a period reload re-arms the channel — the
+        // sweep overflow-mute clears here, matching hardware where the
+        // silencing from an overflowing sweep persists only until the
+        // next $4003/$4007 write. Timer-LOW writes ($4002/$4006) do NOT
+        // clear it: hardware only re-evaluates the mute off the high
+        // reload, and clearing on the low byte would un-mute a channel
+        // whose high bits still point past the 11-bit range.
+        self.sweep.overflow_mute = false;
         if self.enabled {
             self.length_counter.set(value >> 3);
         }
@@ -831,7 +974,12 @@ impl Pulse {
         // Real hardware only writes the new period when the shift count is
         // non-zero AND the computed target period stays within the 11-bit
         // range (<= 0x7FF). When the target would overflow 0x7FF the
-        // channel is muted but the period register is left UNCHANGED. The
+        // channel is muted but the period register is left UNCHANGED —
+        // and that mute is now actually modeled: the adder's overflow
+        // sets `sweep.overflow_mute` (F1, 2026-12-17), which
+        // `Pulse::output()` gates on, and a $4003/$4007 period reload
+        // clears it. (The mute for period < 8 is separate and needs no
+        // latch — `output()` checks `timer_period < 8` directly.) The
         // target is computed in a wide signed type so the u16
         // `timer_period` can never under/overflow (the old unchecked
         // `+= delta` / `-= delta + 1` could wrap on large periods).
@@ -849,6 +997,8 @@ impl Pulse {
         };
         if (0..=0x7FF).contains(&target) {
             self.timer_period = target as u16;
+        } else if target > 0x7FF {
+            self.sweep.overflow_mute = true;
         }
     }
 
@@ -862,11 +1012,16 @@ impl Pulse {
     }
 
     fn output(&self) -> u8 {
+        // F1 (2026-12-17): `sweep.overflow_mute` added — the channel
+        // stays silent after a sweep whose target exceeded 0x7FF, even
+        // though the (unchanged) period register still sits in the
+        // 0x8..=0x7FF range the checks below would accept.
         if !self.enabled
             || self.length_counter.count == 0
             || DUTY_CYCLE_TABLE[self.duty_mode as usize][self.duty_cycle as usize] == 0
             || self.timer_period < 8
             || self.timer_period > 0x7FF
+            || self.sweep.overflow_mute
         {
             0
         } else if self.envelope.enabled {
@@ -1127,6 +1282,19 @@ impl Dmc {
             // Hardware: halt + dummy + read = 3 cycles when the RDY
             // halt lands on a get cycle (always true here — DMC steps
             // on even APU cycles only). Legacy flat 4 kept as default.
+            //
+            // OPEN ITEM (audit 2026-12-17, F14, documented-only): even
+            // with `hw_dmc_stall_timing` on, a residual 1-4 cycle
+            // PER-FETCH variance remains — on real hardware the stall
+            // length depends on where the fetch's alignment falls
+            // relative to the write/get cycle boundary, so the true
+            // charge is not a single constant. It also STACKS with OAM
+            // DMA: an OAM hold in progress absorbs the DMC halt
+            // differently than an idle CPU, and this engine charges
+            // them independently. Fixing either requires per-fetch
+            // alignment modeling (Mesen's get/put cycle schedule)
+            // rather than a per-fetch constant — treat as a fidelity
+            // ratchet, not a one-line fix.
             cpu_stall_cycles = if hw_stall { 3 } else { 4 };
             self.shift_register = mapper.prg_read_byte(self.current_address);
             self.bit_count = 8;
@@ -1168,7 +1336,23 @@ impl Dmc {
     }
 
     fn output(&self) -> u8 {
-        self.value
+        // FIX A10 (audit 2026-12-18): gate the output unit on the $4015
+        // enable bit. On hardware, clearing bit 4 of $4015 silences the
+        // DMC's output unit immediately (the delta counter's value simply
+        // stops contributing to the mix); a ROM doing `LDA #0 / STA
+        // $4015` mid-playback must not leave its stale DC level mixed
+        // forever. This mirrors the register-driven silencing the other
+        // channels already do: `Pulse::output` gates on `self.enabled`
+        // (plus length/duty/period) and `Noise::output` gates on
+        // `self.enabled` (plus length/noise mode) — both flags are set
+        // from $4015 in `write_status`. The mixer's `settings.dmc_enabled`
+        // is a separate TRAINING-mute layer, not the register, so it
+        // cannot stand in for this gate.
+        if !self.enable_flag {
+            0
+        } else {
+            self.value
+        }
     }
 }
 
@@ -1188,6 +1372,29 @@ pub struct FrameCounter {
 }
 
 impl FrameCounter {
+    // OPEN ITEM (audit 2026-12-17, F3, documented-only — deliberately
+    // NOT fixed in this pass): 3728 is a flat constant, but hardware
+    // ALTERNATES the frame-counter divider reload between 7457 and 7458
+    // APU cycles (per nesdev: "the divider is reloaded with 7457 in
+    // 4-step mode for odd-numbered steps..." — i.e. alternating per
+    // 4-step/5-step sequence position) so that the frame-IRQ/quarter-
+    // frame edges land on the correct half-cycle. Emulating the flat
+    // 3728-per-half-step schedule shifts every frame-IRQ by ~5 CPU
+    // cycles relative to hardware. Fixing it is a ONE-WAY DOOR for the
+    // replay ecosystem: every banked tape minted on this build encodes
+    // the shifted timing, and the Mesen-gated frame-IRQ parity ceilings
+    // assume it — flipping the constant without re-measuring desyncs
+    // them all. Recipe to close it:
+    //   1. Implement alternating reload: reload = 7457 / 7458 chosen
+    //      per nesdev's 4-step and 5-step mode tables (mode + step
+    //      parity, including the $4017 immediate-clock behavior).
+    //   2. BEFORE flipping, record a Mesen-gated frame-IRQ oracle tape
+    //      (IRQ assert cycle per frame across $4017 mode writes,
+    //      4-step and 5-step) as the re-measure gate.
+    //   3. Flip, regenerate the golden frame-IRQ fixtures, re-run every
+    //      banked tape's timing assumptions and the Mesen lockstep
+    //      ceilings (tests/parity/test_mesen_lockstep.py), and budget a
+    //      one-time replay-ecosystem migration for tape minted pre-flip.
     const DIVIDER_COUNT_RELOAD_VALUE: u16 = 3728;
 
     fn new() -> FrameCounter {
@@ -1389,6 +1596,49 @@ mod sweep_lowpass_tests {
             p.timer_period, 0x140,
             "in-range additive sweep should update the period"
         );
+    }
+
+    /// F1 (audit 2026-12-17): an overflowing sweep mutes the channel
+    /// while the period register stays unchanged. Period $700 + sweep
+    /// register $4005/$4001 = 0x42 (enabled, shift 2) → target $700 +
+    /// $1C0 = $8C0 > $7FF → output silent, timer_period still $700. A
+    /// period reload ($4007/$4003) un-mutes.
+    #[test]
+    fn sweep_overflow_mutes_output_until_period_reload() {
+        let mut p = Pulse::new(SweepNegationType::TwosComplement);
+        // Audible configuration: enabled, length counter loaded, 75%
+        // duty at the first step, constant (non-envelope) volume 15.
+        p.write_control(0xDF);
+        p.enabled = true;
+        p.length_counter.count = 10;
+        p.write_timer_lo(0x00);
+        p.write_timer_hi(0x07); // timer_period = 0x700
+        assert_eq!(p.output(), 15, "precondition: channel is audible");
+
+        // $4005 = 0x42 on pulse 2: sweep enabled, period 5, no negate,
+        // shift 2 — the audit's scenario.
+        p.write_sweep(0x42);
+        p.step_sweep(); // reload path: computes the sweep target once
+        assert_eq!(
+            p.timer_period, 0x700,
+            "overflowing target must leave the period register UNCHANGED"
+        );
+        assert_eq!(
+            p.output(), 0,
+            "target $8C0 > $7FF must mute the output"
+        );
+        assert!(p.sweep.overflow_mute, "the overflow-mute latch is set");
+
+        // The mute persists across further sweep clocks (the period
+        // cannot change while muted, so the target keeps overflowing).
+        p.step_sweep();
+        assert_eq!(p.output(), 0);
+
+        // A $4007/$4003 period reload clears the mute and re-arms the
+        // channel. Timer-low writes deliberately do not.
+        p.write_timer_hi(0x07);
+        assert!(!p.sweep.overflow_mute, "period reload clears the mute");
+        assert_eq!(p.output(), 15, "channel audible again after reload");
     }
 
     #[test]
@@ -1715,6 +1965,63 @@ mod apu_coverage_tests {
         assert!(!apu.irq_pending(), "combined IRQ line must drop once the DMC IRQ is acked");
     }
 
+    // --- FIX A10: $4015 bit 4 silences the DMC OUTPUT unit -----------
+
+    // Hardware: clearing bit 4 of $4015 silences the DMC's output unit
+    // immediately — the delta counter's stale DC level must stop
+    // contributing to the mix, the same way Pulse::output and
+    // Noise::output go silent when their $4015 enable bit clears. This
+    // drives the disable through the real $4015 write path and pins both
+    // halves of the side effect: bytes-remaining zeroes AND the output
+    // unit goes silent even though the delta value is non-zero.
+    #[test]
+    fn dmc_disable_via_4015_zeroes_length_and_silences_output() {
+        let mut apu = Apu::new();
+        apu.dmc.enable_flag = true;
+        apu.dmc.value = 0x40; // stale mid-sample delta level
+        apu.dmc.current_length = 5;
+        assert_eq!(apu.dmc.output(), 0x40, "precondition: enabled DMC contributes its delta value");
+
+        apu.write_byte(0x4015, 0x00); // disable DMC (bit 4 clear)
+        assert!(!apu.dmc.enable_flag, "write_status must clear the enable flag");
+        assert_eq!(
+            apu.dmc.current_length, 0,
+            "disabling via $4015 must zero bytes-remaining",
+        );
+        assert_eq!(
+            apu.dmc.output(),
+            0,
+            "disabled DMC output unit must be silent despite the stale delta value",
+        );
+    }
+
+    // Re-enabling bit 4 while bytes-remaining is zero must restart the
+    // sample (write_status's restart branch), and once enabled the output
+    // unit contributes the delta value again.
+    #[test]
+    fn dmc_reenable_with_zero_length_restarts_and_output_resumes() {
+        let mut apu = Apu::new();
+        apu.dmc.sample_address = 0xC000;
+        apu.dmc.sample_length = 0x0010;
+        apu.dmc.value = 0x20;
+        apu.dmc.enable_flag = false;
+        apu.dmc.current_length = 0;
+        assert_eq!(apu.dmc.output(), 0, "precondition: disabled DMC is silent");
+
+        apu.write_byte(0x4015, 0x10); // enable DMC (bit 4 set)
+        assert!(apu.dmc.enable_flag, "write_status must set the enable flag");
+        assert_eq!(
+            apu.dmc.current_length, 0x0010,
+            "re-enable with zero bytes-remaining must restart from sample_length",
+        );
+        assert_eq!(apu.dmc.current_address, 0xC000, "restart reloads the pointer from sample_address");
+        assert_eq!(
+            apu.dmc.output(),
+            0x20,
+            "re-enabled DMC output unit resumes contributing its delta value",
+        );
+    }
+
     // --- GAP 3: frame counter 4-step vs 5-step ($4017 bit 7) ---------
 
     // 4-step mode: the frame IRQ fires only on the final (4th) sequencer
@@ -1947,5 +2254,125 @@ mod apu_coverage_tests {
             apu.pulse_1.length_counter.count, 0,
             "clearing the enable bit resets the length counter to 0",
         );
+    }
+}
+
+/// ST1 (savestate audit 2026-12-18): the mixer filter chain's
+/// accumulators now travel in the savestate (`FilterState`, v6 envelope
+/// component). Previously they were the one undocumented unserialized
+/// field — a restore started the filters from zero (an audible transient
+/// on resume, and audio-tape continuity forked at the restore point
+/// while CPU state did not).
+#[cfg(test)]
+mod filter_state_tests {
+    use super::*;
+    use crate::cartridge::{Cartridge, Mirroring};
+
+    struct NullSink;
+    impl AudioSink for NullSink {
+        fn write_sample(&mut self, _: f32) {}
+        fn samples_written(&self) -> usize {
+            0
+        }
+    }
+
+    /// Minimal NROM cart for the `mapper` parameter `tick` demands (it
+    /// is only consulted for DMC memory fetches, and DMC stays silent
+    /// here).
+    fn silent_mapper() -> MapperEnum {
+        let cart = Cartridge {
+            mapper: 0,
+            sub_mapper: 0,
+            mirroring: Mirroring::Horizontal,
+            default_mirroring: Mirroring::Horizontal,
+            prg_rom_num_banks: 2,
+            prg_rom: vec![0u8; 32 * 1024],
+            chr_num_banks: 1,
+            chr: vec![0u8; 8 * 1024],
+            chr_is_ram: false,
+            prg_ram: vec![0u8; 8 * 1024],
+            is_battery_backed: false,
+            is_nes20: false,
+            md5: String::new(),
+        };
+        MapperEnum::from_cartridge(cart).expect("NROM should build")
+    }
+
+    /// The filters must round-trip through snapshot → apply. Charge the
+    /// chain through the REAL `tick` path (an audible pulse 1 drives
+    /// non-DC samples through it — a DC or silent charge would leave the
+    /// high-pass accumulators at ~0 and make the test vacuous), snapshot,
+    /// then apply into a fresh Apu and require the accumulator
+    /// state to be bit-identical.
+    #[test]
+    fn filter_state_round_trips_through_snapshot_and_apply() {
+        let mut apu = Apu::new();
+        apu.write_byte(0x4015, 0x01); // enable pulse 1
+        apu.write_byte(0x4000, 0xBF); // 75% duty, halt, constant volume 15
+        apu.write_byte(0x4002, 0x00); // timer low
+        apu.write_byte(0x4003, 0x08); // timer high (period 0) + length load
+
+        let mut mapper = silent_mapper();
+        let mut sink = NullSink;
+        // 41 CPU cycles per sample (CPU_CYCLES_PER_SAMPLE) — ~3000
+        // samples is far past the one-pole settle horizon of every stage.
+        for _ in 0..41 * 3000 {
+            apu.tick(&mut mapper, &mut sink);
+        }
+
+        let snapshot = apu.get_filter_state();
+        assert_ne!(
+            snapshot,
+            FilterState::default(),
+            "precondition: a charged filter chain must not snapshot as the zero state"
+        );
+
+        // The zero state IS the power-on state, so a legacy blob's
+        // absent filter component and a fresh Apu agree exactly.
+        assert_eq!(
+            Apu::new().get_filter_state(),
+            FilterState::default(),
+            "a fresh Apu's filter accumulators must be the FilterState default"
+        );
+
+        let mut restored = Apu::new();
+        restored.apply_filter_state(&snapshot);
+        assert_eq!(restored.get_filter_state(), snapshot);
+        assert_eq!(
+            restored.filter.a.a.last_out, apu.filter.a.a.last_out,
+            "low-pass accumulator must round-trip bit-identically"
+        );
+        assert_eq!(
+            restored.filter.a.b.last_in, apu.filter.a.b.last_in,
+            "high-pass 1 last-in must round-trip bit-identically"
+        );
+        assert_eq!(
+            restored.filter.a.b.last_out, apu.filter.a.b.last_out,
+            "high-pass 1 last-out must round-trip bit-identically"
+        );
+        assert_eq!(
+            restored.filter.b.last_in, apu.filter.b.last_in,
+            "high-pass 2 last-in must round-trip bit-identically"
+        );
+        assert_eq!(
+            restored.filter.b.last_out, apu.filter.b.last_out,
+            "high-pass 2 last-out must round-trip bit-identically"
+        );
+    }
+
+    /// The component rides the envelope as bincode — pin that the wire
+    /// form round-trips (positional f32s, no version surprises).
+    #[test]
+    fn filter_state_wire_round_trip() {
+        let snapshot = FilterState {
+            low_pass_last_out: 0.25,
+            high_pass_1_last_in: -1.5,
+            high_pass_1_last_out: 3.25e-2,
+            high_pass_2_last_in: 9.0,
+            high_pass_2_last_out: -4.5e-3,
+        };
+        let bytes = bincode::serialize(&snapshot).expect("serialize FilterState");
+        let back: FilterState = bincode::deserialize(&bytes).expect("deserialize FilterState");
+        assert_eq!(back, snapshot);
     }
 }

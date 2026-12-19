@@ -225,3 +225,14 @@ def test_defaults_match_the_historical_coord_constants() -> None:
     assert ENTITY_WIPE_MIN_BYTES == 8
     assert ENTITY_WIPE_TOL == 4
     assert ENTITY_WIPE_EXCLUDE_DEFAULT == [(0x0100, 0x0200)]
+
+
+# NOTE (2026-12-17): three tests pinning a COORD_ENDPOINT_FRAMES=3
+# sub-window endpoint read were REMOVED with the revert of that change --
+# see coord_entity_windows' docstring in scripts/clear_detect.py for the
+# adjudication (arithmetically sound, but silently killed the measured
+# aligned-blip behavior four pins in tests/test_confluence_v2.py
+# calibrate, and no re-measurement was possible before landing). The
+# combat-blip locus they targeted remains an OPEN ITEM tracked in the
+# constant block above the function; closing it needs a coord
+# calibration run and a re-measured persistence margin.

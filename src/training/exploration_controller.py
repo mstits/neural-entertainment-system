@@ -227,10 +227,40 @@ class ExplorationController:
             except Exception as e:
                 log.warning("[vanilla_ppo] go_explore reload failed: %s", e)
         _score_kind = str(ge_cfg.get("score", "auto"))
-        _is_mario = "mario" in str(t.game_profile.get("name", "")).lower()
-        _use_max_x = _score_kind == "max_x" or (
-            _score_kind == "auto" and _is_mario
-        )
+        # 2026-12-17 audit: `score: auto` used to dispatch on a NAME
+        # substring ("mario" in the profile's display name) — the exact
+        # removed-defect class documented in depth_tracker.py's header,
+        # where name-substring inference handed configs/legend_of_zelda.yaml
+        # Zelda's reward purely on its title. Dispatch now keys on the
+        # profile's DECLARED `reward_id` (the same explicit key
+        # build_reward_function and the depth tracker dispatch on;
+        # normalised the way nes_core.normalise_reward_id normalises).
+        # max_x cell scoring is only meaningful for the position-climb
+        # reward family — the reward ids whose semantics pay for forward
+        # x-position climb (the Mario/SMB family; the shipped reward-id
+        # table in nes_core/src/rewards.rs REWARD_IDS holds exactly
+        # {"mario"} for it — no smb* ids exist). Everything else scores
+        # by episode return. `auto` is best-effort, so a non-position-
+        # climb id does NOT raise: it resolves to ep_return with a
+        # WARNING naming both the reward_id and the chosen kind, and a
+        # profile declaring no reward_id is treated as `generic` (the
+        # same default build_reward_function applies) with the same
+        # warning.
+        _POSITION_CLIMB_REWARD_IDS = frozenset({"mario"})
+        _reward_id = str(
+            (t.game_profile or {}).get("reward_id") or "generic"
+        ).strip().lower().replace("-", "_").replace(" ", "_")
+        if _score_kind == "auto":
+            _use_max_x = _reward_id in _POSITION_CLIMB_REWARD_IDS
+            if not _use_max_x:
+                log.warning(
+                    "[vanilla_ppo] go_explore score=auto: reward_id %r is "
+                    "not a position-climb reward — auto resolved to "
+                    "ep_return scoring (set score: max_x explicitly to "
+                    "force the other kind)", _reward_id,
+                )
+        else:
+            _use_max_x = _score_kind == "max_x"
         log.info(
             "[vanilla_ppo] go_explore ENABLED: cell=%s, score=%s "
             "(SMB curriculum OFF)",

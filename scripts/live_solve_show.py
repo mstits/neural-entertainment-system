@@ -331,6 +331,14 @@ class Show:
         self.frame = None           # hero-cam frame (big view)
         self.frames = None          # per-worker frames (swarm grid)
         self.stop = False
+        # 2026-12-18 (LV1): the producer thread used to be a bare daemon
+        # target — any exception killed it SILENTLY while the GUI's phase
+        # clock kept advancing over a dead show forever. The GUI's thread
+        # wrapper (LiveSolveWindow.__init__) captures a death into
+        # producer_error; _render_impl checks it every frame, freezes the
+        # clock and overlays the error instead of rendering stale frames.
+        self.producer_error = None          # (exc_name, detail, tb) once dead
+        self.phase_frozen_elapsed_s = None  # clock pinned at death, set once
         self.show_dir = SHOW_ROOT / Path(self.profile_path).stem
         self.show_dir.mkdir(parents=True, exist_ok=True)
         self.state_file = self.show_dir / "progress.json"
@@ -526,6 +534,60 @@ class Show:
         pool.shutdown()
         return self.game.label(key)
 
+    def _verify_lap(self, root_bytes: bytes, actions) -> tuple[bool, str]:
+        """Offline re-verification of a lap candidate BEFORE the show says
+        anything on air (2026-12-18, LV2).
+
+        The solver already replay-verifies inside `_dump_solution`, but the
+        show then lapped the written file without checking it, declared
+        "THE GAME IS COMPLETE" from `self.level == "8-4"` plus the file's
+        existence, and the stale-solution path appended a leftover tape to
+        clear_log unverified. A solution on disk is a CLAIM, not a clear.
+
+        Mirrors the predicate application the corpus-level verifier settled
+        on (scripts/replay_sweep.py, clear_predicate + the 8-4 opermode
+        note): the solver's OWN hooks, is_finale FIRST then is_clear —
+        8-4's ending never advances world/level, it sets opermode
+        ($0770 == 2), which only is_finale can see. A hand-written second
+        predicate would judge the tape by a standard the solver never
+        held it to.
+
+        Same rooting convention as HeroCam._play: load, then frame_skip
+        no-ops (one pool step = frame_skip frames; a bare load is out of
+        phase with how the solver and the hero both step a root).
+        """
+        env = nes_core.NESEnvironment(self.game.rom)
+        try:
+            env.load_state(root_bytes)
+            # RAM surface read, NOT step's second return — env.step returns
+            # (frame, done); the predicates want the 2 KB RAM the solver's
+            # own hooks read (get_ram_range(0, 2048), per clear_detect and
+            # capture_start_state).
+            ram = np.array(env.get_ram_range(0, 2048), dtype=np.uint8)
+            start_wd = self.game.level_key(ram)
+            finale = getattr(self.game, "is_finale", None)
+            for _ in range(self.fs):    # settle, same as HeroCam._play
+                env.step(0)
+            for i, a in enumerate(np.asarray(actions).tolist(), start=1):
+                for _ in range(self.fs):
+                    env.step(int(self.bm[int(a)]))
+                ram = np.array(env.get_ram_range(0, 2048), dtype=np.uint8)
+                # Solver's own order: finale first, then the warp-guarded
+                # clear (go_explore_solve._assign).
+                if finale is not None and finale(start_wd, ram):
+                    return True, f"finale fired at action {i}"
+                if self.game.is_clear(start_wd, ram):
+                    return True, f"cleared at action {i}"
+            return False, (f"clear/finale predicate never fired across "
+                           f"{len(actions)} actions")
+        except Exception as e:
+            return False, f"verification itself failed: {type(e).__name__}: {e}"
+        finally:
+            try:
+                env.close()
+            except Exception:
+                pass
+
     def _reenter(self, prev_entrance: str, prev_level: str,
                  arm: dict, attempt: int):
         """Entrance diversification: re-solve the PREVIOUS level with a
@@ -611,13 +673,18 @@ class Show:
         else:
             self.status = "starting campaign"
             entrance = self._campaign_root()
+        # 2026-12-18 (LV3): the clear ledger used to live in memory only, so
+        # every restart rewrote history as if no level had ever fallen.
+        # Persisted alongside entrance/level/attempt in bank(); restored here.
+        self.clear_log = list(prog.get("clear_log") or [])
 
         def bank(attempt_n: int):
             self.state_file.write_text(json.dumps(
                 {"entrance": entrance, "level": self.level,
                  "attempt": attempt_n,
                  "prev_entrance": prev_entrance,
-                 "prev_level": prev_level}))
+                 "prev_level": prev_level,
+                 "clear_log": self.clear_log}))
         self.hero = HeroCam(self)
         self.hero.start()
         self._apply_mix("boot")
@@ -649,35 +716,47 @@ class Show:
             stale = sorted(out.glob("solutions/sol_*.actions.npy"))
             if stale:
                 actions = np.load(stale[-1]).astype(int)
-                self._set_mode("lap")
-                self.status = (f"{self.level}: banked solution found — "
-                               "victory lap")
-                self.clear_log.append({
-                    "level": self.level, "arm_name": None,
-                    "attempt": attempt, "elapsed_s": None, "t": time.time()})
-                self._apply_mix("lap")
-                self._clip_trigger(f"solution_{self.level}")
-                finale = self.is_smb and self.level == SMB_FINALE_LABEL
-                self.hero.play_lap(Path(entrance).read_bytes(), actions,
-                                   linger=1800 if finale else 150)
-                while not self.hero.lap_done.wait(timeout=0.5):
-                    if self.stop:
+                root_bytes = Path(entrance).read_bytes()
+                # 2026-12-18 (LV2): a leftover solution on disk used to be
+                # lapped and logged as a clear with no check at all. Verify
+                # against the solver's own predicate first; an unverified
+                # leftover gets an honest status line and the search below.
+                ok, verify_detail = self._verify_lap(root_bytes, actions)
+                if not ok:
+                    self.status = (
+                        f"{self.level}: stale solution did NOT verify "
+                        f"({verify_detail}) — searching instead")
+                else:
+                    self._set_mode("lap")
+                    self.status = (f"{self.level}: banked solution found — "
+                                   "victory lap")
+                    self.clear_log.append({
+                        "level": self.level, "arm_name": None,
+                        "attempt": attempt, "elapsed_s": None,
+                        "t": time.time()})
+                    self._apply_mix("lap")
+                    self._clip_trigger(f"solution_{self.level}")
+                    finale = self.is_smb and self.level == SMB_FINALE_LABEL
+                    self.hero.play_lap(root_bytes, actions,
+                                       linger=1800 if finale else 150)
+                    while not self.hero.lap_done.wait(timeout=0.5):
+                        if self.stop:
+                            break
+                    if self.is_smb and self.level == SMB_FINALE_LABEL:
+                        self._set_mode("done")
+                        self.status = "THE GAME IS COMPLETE"
                         break
-                if self.is_smb and self.level == SMB_FINALE_LABEL:
-                    self._set_mode("done")
-                    self.status = "THE GAME IS COMPLETE"
-                    break
-                nxt, key = extract_next_entrance(
-                    self.profile, Path(entrance).read_bytes(), actions,
-                    self.show_dir / f"entrance_after_{self.level}.state",
-                    hw_flags=resolve_hw_flags(self.profile))
-                if nxt is not None:
-                    prev_entrance, prev_level = entrance, self.level
-                    entrance = nxt
-                    self.level = self.game.label(key)
-                    attempt = 0
-                    bank(attempt)
-                    continue
+                    nxt, key = extract_next_entrance(
+                        self.profile, root_bytes, actions,
+                        self.show_dir / f"entrance_after_{self.level}.state",
+                        hw_flags=resolve_hw_flags(self.profile))
+                    if nxt is not None:
+                        prev_entrance, prev_level = entrance, self.level
+                        entrance = nxt
+                        self.level = self.game.label(key)
+                        attempt = 0
+                        bank(attempt)
+                        continue
             sargs, arm_name = solver_args(
                 self.profile_path, entrance, out,
                 self.args.minutes_per_level, self.args.workers,
@@ -769,8 +848,14 @@ class Show:
             # Hero-cam feed: the deepest archived trace, refreshed at most
             # every 2 s (a scan of the trace table, cheap at this size).
             best_cache = {"t": 0.0, "val": None}
+            # 2026-12-18 (LV4): failures below used to vanish behind a bare
+            # `except Exception: pass` — the hero cam silently kept showing
+            # whatever it last had, with nothing in any log. Same escalation
+            # shape as src/gui/watchdog._run: surface the streak at 1/10/100
+            # so degradation is visible without flooding the log.
+            best_fails = {"n": 0}
 
-            def get_best(sv=s, cache=best_cache):
+            def get_best(sv=s, cache=best_cache, best_fails=best_fails):
                 # MUST be O(frontier), never O(archive): the original
                 # full-trace-table max froze the whole show at 4-4
                 # (715k cells -> seconds of GIL-held scanning every 2s;
@@ -783,8 +868,12 @@ class Show:
                     return cache["val"]
                 cache["t"] = now
                 try:
-                    band = (getattr(sv, "_sel_band24", None)
-                            or getattr(sv, "_sel_deep", None))
+                    # S7 (2026-12-17): `_sel_deep` (a write-only cache,
+                    # removed with the attribute) used to be the fallback
+                    # here; `_sel_band24` is the live band whenever the
+                    # selection cache exists, and a None falls through to
+                    # the cached-value return below.
+                    band = getattr(sv, "_sel_band24", None)
                     if not band:
                         return cache["val"]
                     cell = max(band, key=lambda c: c.best_score)
@@ -794,8 +883,14 @@ class Show:
                     root_id, tb = rec[0], rec[1]
                     rb = Path(sv.roots[root_id]["path"]).read_bytes()
                     cache["val"] = (rb, np.frombuffer(tb, dtype=np.uint8))
-                except Exception:
-                    pass
+                    best_fails["n"] = 0
+                except Exception as e:
+                    best_fails["n"] += 1
+                    if best_fails["n"] in (1, 10, 100):
+                        sys.stderr.write(
+                            f"[show] hero-cam best-lookup failed "
+                            f"{best_fails['n']}x consecutively (hero cam "
+                            f"keeps its last frame): {type(e).__name__}: {e}\n")
                 return cache["val"]
 
             self.hero.set_level(root_bytes, get_best)
@@ -869,6 +964,19 @@ class Show:
                                f"to attempt {attempt + 1} ({nxt_arm})")
                 continue
             actions = np.load(sols[0]).astype(int)
+            # 2026-12-18 (LV2): the victory lap was replayed but never
+            # checked — completion was declared from `self.level == "8-4"`
+            # plus the solution file existing. Verify against the solver's
+            # own clear/finale predicate first; only a verified lap is
+            # logged, celebrated or advanced on.
+            ok, verify_detail = self._verify_lap(root_bytes, actions)
+            if not ok:
+                attempt += 1
+                bank(attempt)
+                self.status = (f"{self.level}: lap did NOT verify "
+                               f"({verify_detail}) — not counted as a "
+                               f"clear; escalating to attempt {attempt + 1}")
+                continue
             self.clear_log.append({
                 "level": self.level, "arm_name": arm_name,
                 "attempt": attempt,
@@ -1210,7 +1318,28 @@ class LiveSolveWindow(QMainWindow):
         target = (self.show_state.run_replay
                   if getattr(args, "mode", "solve") == "replay"
                   else self.show_state.run)
-        self.thread = threading.Thread(target=target, daemon=True)
+
+        # 2026-12-18 (LV1): this used to be a bare `target` on a daemon
+        # thread — any exception died SILENTLY while the render loop's phase
+        # clock kept advancing over a dead show forever. Capture the death
+        # (name, detail, traceback) into show_state.producer_error; the
+        # render loop checks it every frame, freezes the clock, overlays the
+        # error and stops rendering stale frames. The solver-alive stall
+        # watchdog in the step hook is untouched — this covers the deaths
+        # that hook cannot report (it is dead with the thread).
+        def _producer_guarded():
+            try:
+                target()
+            except BaseException as e:   # noqa: BLE001 — the point is to catch it
+                import traceback
+                tb = traceback.format_exc()
+                self.show_state.producer_error = (
+                    type(e).__name__, str(e)[:300], tb)
+                sys.stderr.write(
+                    f"[show] PRODUCER THREAD DIED: {type(e).__name__}: {e}\n"
+                    f"{tb}\n")
+
+        self.thread = threading.Thread(target=_producer_guarded, daemon=True)
         self.thread.start()
 
     def keyPressEvent(self, ev):
@@ -1300,6 +1429,20 @@ class LiveSolveWindow(QMainWindow):
 
     def _render_impl(self):
         st = self.show_state
+        # 2026-12-18 (LV1): a dead producer freezes the show honestly —
+        # clock pinned at death, the error overlaid where the status line
+        # lives, and NO further renders of frames nothing is producing.
+        if st.producer_error is not None:
+            if st.phase_frozen_elapsed_s is None:
+                st.phase_frozen_elapsed_s = int(
+                    time.time() - st.phase_started_t)
+            name, detail, _tb = st.producer_error
+            fm, fs_ = divmod(st.phase_frozen_elapsed_s, 60)
+            self.hero_tag.setText("PRODUCER DEAD")
+            self.caption.setText(
+                f"[PRODUCER ERROR — show frozen at {fm}m{fs_:02d}s] "
+                f"{name}: {detail}")
+            return
         f = st.frame
         if f is not None and f.ndim == 3:
             if self._fx_fn is not None:
@@ -1310,12 +1453,28 @@ class LiveSolveWindow(QMainWindow):
             self.hero_view.setPixmap(_to_pixmap(
                 f, self.hero_view.width(), self.hero_view.height()))
         if self.spectator_view is not None:
-            comp = (st.spec_thread.latest()
-                    if st.spec_thread is not None else None)
-            if comp is not None:
-                self.spectator_view.setPixmap(_to_pixmap(
-                    comp, self.spectator_view.width(),
-                    self.spectator_view.height()))
+            # 2026-12-18 (SP1): a dead renderer thread used to leave the last
+            # composite on screen forever, indistinguishable from a live one.
+            # Visible error state instead; the QLabel text replaces the
+            # pixmap, so the tile area itself announces the death.
+            if st.spec_thread is not None and getattr(st.spec_thread,
+                                                      "dead", False):
+                if not getattr(self, "_spec_dead_shown", False):
+                    self._spec_dead_shown = True
+                    self.spectator_view.setStyleSheet(
+                        "background: #301010; color: #ff6666; "
+                        "font-family: Menlo; font-size: 12px; "
+                        "padding: 8px;")
+                    self.spectator_view.setText(
+                        "SWARM RENDERER DEAD\n"
+                        f"{st.spec_thread.dead_reason}")
+            else:
+                comp = (st.spec_thread.latest()
+                        if st.spec_thread is not None else None)
+                if comp is not None:
+                    self.spectator_view.setPixmap(_to_pixmap(
+                        comp, self.spectator_view.width(),
+                        self.spectator_view.height()))
         elif self.tiles and st.mode == "search" and st.frames:
             for t, wf in zip(self.tiles, st.frames):
                 if wf is not None:

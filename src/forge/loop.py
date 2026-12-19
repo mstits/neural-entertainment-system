@@ -80,6 +80,8 @@ retried under a new name."
 from __future__ import annotations
 
 import json
+import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -105,6 +107,13 @@ DEFAULT_PROPOSED_CLAIMS_PATH = REPO / "runs" / "engine" / "proposed_claims.jsonl
 #: test_gate_reports_control_crossing_as_falsifier).
 STAGE3_CROSSED = "PREMISE_CROSSED"
 STAGE3_STALE = "PREMISE_STALE"
+#: A reading whose extractor evaluated no stage-3 clause. STALE is a
+#: measured negative -- the premise was evaluated and did not hold --
+#: and reporting it for a reading that was never evaluated is the
+#: constructed-signal defect class in stage-3 clothing. Spec Section 3
+#: keeps stage 3 "reported, never required", so UNMEASURED changes no
+#: registration outcome; it changes what the receipt claims.
+STAGE3_UNMEASURED = "PREMISE_UNMEASURED"
 
 VERDICT_VOID = "VOID"
 VERDICT_VALIDATED = "MECHANISM_VALIDATED"
@@ -163,10 +172,26 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
     """The three-stage split verdict (spec Section 3).
 
     ``pilot_reading``/``control_reading``: ``{"n_obs": int,
-    "metric_value": number, "stage3_true": bool}`` -- readings this
-    function treats as already-extracted telemetry (never itself reads
-    a file); ``forge_cycle`` below is what extracts them from a block
-    receipt.
+    "metric_value": number, "stage3_true": bool|None,
+    "metric_present": bool}`` -- readings this function treats as
+    already-extracted telemetry (never itself reads a file);
+    ``forge_cycle`` below is what extracts them from a block receipt.
+    Two fields are three-valued at this boundary and the honest
+    reading of each changed a silent default:
+
+    ``stage3_true=None`` means the extractor evaluated no premise
+    clause; the gate reports ``PREMISE_UNMEASURED`` rather than
+    ``PREMISE_STALE``, because STALE is a measured negative and
+    reporting it for an unevaluated premise is a constructed signal.
+    A reading that OMITS the key reads the same way -- absence of a
+    stage-3 claim is absence of a claim, not a measured negative;
+    passing ``stage3_true=False`` explicitly is what asserts one.
+
+    ``metric_present is False`` (on either reading) means that side
+    measured no stage-2 metric at all -- which is not the same as
+    measuring zero. Stage 2 then reads MECHANISM_FAIL -- reasons
+    ``PILOT_METRIC_UNMEASURED`` / ``MATCHED_CONTROL_UNMEASURED`` --
+    instead of validating against the most favorable baseline there is.
 
     ``auditable=False`` (the arm has no ``activity_counter`` to read at
     all -- registry.py's UNAUDITABLE) forces stage 1 VOID before
@@ -175,7 +200,7 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
     ticking, or a knob simply being set, is not evidence of activity.
 
     Returns ``{"stage1": "ARMED"|"VOID", "stage2": ...|None,
-    "stage3": ...|None, "control_crossed": bool, "falsifier": bool,
+    "stage3": ...|None, "control_crossed": bool|None, "falsifier": bool,
     "verdict": "VOID"|"MECHANISM_VALIDATED"|"MECHANISM_FAIL"}``.
     """
     n_obs = pilot_reading.get("n_obs", 0)
@@ -193,29 +218,152 @@ def forge_gate(proposal: Mapping[str, Any], pilot_reading: Mapping[str, Any],
     pilot_metric = pilot_reading.get("metric_value", 0) or 0
     control_metric = control_reading.get("metric_value", 0) or 0
     delta = pilot_metric - control_metric
-    if isinstance(threshold, (int, float)) and delta >= threshold:
+    # A reading that measured no metric (it carries
+    # ``metric_present: False`` -- see ``_default_reading_fn``) is not a
+    # reading that measured zero. Reading the absence as 0 hands stage 2
+    # the most favorable baseline there is and validates on raw
+    # arithmetic over a comparison that never happened -- the pilot's
+    # side too, not just the control's: a pilot that measured nothing
+    # against an honest zero control would otherwise read VALIDATED
+    # whenever the threshold defaulted to 0. The honest reading fails
+    # stage 2 on either side -- the comparison the gate exists to make
+    # was not made.
+    if pilot_reading.get("metric_present") is False:
+        stage2 = VERDICT_FAIL
+        verdict = stage2
+        reason = "PILOT_METRIC_UNMEASURED"
+    elif control_reading.get("metric_present") is False:
+        stage2 = VERDICT_FAIL
+        verdict = stage2
+        reason = "MATCHED_CONTROL_UNMEASURED"
+    elif isinstance(threshold, (int, float)) and delta >= threshold:
         stage2 = VERDICT_VALIDATED
+        verdict = stage2
+        reason = None
     else:
         stage2 = VERDICT_FAIL
-    verdict = stage2
+        verdict = stage2
+        reason = None
 
-    pilot_crossed = bool(pilot_reading.get("stage3_true"))
-    control_crossed = bool(control_reading.get("stage3_true"))
-    stage3 = STAGE3_CROSSED if pilot_crossed else STAGE3_STALE
+    # ``stage3_true`` is three-valued at this boundary: True/False when
+    # the extractor evaluated the premise, None when it did not. STALE
+    # is a measured negative and must not be reported for a reading
+    # nothing was measured about (see STAGE3_UNMEASURED above).
+    pilot_s3 = pilot_reading.get("stage3_true")
+    control_s3 = control_reading.get("stage3_true")
+    pilot_crossed = bool(pilot_s3) if pilot_s3 is not None else None
+    control_crossed = bool(control_s3) if control_s3 is not None else None
+    if pilot_crossed is None:
+        stage3 = STAGE3_UNMEASURED
+    else:
+        stage3 = STAGE3_CROSSED if pilot_crossed else STAGE3_STALE
     # A crossing the matched control also produces is the taxonomy's own
     # falsifier -- reported, and it never upgrades `verdict` above,
-    # which is derived from stage 2 alone.
-    falsifier = pilot_crossed and control_crossed
+    # which is derived from stage 2 alone. Unmeasured readings are
+    # never crossings, so they can never manufacture a falsifier.
+    falsifier = bool(pilot_crossed) and bool(control_crossed)
 
     return {
         "stage1": stage1, "stage2": stage2, "stage3": stage3,
         "control_crossed": control_crossed, "falsifier": falsifier,
-        "verdict": verdict, "reason": None,
+        "verdict": verdict, "reason": reason,
     }
 
 
 def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+    # 2026-12-17 (F7): the suffix is load-bearing, not decoration. The
+    # UTC hour was already right here (gmtime), but the bare string read
+    # as local time next to stall.py's naive-local ``_now_iso`` -- two
+    # clocks one suffix apart, so a stall verdict timestamped an hour
+    # off a cycle receipt could not be told from a timezone bug. Every
+    # forge timestamp now carries an explicit zone; UTC is the forge's
+    # one clock.
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` via a same-directory tmp file, fsync,
+    then ``os.replace`` -- the shape ``src/gui/play_window.py``'s save
+    paths use. 2026-12-17 (F6): the receipt writes here were bare
+    ``Path.write_text``, so a crash mid-write left a TRUNCATED receipt
+    that reads as a shorter-but-valid document -- a half-written cycle
+    receipt is worse than none, because a reader cannot tell it from a
+    complete one. ``os.replace`` is atomic within a filesystem, so
+    ``path`` only ever holds the old complete file or the new complete
+    one. The fsync is wrapped: a filesystem that cannot fsync still
+    gets the rename, which alone removes the truncation window."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _append_line_fsynced(path: Path, line: str) -> None:
+    """Append one already-serialized line to ``path`` and fsync before
+    closing. 2026-12-17 (F6): the jsonl appends here (discards, the
+    proposed-claims queue) are append-only LEDGERS -- a row lost to a
+    crash-buffered in a dead process's page cache is a row that never
+    existed, and unlike the receipts above there is no rewrite to
+    recover it from. Opened ``"a"`` so the append stays atomic with
+    respect to other appenders regardless."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(line)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+
+
+#: A commit anchor a reader can act on: a full 40-hex sha, or an
+#: explicit short sha (git's own minimum abbreviation is 7). Anything
+#: else -- a branch name, a date, the empty string -- names nothing a
+#: checkout can be pinned to.
+_COMMIT_SHA_RE = re.compile(r"\A[0-9a-fA-F]{7,40}\Z")
+
+#: The placeholder the ``commit`` parameter defaults to. Not a sha: a
+#: receipt or ledger entry carrying it asserts a provenance anchor no
+#: mechanism ever measured.
+COMMIT_PLACEHOLDER = "PENDING"
+
+
+def validate_commit(commit: str, *, allow_placeholder: bool = False) -> str:
+    """Refuse a ``commit`` value that is not a real anchor before it can
+    reach a cycle receipt or a rendered ledger entry. 2026-12-17 (F14):
+    ``commit`` defaulted to ``"PENDING"`` and was written into
+    ``cycle_receipt.json`` and the FORGE entry header (``commit
+    `PENDING``` -- ledger.py's render) with no check anywhere, so a
+    caller that forgot to pass the sha shipped receipts whose
+    provenance line was a placeholder and nothing flagged it. Valid:
+    40 hex chars (a full sha) or 7-40 hex chars (an explicit short
+    sha). ``COMMIT_PLACEHOLDER`` passes ONLY behind the explicit
+    ``allow_placeholder`` flag -- fixtures and dry exploration may name
+    it, but the flag has to be in the call, so no receipt carries the
+    placeholder by accident."""
+    if isinstance(commit, str) and _COMMIT_SHA_RE.match(commit):
+        return commit
+    if commit == COMMIT_PLACEHOLDER and allow_placeholder:
+        return commit
+    raise ValueError(
+        f"commit {commit!r} is not a commit anchor the forge can cite: "
+        f"pass a full 40-hex sha or a short sha of 7-40 hex chars; the "
+        f"placeholder {COMMIT_PLACEHOLDER!r} is accepted only with "
+        f"allow_placeholder=True (2026-12-17, F14)")
 
 
 def _out_dir_for(wall_id: str, cycle_id: str, tag: str, base: Path) -> Path:
@@ -262,43 +410,146 @@ def _default_block_plan(*, wall_id: str, cycle_id: str, tag: str,
 
 def _default_reading_fn(block_receipt: dict, *, arm, prop: dict,
                          out_dir: Path) -> dict:
-    """Real-use default: tails ``<out_dir>/progress.jsonl`` for the
-    arm's ``activity_counter`` and the proposal's ``stage2.metric``
-    field. Never consulted by the pure gate-logic tests below, which
-    hand-build readings directly; exists so ``forge_cycle`` is usable
-    against a real solver child once a grant exists, without every
-    caller having to write its own extractor.
+    """Real-use default: reads ``<out_dir>/progress.jsonl`` for the
+    arm's ``activity_counter``, the proposal's ``stage2.metric`` field,
+    and the stage-3 crossing. Never consulted by the pure gate-logic
+    tests below, which hand-build readings directly; exists so
+    ``forge_cycle`` is usable against a real solver child once a grant
+    exists, without every caller having to write its own extractor.
+
+    Two honesty contracts here, both load-bearing:
+
+    ``metric_present`` is False whenever the metric field never appears
+    as a number in any row -- including the file being absent entirely.
+    The old version read a missing metric as ``0``, and 0 is the most
+    favorable baseline a matched control can offer a pilot: stage 2
+    then validated on the pilot's raw metric alone, which is the
+    matched control rendered vacuous by a missing file rather than by
+    an honest zero. ``forge_gate`` refuses VALIDATED on
+    ``metric_present is False``; a control that measured nothing is not
+    a control that measured zero.
+
+    ``stage3_true`` is None (not False) whenever nothing was measured.
+    The old version hardcoded False, so every real cycle's stage 3 read
+    PREMISE_STALE -- a measured negative -- when nothing had been
+    evaluated at all. The premise clauses are free text
+    (``"G1a frontier>prior_best replay-verified"``); no generic
+    extractor can evaluate them, and pretending otherwise would be
+    inventing a verdict. What this extractor CAN evaluate is the
+    pre-registered numeric clause the proposal already carries:
+    ``stage2.metric`` reaching ``stage2.threshold`` in any row of the
+    trailing contiguous segment (rows before an ``elapsed_s`` restart
+    belong to a previous process, not this block). That is
+    the basis this reading reports -- ``stage3_basis`` names it, and
+    says the text clauses were not evaluated -- so a PREMISE_CROSSED in
+    a receipt is traceable to the arithmetic that produced it, and
+    stage 3 is reachable in real use without being manufactured.
     """
     progress = out_dir / "progress.jsonl"
-    row: dict = {}
+    rows: list[dict] = []
     try:
-        for line in reversed(Path(progress).read_text().splitlines()):
+        for line in Path(progress).read_text().splitlines():
             line = line.strip()
             if not line:
                 continue
             try:
-                row = json.loads(line)
-                break
+                rows.append(json.loads(line))
             except ValueError:
                 continue
     except OSError:
-        row = {}
+        rows = []
+    row = rows[-1] if rows else {}
     n_obs = row.get(arm.activity_counter, 0) if arm.activity_counter else 0
-    metric_name = prop.get("gate", {}).get("stage2", {}).get("metric")
-    metric_value = row.get(metric_name, 0) if metric_name else 0
+    stage2_cfg = prop.get("gate", {}).get("stage2", {})
+    metric_name = stage2_cfg.get("metric")
+    threshold = stage2_cfg.get("threshold", 0)
+    # The metric scan is the trailing CONTIGUOUS segment only -- the
+    # same definition registry.trailing_segment_span enforces for the
+    # pin-secs span. progress.jsonl is append-mode and a resumed
+    # process restarts elapsed_s at ~0, so a crossing row from a
+    # PREVIOUS process in the same out directory is not this block's
+    # evidence; claiming it would be the resume-boundary disease in
+    # stage-3 clothing.
+    seg_start = len(rows) - 1
+    i = seg_start
+    while i > 0:
+        prev_t = rows[i - 1].get("elapsed_s")
+        cur_t = rows[i].get("elapsed_s")
+        if not isinstance(prev_t, (int, float)) or \
+                not isinstance(cur_t, (int, float)):
+            break
+        if prev_t > cur_t:
+            break
+        i -= 1
+        seg_start = i
+    seg_rows = rows[seg_start:]
+    metric_values = [r[metric_name] for r in seg_rows
+                     if metric_name and isinstance(r.get(metric_name),
+                                                   (int, float))]
+    metric_present = bool(metric_values)
+    metric_value = metric_values[-1] if metric_present else 0
+    if not metric_present:
+        stage3_true = None
+        stage3_basis = ("no stage2 metric measured; the proposal's "
+                        "stage3 text clauses are not evaluated by this "
+                        "extractor")
+    elif not isinstance(threshold, (int, float)):
+        # A present metric against a non-numeric threshold (explicit
+        # null in the gate config) cannot be compared -- and False here
+        # would be a measured negative for arithmetic that never ran.
+        stage3_true = None
+        stage3_basis = (f"stage2 threshold is {threshold!r}, not a "
+                        f"number; the numeric clause cannot be "
+                        f"evaluated and the proposal's stage3 text "
+                        f"clauses are not evaluated by this extractor")
+    else:
+        stage3_true = max(metric_values) >= threshold
+        stage3_basis = (f"max {metric_name} over the trailing segment's "
+                        f"progress rows ({max(metric_values)}) vs stage2 "
+                        f"threshold ({threshold}); the proposal's "
+                        f"stage3 text clauses are not evaluated by this "
+                        f"extractor")
     return {"n_obs": n_obs, "metric_value": metric_value,
-            "stage3_true": False}
+            "stage3_true": stage3_true, "metric_present": metric_present,
+            "stage3_basis": stage3_basis}
 
 
 def _write_discard(discards_path: Path, row: dict) -> None:
     """Appends one FORGE-VOID row (spec Section 3: "Discards are logged
     as FORGE-VOID rows with stage and reason") -- the ``status`` field
     is set here, once, so every call site gets it and none can forget
-    it."""
+    it.
+
+    2026-12-17 (F15): a retried cycle (same ``cycle_id`` re-run after a
+    crash) used to re-append rows byte-identical to the first attempt's
+    except for ``t``, so a reader could not tell a genuinely repeated
+    discard from a retry's copy of one. Cycle receipts handle a retry
+    by OVERWRITING their file (one receipt per cycle_id, latest wins);
+    discards have no such single slot, so they stay append-only and the
+    retry is MARKED instead: before appending, the file is scanned for
+    prior rows with the same ``(wall_id, cycle_id, arm)`` identity, and
+    a match adds ``retry: true`` plus ``prior_rows`` (the count of those
+    prior rows) so a reader can dedupe (keep the unmarked row, drop its
+    retried copies) the way a receipt reader just re-reads the file."""
     discards_path.parent.mkdir(parents=True, exist_ok=True)
     row = {"status": "FORGE-VOID", **row}
-    with open(discards_path, "a") as f:
-        f.write(json.dumps(row, sort_keys=True) + "\n")
+    identity = (row.get("wall_id"), row.get("cycle_id"), row.get("arm"))
+    prior = 0
+    if discards_path.exists():
+        for line in discards_path.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                old = json.loads(line)
+            except ValueError:
+                continue  # a torn row from a crash is not an identity match
+            if (old.get("wall_id"), old.get("cycle_id"),
+                    old.get("arm")) == identity:
+                prior += 1
+    if prior:
+        row["retry"] = True
+        row["prior_rows"] = prior
+    _append_line_fsynced(discards_path, json.dumps(row, sort_keys=True) + "\n")
 
 
 CYCLE_RECEIPT_NAME = "cycle_receipt.json"
@@ -443,8 +694,13 @@ def leverage(blocks: Sequence[tuple]) -> dict:
 def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
                          cycle_dir: Path, *, grant_entry: Optional[str],
                          root_state_sha: Optional[str], commit: str,
-                         date: str) -> Path:
+                         date: str,
+                         allow_placeholder: bool = False) -> Path:
     """Write ``<cycle_dir>/cycle_receipt.json`` and return its path.
+
+    ``commit`` is validated here, at the receipt site (2026-12-17, F14
+    -- see ``validate_commit``): an unanchored commit used to reach
+    this file unexamined.
 
     Section 4's live-validation point 4 names this file and what it must
     carry: attended hours beside run-lock hours with the ratio check,
@@ -472,6 +728,7 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
     only labelled.
     """
     rows = [_block_row(tag, receipt) for tag, receipt in blocks]
+    commit = validate_commit(commit, allow_placeholder=allow_placeholder)
     under_grant = [r for r in rows if r["tag"] != POSITIVE_CONTROL_TAG]
     control_rows = [r for r in rows if r["tag"] == POSITIVE_CONTROL_TAG]
     run_lock_hours = round(sum(_num(r["run_lock_hours"]) for r in rows), 4)
@@ -523,9 +780,13 @@ def write_cycle_receipt(result: Mapping[str, Any], blocks: Sequence[tuple],
         "registration": result.get("registration"),
     }
     cycle_dir = Path(cycle_dir)
-    cycle_dir.mkdir(parents=True, exist_ok=True)
     path = cycle_dir / CYCLE_RECEIPT_NAME
-    path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    # 2026-12-17 (F6): atomic via tmp+fsync+os.replace (_atomic_write_text);
+    # a crash-truncated cycle_receipt.json used to read as a complete,
+    # merely shorter receipt. Retry semantics unchanged: same cycle_id,
+    # same path, overwritten.
+    _atomic_write_text(
+        path, json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     return path
 
 
@@ -560,8 +821,9 @@ def forge_cycle(
     grant_state_path: Optional[Path] = None,
     block_runner: Optional[Callable[[dict], dict]] = None,
     reading_fn: Optional[Callable[..., dict]] = None,
-    commit: str = "PENDING",
+    commit: str = COMMIT_PLACEHOLDER,
     date: Optional[str] = None,
+    allow_placeholder_commit: bool = False,
 ) -> dict:
     """Runs one full propose→pilot→gate→refute cycle against
     ``arms[arm_index]`` for ``wall_id``. Returns a JSON-safe result:
@@ -626,6 +888,13 @@ def forge_cycle(
     it can end a cycle early, it can never let one past a control that
     did not catch, and a cycle stopped this way registers nothing and
     banks nothing for the same reason every other VOID path does.
+
+    ``commit`` is validated at both sites it is written to -- the cycle
+    receipt and, on a validated proposal, the rendered ledger entry
+    (2026-12-17, F14): a full 40-hex sha or a short sha of 7-40 hex
+    chars is required, and the ``"PENDING"`` placeholder passes only
+    with ``allow_placeholder_commit=True``, so no receipt or entry
+    carries an unanchored provenance line by accident.
     """
     block_runner = block_runner or _real_run_block
     reading_fn = reading_fn or _default_reading_fn
@@ -655,7 +924,8 @@ def forge_cycle(
         path = write_cycle_receipt(
             result, blocks, cycle_dir, grant_entry=grant_entry,
             root_state_sha=root_state_sha, commit=commit,
-            date=date or time.strftime("%Y-%m-%d"))
+            date=date or time.strftime("%Y-%m-%d"),
+            allow_placeholder=allow_placeholder_commit)
         result["cycle_receipt_path"] = str(path)
         return result
 
@@ -834,9 +1104,15 @@ def forge_cycle(
                 break
             rounds += 1
             if rounds > max_repair_rounds:
+                # wall_id/cycle_id/arm on every row: _write_discard's
+                # retry marking (2026-12-17, F15) keys a retried cycle's
+                # duplicate rows on this triple, and the discards file
+                # is the one ledger here that cannot be re-derived from
+                # a receipt, so the identity has to ride on the row.
                 entry = {"proposal_index": index, "stage": "refuter",
                          "reason": refute["reasons"], "rounds": rounds,
-                         "t": _now_iso()}
+                         "wall_id": wall_id, "cycle_id": cycle_id,
+                         "arm": arm.name, "t": _now_iso()}
                 _write_discard(discards_path, entry)
                 result["proposals"].append({
                     "index": index, "frozen_sha256": None,
@@ -876,7 +1152,10 @@ def forge_cycle(
                 entry = {"proposal_index": index, "stage": "arm_precheck",
                           "reason": ["arm proposal missing patch, inertness "
                                      "mirror, or tests_added before pilot"],
-                          "rounds": rounds, "t": _now_iso()}
+                          "rounds": rounds,
+                          # retry-marking identity, see the refuter site
+                          "wall_id": wall_id, "cycle_id": cycle_id,
+                          "arm": arm.name, "t": _now_iso()}
                 _write_discard(discards_path, entry)
                 result["proposals"].append({
                     "index": index, "frozen_sha256": frozen_sha256,
@@ -955,7 +1234,8 @@ def forge_cycle(
                 cycle_id=cycle_id, cycle_dir=cycle_dir, commit=commit,
                 date=date or time.strftime("%Y-%m-%d"),
                 frozen_sha256=frozen_sha256,
-                proposed_claims_path=proposed_claims_path)
+                proposed_claims_path=proposed_claims_path,
+                allow_placeholder=allow_placeholder_commit)
             result["registration"] = registration
             result["cycle_verdict"] = CYCLE_VALIDATED
             result["stop_reason"] = f"proposal_{index}_validated"
@@ -967,7 +1247,10 @@ def forge_cycle(
         _write_discard(discards_path, {
             "proposal_index": index, "stage": stage,
             "reason": entry_row["discard_reason"],
-            "frozen_sha256": frozen_sha256, "t": _now_iso(),
+            "frozen_sha256": frozen_sha256,
+            # retry-marking identity, see the refuter site
+            "wall_id": wall_id, "cycle_id": cycle_id,
+            "arm": arm.name, "t": _now_iso(),
         })
 
     ratio_stop = _leverage_stop()
@@ -985,6 +1268,7 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
               wall_id: str, cycle_id: str, cycle_dir: Path, commit: str,
               date: str, frozen_sha256: str,
               proposed_claims_path: Path = DEFAULT_PROPOSED_CLAIMS_PATH,
+              allow_placeholder: bool = False,
               render_entry_fn: Optional[Callable[[Mapping[str, Any]], str]] = None) -> dict:
     """Renders the FORGE ledger entry for a MECHANISM_VALIDATED
     proposal via piece (e) and writes it to
@@ -1003,10 +1287,18 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
     Section 3: "a knob proposal appends its setting to the registry
     entry's history and the run's receipt") -- ``Arm`` is a frozen
     dataclass (registry.py), so nothing in this process can mutate
-    ``arm.history`` in place; the receipt file, not an in-memory
-    mutation, is what a later landing step reads to actually apply the
-    addendum, the same division of labor as ``arms_entry`` below for a
-    validated ``kind:"arm"`` proposal. A ``kind:"knob"`` proposal never
+    ``arm.history`` in place, and the receipt file is what stands in
+    for the append. Correction of 2026-12-17 (F8): an earlier version
+    of this paragraph claimed "a later landing step reads it to
+    actually apply the addendum". No such reader exists -- exhaustive
+    grep over src/, scripts/ and tests/ finds no consumer of
+    ``knob_history_receipt.json``, and no ``Arm.history`` grows from a
+    knob trial, so registry redundancy-vs-history never gains an
+    entry from a knob trial: nothing feeds it back. The file is
+    written for a future
+    landing step to consume; until one exists it is write-only, and
+    the sentence above described machinery that was never built. A
+    ``kind:"knob"`` proposal never
     reaches the ledger writer at all (returns before ``render_entry_fn``
     below), so it never queues a row here either -- there is no
     rendered entry for it to match.
@@ -1024,7 +1316,20 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
         }
         cycle_dir.mkdir(parents=True, exist_ok=True)
         receipt_path = cycle_dir / "knob_history_receipt.json"
-        receipt_path.write_text(json.dumps({
+        # NAMED GAP (2026-12-17, F8): this file has no consumer. The
+        # docstring above used to claim a later landing step reads it to
+        # apply the addendum to ``arm.history``; no such step exists in
+        # src/ or scripts/, so knob trials never reach the registry's
+        # history and the selector's redundancy check never sees them.
+        # The receipt is written anyway -- it is the honest record of
+        # what the trial measured -- but a reader must not mistake it
+        # for applied state. Building the consumer is future work, not
+        # something to invent silently here.
+        #
+        # 2026-12-17 (F6): atomic tmp+fsync+os.replace, same reason as
+        # the cycle receipt -- a torn knob_history_receipt.json must not
+        # be confusable with a complete one.
+        _atomic_write_text(receipt_path, json.dumps({
             "arm": arm.name, "history_entry": history_entry,
             "frozen_sha256": frozen_sha256,
         }, sort_keys=True, indent=2) + "\n")
@@ -1032,6 +1337,12 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
         registration["history_receipt_path"] = str(receipt_path)
         return registration
 
+    # 2026-12-17 (F14): the commit anchor is validated here, at the
+    # ledger-entry site, as well as at the cycle-receipt site -- the
+    # header line ``commit `...``` lands in CLAIMS.md itself once this
+    # entry lands, so an unvalidated placeholder costs more here than
+    # anywhere.
+    commit = validate_commit(commit, allow_placeholder=allow_placeholder)
     render_entry_fn = render_entry_fn or _real_render_entry
     telemetry = [wall_id, arm.activity_counter or "n/a",
                  prop.get("gate", {}).get("stage2", {}).get("metric", "n/a")]
@@ -1042,9 +1353,22 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
                       f"by registry.select_arm on the wall's bundle.",
         "mechanism": f"knobs {prop.get('knobs', {})}",
         "review": "refuter checks (purity, redundancy, vacuity, budget) "
-                  "passed before this proposal was frozen and piloted.",
+                  "passed before this proposal was frozen and piloted; "
+                  "the inertness mirror was presence-checked only "
+                  "(PRESENCE-ONLY below), never executed in this cycle "
+                  "(2026-12-17).",
+        # 2026-12-17 (F9): the cycle's precheck for a kind:"arm"
+        # proposal is PRESENCE-ONLY -- it confirms the proposal CARRIES
+        # an inertness_mirror field and never runs the named test (its
+        # own comment says so; forge_gate does not execute it either).
+        # The bare form below read as if the mirror had been verified,
+        # which is a receipt asserting a fact no mechanism measured --
+        # the constructed-signal defect class in ledger clothing. The
+        # marker follows the stage3_basis precedent of naming the
+        # arithmetic (here: the absence of it) a claim stands on.
         "gate": f"stage1={gate['stage1']} stage2={gate['stage2']} "
-               f"inertness_mirror={prop.get('inertness_mirror')}",
+               f"inertness_mirror=PRESENCE-ONLY("
+               f"{prop.get('inertness_mirror')})",
         "telemetry": telemetry,
         "gate_met": True,
         "gate_measure": f"{prop.get('gate', {}).get('stage2', {}).get('metric')} "
@@ -1055,26 +1379,43 @@ def _register(prop: dict, arm, arm_index: int, gate: dict, *,
         "addenda": [],
     }
     entry_text = render_entry_fn(entry_fields)
-    cycle_dir.mkdir(parents=True, exist_ok=True)
     entry_path = cycle_dir / "CLAIMS_ENTRY.md"
-    entry_path.write_text(entry_text)
-    registration["entry_path"] = str(entry_path)
 
     # Spec Section 2e "Output paths": the rendered entry also queues as
-    # one row here, alongside the CLAIMS_ENTRY.md file above -- the
+    # one row here, alongside the CLAIMS_ENTRY.md file below -- the
     # queue registration feeds (scripts/engine_driver.py's own
     # PROPOSED constant names this same path). Landing into CLAIMS.md
     # itself stays the separate human commit named above; this row is
     # what puts the entry in front of that landing step at all.
-    proposed_claims_path.parent.mkdir(parents=True, exist_ok=True)
+    #
+    # 2026-12-17 (F5): the queue append happens BEFORE the entry file
+    # is written, deliberately. A crash between the two used to leave
+    # an orphaned rendered CLAIMS_ENTRY.md with no queue row behind it
+    # -- and the queue is the ONLY thing the engine's landing step
+    # reads, so nothing could ever surface that entry again. In this
+    # order a crash instead leaves a queue row whose entry file is
+    # missing: the row itself is the durable record that a validated
+    # registration happened here, recoverable by re-rendering from the
+    # proposal file in the same cycle directory (or at minimum by a
+    # human reading the queue), whereas a rendered file no queue row
+    # points at is unrecoverable by any reader in the tree.
     queue_row = dict(entry_fields)
     queue_row.update({
         "wall_id": wall_id, "cycle_id": cycle_id,
         "arm_index": arm_index, "frozen_sha256": frozen_sha256,
         "entry_path": str(entry_path),
     })
-    with open(proposed_claims_path, "a") as f:
-        f.write(json.dumps(queue_row, sort_keys=True) + "\n")
+    _append_line_fsynced(proposed_claims_path,
+                         json.dumps(queue_row, sort_keys=True) + "\n")
+
+    # Second, the rendered entry itself (see the ordering comment
+    # above for why this is not first).
+    cycle_dir.mkdir(parents=True, exist_ok=True)
+    # 2026-12-17 (F6): atomic tmp+fsync+os.replace -- a torn
+    # CLAIMS_ENTRY.md queued to the landing step must not be
+    # confusable with a complete one.
+    _atomic_write_text(entry_path, entry_text)
+    registration["entry_path"] = str(entry_path)
 
     registration["arms_entry"] = {
         "name": arm.name, "history_addendum": {

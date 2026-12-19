@@ -205,7 +205,10 @@ def run(rom: str, state: str, iters: int, warmup: int,
           f"blob={gate['blob_bytes']} bytes)")
     if not gate["passed"]:
         print("  !! WARNING: save/restore did not round-trip — timings below "
-              "may be timing a no-op.")
+              "may be timing a no-op. The script will still emit its JSON "
+              "(with the gate result inside) but exit NONZERO so callers/CI "
+              "see the failure; a correctness-gate failure is not a passing "
+              "benchmark.")
     print()
 
     # ---- phase 1: single-worker pool ----
@@ -302,6 +305,17 @@ def main() -> int:
 
     if args.out:
         _merge_out(Path(args.out), "save_restore", result)
+
+    # The docstring promises a correctness gate that proves the
+    # restore works before any timing is trusted. A failed gate
+    # invalidates the numbers, so exit nonzero — but still emit the
+    # JSON (the gate result is inside `result["correctness_gate"]`)
+    # so the failure is recorded, not just asserted.
+    if not result["correctness_gate"]["passed"]:
+        print("  !! correctness gate FAILED — exiting nonzero "
+              "(JSON was still emitted, if --out was given).",
+              file=sys.stderr)
+        return 1
 
     return 0
 

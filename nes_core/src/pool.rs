@@ -1,11 +1,13 @@
-//! Rust-native worker pool — drop-in replacement for Python's
-//! `src/emulation/parallel_pool.py` with zero IPC overhead.
+//! Rust-native worker pool — keeps every NES instance in-process with
+//! zero IPC overhead. Exposed to Python through
+//! `src/emulation/rust_pool_adapter.py`.
 //!
-//! The Python pool uses `multiprocessing.Process` per worker, action
-//! / reset commands flowing through `mp.Queue`, frames published via
-//! `FrameTransport` shared memory, and results collected via another
-//! queue. Every step crosses the process boundary 16 times (one per
-//! worker) with serialize/deserialize overhead at each hop.
+//! The design rationale: a multiprocessing-based pool (one
+//! `multiprocessing.Process` per worker, action / reset commands
+//! through `mp.Queue`, frames over shared memory, results collected
+//! via another queue) crosses the process boundary once per worker
+//! per step — 16 hops with serialize/deserialize overhead at each.
+//! That plumbing is what this pool exists to avoid.
 //!
 //! This pool keeps all N NES instances in-process. `step_all` iterates
 //! them with rayon's thread pool (M4 has plenty of performance cores).
@@ -172,8 +174,8 @@ impl Worker {
     fn reset(&mut self) {
         if let Some(snap) = &self.start_state_snapshot {
             match crate::serialize::decode_state(snap) {
-                Ok((state, oam_dma, odo)) => {
-                    crate::serialize::apply_decoded(&mut self.nes, &state, &oam_dma, &odo)
+                Ok((state, oam_dma, odo, filter)) => {
+                    crate::serialize::apply_decoded(&mut self.nes, &state, &oam_dma, &odo, &filter)
                 }
                 Err(e) => {
                     // Cached snapshot bytes are corrupted somehow.
@@ -362,10 +364,12 @@ impl Worker {
     ///
     /// Returns `(value, consistent)`. `consistent == false` means the
     /// verdict could not be adjudicated and `value` is the raw pair:
-    /// mid-OAM-DMA boundaries (`State` does not capture the DMA unit,
-    /// so a scratch replay would resume without the stall — never
-    /// adjudicate off an incomplete scratch), a missing scratch, or a
-    /// scratch panic.
+    /// mid-OAM-DMA boundaries (the scratch replay rides the bare
+    /// `nes::State`, which does not capture the DMA unit — only the
+    /// v2+ envelope does — so a scratch replay would resume without
+    /// the stall; this path therefore refuses to adjudicate mid-DMA
+    /// outright — never adjudicate off an incomplete scratch), a
+    /// missing scratch, or a scratch panic.
     ///
     /// The scratch ticks directly (no `advance_one_frame`), so the
     /// `frame_cycle_target` reset that `load_worker_state` needs after
@@ -1041,6 +1045,16 @@ impl Pool {
                 if res.is_err() {
                     eprintln!("[nes_core::Pool] worker {idx} panicked on reset; marking dead");
                     w.dead = true;
+                    // 2026-12-18 (pool/FFI audit F1): same thread-local
+                    // drain as `step_all_native`'s panic arm below — reset
+                    // reaches `Nes::step`'s ASM dispatch via
+                    // `advance_one_frame`, so a panic here skips the
+                    // `take_asm_stall_extra()` / `clear_asm_tick()` resets
+                    // and strands DMC-stall residue + a stale (ctx, fn)
+                    // pair on this rayon thread. Full rationale in the
+                    // `step_all` panic arm.
+                    crate::cpu_asm::take_asm_stall_extra();
+                    crate::cpu_asm::clear_asm_tick();
                 }
             });
         });
@@ -1655,14 +1669,39 @@ impl Pool {
         // SAFETY: called sequentially from Python — never overlaps with
         // an in-flight step_all/reset_all rayon dispatch.
         let w = unsafe { worker_mut(&self.workers[worker_id]) };
-        match crate::serialize::encode_state(&w.nes) {
-            Ok(body) => {
+        // Guard encode_state the way load_worker_state guards
+        // apply_state: a panic here (corrupt mapper state mid-encode)
+        // would cross the PyO3 boundary as an uncatchable PanicException
+        // — a BaseException, so trainer.py's `except Exception` around
+        // the per-worker save never sees it and the whole run dies.
+        // Return a catchable PyValueError instead so the trainer's
+        // try/except degrades this snapshot like any other save
+        // failure.
+        let res = catch_unwind(AssertUnwindSafe(|| {
+            crate::serialize::encode_state(&w.nes)
+        }));
+        match res {
+            Ok(Ok(body)) => {
                 let mut out = Vec::with_capacity(POOL_STATE_MAGIC.len() + body.len());
                 out.extend_from_slice(POOL_STATE_MAGIC);
                 out.extend_from_slice(&body);
                 Ok(Some(PyBytes::new_bound(py, &out)))
             }
-            Err(_) => Ok(None),
+            Ok(Err(_)) => Ok(None),
+            Err(panic_payload) => {
+                let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                    (*s).to_string()
+                } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "unknown panic".to_string()
+                };
+                Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+                    "save_worker_state: encode_state panicked: {msg}. The \
+                     worker is not marked dead (encoding a snapshot should \
+                     not perturb emulation); retry after the next reset."
+                )))
+            }
         }
     }
 
@@ -1715,7 +1754,7 @@ impl Pool {
         } else {
             raw
         };
-        let (state, oam_dma, odo) = crate::serialize::decode_state(body).map_err(|e| {
+        let (state, oam_dma, odo, filter) = crate::serialize::decode_state(body).map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
                 "load_worker_state deserialize failed: {e}"
             ))
@@ -1732,7 +1771,7 @@ impl Pool {
         // PyValueError so the trainer can degrade this worker to a cold
         // boot instead of the whole overnight run dying.
         let res = catch_unwind(AssertUnwindSafe(|| {
-            crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo);
+            crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo, &filter);
         }));
         if let Err(panic_payload) = res {
             let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
@@ -1775,6 +1814,14 @@ impl Pool {
         // broken: RAM reads return the saved values but the screen
         // shows cold-boot pixels and the game can't advance.
         w.frame_cycle_target = None;
+        // Also clear the trainer's done flag (mirrors reset_all's
+        // worker_done sweep): a worker set_worker_done(true)'d since the
+        // last reset_all would otherwise keep short-circuiting step_all
+        // after a successful load, shipping sentinels for a cohort the
+        // curriculum code believed it had just reseeded. Latent today
+        // (the trainer only loads right after reset_all) but wrong in
+        // principle — clear it alongside `dead`.
+        self.worker_done[worker_id].store(false, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -2286,6 +2333,31 @@ impl Pool {
                             action,
                         );
                         w.dead = true;
+                        // A panic inside `try_step_asm` unwinds PAST the
+                        // `take_asm_stall_extra()` reset in `Nes::step`
+                        // (nes.rs), leaving this rayon thread's
+                        // thread-local DMC-stall residue in the counter.
+                        // The next ASM step on this thread — a different
+                        // worker's — would then add on top of the residue
+                        // and book up to ~4 phantom stall cycles against
+                        // ITS cycle budget. Drain it here so a panic is
+                        // the end of the residue, not the start of a
+                        // drift.
+                        crate::cpu_asm::take_asm_stall_extra();
+                        // 2026-12-17 (L2, determinism audit): the same
+                        // unwind also skips the `clear_asm_tick()` in
+                        // `Nes::step`, leaving a STALE (ctx, fn) pair in
+                        // this thread's ASM_TICK — raw pointers into the
+                        // panicked worker's already-freed sinks. The next
+                        // ASM step re-sets the pair before use, so no
+                        // determinism leak, but any MMIO tick firing
+                        // inside that window (or a future reader that
+                        // trusts the slot) would dereference a dangling
+                        // pointer. Clear it here, next to the stall
+                        // drain, so a panic leaves this rayon thread's
+                        // ASM thread-locals exactly as `Nes::step` would
+                        // have on a clean return.
+                        crate::cpu_asm::clear_asm_tick();
                         (
                             vec![0u8; FRAME_PIXELS * 3],
                             empty_or_zero_pp(),
@@ -2431,13 +2503,49 @@ impl Pool {
             // Legacy recordings use the nes-py bit layout. Now that
             // `BUTTON_*` constants above match that layout too, no
             // reversal is needed — bytes pass through directly.
+            //
+            // 2026-12-18 (pool/FFI audit F3) — MODEL DIFFERENCE vs
+            // `python.rs::replay_actions` (known inconsistency, not a
+            // bug to paper over): this path advances cycle-locked
+            // 29,781-cycle frames via `advance_one_frame`, while
+            // `replay_actions` runs the render-driven
+            // `while !video.frame_written()` loop. The same legacy
+            // recording can therefore land on DIFFERENT final states
+            // depending on which loader consumed it. The NCST binary
+            // path is byte-exact on both (it is a state restore, not a
+            // replay); only the legacy branch diverges.
             let t0 = std::time::Instant::now();
             // SAFETY: called sequentially from Python — never overlaps
             // with an in-flight step_all/reset_all rayon dispatch.
             let w = unsafe { worker_mut(&self.workers[0]) };
-            for &byte in &raw {
-                w.apply_buttons(byte);
-                w.advance_one_frame();
+            // Guard the replay loop like every other load path
+            // (`load_worker_state`, and the apply_state loop below): a
+            // panic crossing PyO3 unguarded is an uncatchable
+            // PanicException that kills the whole Python process.
+            let replay_res = catch_unwind(AssertUnwindSafe(|| {
+                for &byte in &raw {
+                    w.apply_buttons(byte);
+                    w.advance_one_frame();
+                }
+            }));
+            if let Err(panic_payload) = replay_res {
+                let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                    (*s).to_string()
+                } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "unknown panic".to_string()
+                };
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+                    "start state {}: the legacy action-replay path panicked \
+                     mid-replay ({} frame bytes) after {:.2}s: {msg}. The \
+                     recording is likely stale or written against a \
+                     different ROM/mapper; use the NCST binary format or \
+                     delete the offending start-state file.",
+                    path.display(),
+                    raw.len(),
+                    t0.elapsed().as_secs_f64(),
+                )));
             }
             eprintln!(
                 "[nes_core::Pool] replay took {:.2}s",
@@ -2451,11 +2559,12 @@ impl Pool {
         };
 
         // Apply the snapshot to every worker + cache for fast resets.
-        let (state, oam_dma, odo) = crate::serialize::decode_state(&snapshot).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "start-state snapshot unreadable: {e}"
-            ))
-        })?;
+        let (state, oam_dma, odo, filter) =
+            crate::serialize::decode_state(&snapshot).map_err(|e| {
+                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
+                    "start-state snapshot unreadable: {e}"
+                ))
+            })?;
         // SAFETY: called sequentially from Python — never overlaps with
         // an in-flight step_all/reset_all rayon dispatch.
         //
@@ -2470,7 +2579,7 @@ impl Pool {
         for cell in &self.workers {
             let w = unsafe { worker_mut(cell) };
             let res = catch_unwind(AssertUnwindSafe(|| {
-                crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo);
+                crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo, &filter);
             }));
             if let Err(panic_payload) = res {
                 let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
@@ -2991,9 +3100,9 @@ mod savestate_envelope_tests {
     /// anchor.
     fn restore_worker(rom: Vec<u8>, blob: &[u8]) -> Worker {
         let mut w = worker_from_rom(rom);
-        let (state, oam_dma, odo) =
+        let (state, oam_dma, odo, filter) =
             crate::serialize::decode_state(blob).expect("blob should decode");
-        crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo);
+        crate::serialize::apply_decoded(&mut w.nes, &state, &oam_dma, &odo, &filter);
         w.frame_cycle_target = None;
         w
     }
@@ -3012,6 +3121,8 @@ mod savestate_envelope_tests {
         assert!(a.nes.oam_dma.count < 256, "capture must be mid-transfer");
 
         let v2 = crate::serialize::encode_state_with(&a.nes, true).expect("v2 encode");
+        // `v2 == true` is the current default envelope — v6 as of
+        // 2026-12-18 (ST1); the DMA component travels unchanged in it.
         let legacy =
             crate::serialize::encode_state_with(&a.nes, false).expect("legacy encode");
 

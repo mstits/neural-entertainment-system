@@ -92,8 +92,15 @@ def _prime(f, cells):
     f._sel_cells = list(cells)
     f._sel_n = len(cells)
     f._sel_area = f.max_area
+    # SEL-SECT TRIGGER: `select()`'s stale check compares `_sel_sect`
+    # against `max_sect` the same way it compares `_sel_area` — the
+    # cache input set arrived with the stale-cache repair and primed
+    # caches must carry it too, or the primed cache reads stale.
+    f._sel_sect = f.max_sect
     f._sel_maxscore = 1.0
-    f._sel_deep, f._sel_band24, f._sel_lowl_band24 = [], [], []
+    # S7 (2026-12-17): _sel_deep (a write-only cache) is removed with
+    # the attribute; the bands the arms actually read stay primed here.
+    f._sel_band24, f._sel_lowl_band24 = [], []
     f._sel_topgx = 0
 
 
@@ -489,7 +496,11 @@ def _assign_fixture(cell, stash=None):
         args=SimpleNamespace(burst=64, root_state="unused"),
         rng=np.random.default_rng(0), weights=np.array([1.0]),
         _ortho_ids=set(), gate_mode="off", _gate_inject=[],
-        frontier_throttle=0)
+        frontier_throttle=0,
+        # 2026-12-18: Solver._assign now seeds the burst ctx with the
+        # per-cell stasis-reject count (E1, 2026-12-17) and reads it
+        # unguarded — fixtures must carry the map.
+        _stasis_rejects={})
     def _select():
         if stash is not None:
             f._route_pick = stash

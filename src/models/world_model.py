@@ -23,10 +23,11 @@ Architecture (all on a configurable device, defaults to MPS):
   reward and not-done predictions.
 
 V3 vs V1/V2: the proper V3 latent is a **categorical** mixture (32
-classes × 32 dims) with straight-through gradients. This scaffold
-uses a continuous Gaussian latent for v1 simplicity and numerical
-stability on MPS — the categorical upgrade is a natural follow-up
-that swaps the `_StochHead` block without touching anything else.
+classes × 32 dims) with straight-through gradients — that is the
+DEFAULT (`WorldModelConfig.latent_kind="categorical"`), sampled via
+multinomial + the straight-through residual in `RSSM._sample_stoch`.
+A diagonal-Gaussian latent (`latent_kind="gaussian"`) is retained for
+ablation comparisons against the V1-style scaffold.
 """
 
 from __future__ import annotations
@@ -113,7 +114,7 @@ def _deconv_norm_act(in_c: int, out_c: int, k: int, s: int, p: int) -> nn.Sequen
 
 
 class ObservationEncoder(nn.Module):
-    """4-stage strided CNN. 84 → 42 → 21 → 11 → 6 spatial; channels
+    """4-stage strided CNN. 84 → 42 → 21 → 10 → 5 spatial; channels
     32 → 64 → 128 → 256. Output flattened then projected to
     `encoder_feat_dim` so downstream heads see a fixed-size vector."""
 
@@ -346,6 +347,7 @@ class RSSM(nn.Module):
         embed_seq: torch.Tensor,
         action_seq: torch.Tensor,
         init_state: RSSMState | None = None,
+        first_prev_action: torch.Tensor | None = None,
     ) -> list[RSSMState]:
         """Run the RSSM forward over a sequence using the encoder's
         embedding at each step. Returns one `RSSMState` per timestep
@@ -353,23 +355,38 @@ class RSSM(nn.Module):
 
         embed_seq:  (B, L, encoder_feat_dim)
         action_seq: (B, L, num_actions) one-hot
+        first_prev_action: optional (B, num_actions) one-hot (or zeros)
+            — the action executed IMMEDIATELY BEFORE embed_seq[:, 0].
+            Only consulted at t=0; at t>0 the `action_seq[:, t-1]` shift
+            below is unchanged. Replay-based training callers pass
+            nothing and get the historical zero-vector behavior
+            (bit-identical); the online single-step collector passes
+            the previously executed action so the latent advancing into
+            obs_0 conditions on it instead of silently dropping it
+            (2026-12-17 audit).
         """
         B, L, _ = embed_seq.shape
         device = embed_seq.device
         state = init_state if init_state is not None else self.initial_state(B, device)
         states: list[RSSMState] = []
         for t in range(L):
-            # NB: at t=0 we use a zero "prev action". The replay buffer
-            # provides the action that *led to* obs_t, so action_seq[:,t]
-            # is actually `a_{t-1}`. To stay aligned with the standard
-            # Dreamer convention (predict z_t from h_t which depends on
-            # a_{t-1}), shift: at t=0, prev_action is zero; at t>0,
+            # NB: at t=0 we use a zero "prev action" UNLESS the caller
+            # supplies `first_prev_action` (the action that *led to*
+            # embed_seq[:, 0] — the online collector's case). The replay
+            # buffer provides the action that *led to* obs_t, so
+            # action_seq[:,t] is actually `a_{t-1}`. To stay aligned
+            # with the standard Dreamer convention (predict z_t from
+            # h_t which depends on a_{t-1}), shift: at t=0, prev_action
+            # is zero (or `first_prev_action` when given); at t>0,
             # prev_action is action_seq[:, t-1].
-            prev_action = (
-                torch.zeros(B, self.cfg.num_actions, device=device)
-                if t == 0
-                else action_seq[:, t - 1]
-            )
+            if t == 0:
+                prev_action = (
+                    first_prev_action
+                    if first_prev_action is not None
+                    else torch.zeros(B, self.cfg.num_actions, device=device)
+                )
+            else:
+                prev_action = action_seq[:, t - 1]
             deter = self._step_deter(state.stoch, prev_action, state.deter)
             prior_params = self.prior_head(deter)
             post_in = torch.cat([deter, embed_seq[:, t]], dim=-1)

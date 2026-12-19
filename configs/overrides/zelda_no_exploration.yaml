@@ -1,5 +1,9 @@
 # Ablation: remove exploration reward entirely, keep items + combat.
 # Pair with the no_items ablation to isolate which signal matters more.
+# 2026-12-18 (config-sweep audit): pins reward_id so a standalone load of
+# this override passes the fail-closed generic-row gate; post-merge
+# behavior is unchanged since the base profile carries the same id.
+reward_id: zelda
 reward_weights:
   exploration_bonus: 0.0
   dungeon_enter: 0.0

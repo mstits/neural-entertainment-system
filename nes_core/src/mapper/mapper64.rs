@@ -15,9 +15,7 @@
 // CPU cycles; close enough for most boot-and-run-N-frames tests.
 
 use crate::cartridge::{self, Cartridge, Mirroring};
-use crate::cpu::Cpu;
 use crate::mapper::{self, Mapper};
-use crate::ppu::{self, Ppu};
 
 use serde_derive::{Deserialize, Serialize};
 
@@ -285,19 +283,6 @@ impl Mapper64 {
         }
     }
 
-    fn handle_scanline(&mut self, _cpu: &mut Cpu) {
-        if self.irq_counter == 0 || self.irq_reload_flag {
-            self.irq_counter = self.irq_latch;
-            self.irq_reload_flag = false;
-        } else {
-            self.irq_counter -= 1;
-        }
-
-        if self.irq_counter == 0 && self.irq_enabled {
-            self.irq_active = true;
-        }
-    }
-
     fn read_prg_rom(&self, address: u16) -> u8 {
         let off = self.prg_rom_bank_offsets[(address as usize - 0x8000) / 0x2000]
             | (address as usize & 0x1FFF);
@@ -396,14 +381,10 @@ impl Mapper for Mapper64 {
         self.cartridge.mirroring
     }
 
-    fn step(&mut self, cpu: &mut Cpu, ppu: &Ppu) {
-        if ppu.rendering_enabled()
-            && ppu.scanline <= ppu::VISIBLE_END_SCANLINE
-            && ppu.scanline_cycle() == 260
-        {
-            self.handle_scanline(cpu);
-        }
-    }
+    // F5 (audit 2026-12-17): the `step` impl (and its `handle_scanline`
+    // helper) is deleted as dead code — no dispatch site existed
+    // engine-wide, and its gate contradicted the live `on_scanline_tick`
+    // heuristic. The only live clock path is `on_scanline_tick`.
 
     fn on_scanline_tick(&mut self) {
         if self.irq_counter == 0 || self.irq_reload_flag {
@@ -527,6 +508,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PyQt6.QtCore import Qt, QSettings
+from PyQt6.QtCore import Qt, QSettings, QTimer
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -42,6 +42,18 @@ class AudioMixerWindow(QMainWindow):
         self.resize(520, 360)
         self._on_change = on_change
         self.num = num_instances
+        # G9 (2026-12-18): the volume slider's valueChanged fires per
+        # tick; each tick used to write QSettings AND push a queue entry.
+        # Debounce with a single-shot timer (same pattern as
+        # RewardTuningWindow._debounce): every tick restarts it, so only
+        # the FINAL value is persisted + pushed, 250 ms after the last
+        # tick. Timer is parented to this window and stopped in
+        # closeEvent.
+        self._pending_volume: int | None = None
+        self._volume_debounce = QTimer(self)
+        self._volume_debounce.setSingleShot(True)
+        self._volume_debounce.setInterval(250)
+        self._volume_debounce.timeout.connect(self._push_volume)
         self._build_ui()
         self._restore_state()
 
@@ -102,14 +114,47 @@ class AudioMixerWindow(QMainWindow):
         vol_row.addWidget(self.vol_value_label)
         root.addLayout(vol_row)
 
+        # M4 (2026-12-17): real delivery acknowledgment. The trainer's
+        # audio_queue is maxsize=32 and pushes used to be swallowed
+        # silently on queue.Full while the sliders implied success.
+        self._delivery_label = QLabel("")
+        self._delivery_label.setStyleSheet("color: #f88; font-family: Menlo")
+        self._delivery_label.setWordWrap(True)
+        root.addWidget(self._delivery_label)
+
     def _on_volume_changed(self, v: int) -> None:
         self.vol_value_label.setText(f"{v}%")
-        self._on_change({"volume": v / 100.0})
+        # G9 (2026-12-18): defer persistence + push to the debounce
+        # timeout; restart per tick so only the final value lands.
+        self._pending_volume = v
+        self._volume_debounce.start()
+
+    def _push_volume(self) -> None:
+        v = self._pending_volume
+        if v is None:
+            return
+        self._pending_volume = None
+        self._ack_delivery(self._on_change({"volume": v / 100.0}))
         QSettings(_SETTINGS_ORG, _SETTINGS_APP).setValue("audio_mixer/volume", v)
 
     def _emit(self, mode: str) -> None:
-        self._on_change({"mode": mode})
+        self._ack_delivery(self._on_change({"mode": mode}))
         QSettings(_SETTINGS_ORG, _SETTINGS_APP).setValue("audio_mixer/mode", mode)
+
+    def _ack_delivery(self, delivered) -> None:
+        # The AppController._push callback returns False when the
+        # update was dropped (queue full / session gone); older
+        # callbacks return None, which stays "delivered" for
+        # back-compat.
+        try:
+            if delivered is False:
+                self._delivery_label.setText(
+                    "NOT delivered — queue full; change a control to retry"
+                )
+            else:
+                self._delivery_label.setText("")
+        except RuntimeError:
+            pass  # label already destroyed with the window
 
     def _restore_state(self) -> None:
         """Pull last-session mode + volume from QSettings. Falls back to
@@ -145,3 +190,15 @@ class AudioMixerWindow(QMainWindow):
         # Push the restored state to the trainer in a single explicit
         # call so the audio backend reflects the visible UI on open.
         self._on_change({"mode": stored_mode, "volume": stored_vol / 100.0})
+
+    def closeEvent(self, event) -> None:
+        # G9 (2026-12-18): stop any pending volume debounce so a tick
+        # that would fire after we're closed doesn't push to a now-dead
+        # queue. Mirrors RewardTuningWindow.closeEvent.
+        try:
+            if self._volume_debounce is not None:
+                self._volume_debounce.stop()
+        except Exception:
+            pass
+        self._pending_volume = None
+        super().closeEvent(event)

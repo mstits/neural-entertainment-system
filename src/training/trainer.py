@@ -55,7 +55,15 @@ from src.training.bc_seed_cache import (
     resolve_bc_demo_paths,
 )
 from src.training.behavior_cloning import build_dataset, pretrain, seed_population_from_weights
-from src.training.checkpoint_manager import CheckpointManager
+from src.training.tape_provenance import (
+    BACKEND_NES_CORE,
+    check_tape_provenance,
+)
+from src.training.checkpoint_manager import (
+    CheckpointManager,
+    _apply_rng_state,
+    _capture_rng_state,
+)
 from src.training.exploration_controller import ExplorationController
 from src.training.ppo_updater import PPOUpdater
 from src.training.checkpointing import (
@@ -1056,9 +1064,22 @@ class Trainer:
         # PPO clipping + entropy bonus. Vanilla REINFORCE collapses policies
         # onto single actions too fast (we saw the Zelda agent spam "down"
         # for 80% of steps). PPO's clipped surrogate limits per-step policy
-        # drift; the entropy term keeps exploration alive. Set
-        # ppo_clip_eps=0 to degrade to vanilla REINFORCE for A/B testing.
-        self.ppo_clip_eps: float = rl_cfg.get("ppo_clip_eps", 0.2)
+        # drift; the entropy term keeps exploration alive.
+        # 2026-12-17: ppo_clip_eps <= 0 resolves to the engine default 0.2
+        # HERE, at this one site, so every consumer sees the same number.
+        # The paths used to disagree: the shared loss helper ppo_losses()
+        # has always fallen back to 0.2 when clip_eps <= 0
+        # (src/training/ppo.py — the vanilla-PPO and recurrent paths both
+        # route through it), while the GA path's inline surrogate treated
+        # 0 as "disable clipping entirely" (vanilla REINFORCE). The same
+        # profile value therefore meant two different trust regions
+        # depending on trainer_mode, and the old "set 0 for REINFORCE"
+        # A/B knob never worked on the vanilla path anyway (it silently
+        # trained with 0.2). No profile ships a non-positive value, so
+        # nothing in the banked-run corpus changes; an unclipped REINFORCE
+        # A/B now has to be expressed some other way.
+        _rl_clip_eps = float(rl_cfg.get("ppo_clip_eps", 0.2))
+        self.ppo_clip_eps: float = _rl_clip_eps if _rl_clip_eps > 0 else 0.2
         self.entropy_coef: float = rl_cfg.get("entropy_coef", 0.01)
         # Adaptive entropy FLOOR (opt-in; 0 = off). The fixed coef can't
         # stop a policy from collapsing to near-deterministic under
@@ -1257,6 +1278,24 @@ class Trainer:
                 "Set it explicitly in the game profile to silence this.",
                 _trainer_mode,
             )
+        # HONEST GAP NAMING (2026-12-17): `max_episode_steps` is enforced
+        # only on the GA path (its evolution loop counts steps per
+        # genome). The vanilla-PPO rollout has NO step cap — the pool's
+        # `done` is rewards-driven, episodes end on death/clear (or the
+        # backward-curriculum budget cut), and the iter boundary
+        # truncates whatever is live (bootstrapped correctly via
+        # final_values). A profile key that reads as load-bearing doing
+        # nothing in this mode is exactly a silent no-op, so say so
+        # once, loudly, at construction — instead of an operator tuning
+        # a knob that has no consumer.
+        if self.vanilla_ppo_mode and self.max_episode_steps:
+            log.warning(
+                "[vanilla_ppo] max_episode_steps=%d is configured but NOT "
+                "enforced in vanilla-PPO mode (it caps GA genomes only); "
+                "episodes end on death/clear/budget-cut, and the rollout "
+                "boundary truncates live episodes with a value bootstrap.",
+                self.max_episode_steps,
+            )
         # Rollout length per PPO iteration (per env). 512 × 30 envs =
         # 15,360 timesteps per update — comparable to OpenAI baselines'
         # default n_steps=128 × num_envs=8 = 1024 but scaled to our
@@ -1339,6 +1378,11 @@ class Trainer:
         # keeps the "what have I already explored" novelty memory instead
         # of re-rewarding every visited state as maximally novel.
         self._pending_rnd_state: Optional[dict] = None
+        # GA-resume staging (F4, 2026-12-17): the resumed GA checkpoint's
+        # saved Adam state_dict, applied once on the first lazy
+        # `_build_ppo_optimizer` in `_reinforce_update`. None unless the
+        # GA resume block in run() staged one.
+        self._pending_ga_optimizer_state: Optional[dict] = None
         # Backward-curriculum cursor (tau + trailing window + entrance
         # counters) read from a resumed checkpoint. Applied when the
         # TauScheduler is built in _run_vanilla_ppo — the states dir has
@@ -1388,6 +1432,37 @@ class Trainer:
                 "than the math",
                 _TORCH_DEFAULT_NUM_THREADS,
             )
+        # 2026-12-17 (M1, determinism audit — posture statement, not a
+        # knob): nothing here sets torch.use_deterministic_algorithms
+        # (it raises on ops this codebase actually runs), so the run's
+        # bit-reproducibility boundary is exactly this, stated once where
+        # the receipts readers look:
+        #   * thread pin: CPU-device runs cap intra-op threads to 1
+        #     (above), which removes thread-scheduling nondeterminism for
+        #     the small-tensor ops;
+        #   * EXCEPT the full-rollout RND pass lifts the cap back to the
+        #     default thread count for its one big call
+        #     (src/training/ppo_updater.py, `_rnd_threads_raised`) —
+        #     multi-threaded reduction order there is not pinned;
+        #   * MPS math has no determinism guarantee: pixel-mode runs on
+        #     Apple GPU are not promised bit-reproducible at all;
+        #   * action sampling is deliberately CPU-routed
+        #     (torch.multinomial on logits pulled to host, see the
+        #     sampling block in the rollout loop), so the draw stream
+        #     consumes the CPU default generator — statistically
+        #     identical across devices, but a seeded run does not
+        #     bit-reproduce pre-change (MPS-Philox) trajectories.
+        log.info(
+            "Determinism posture: CPU runs pin intra-op threads to 1 "
+            "except the full-rollout RND pass (lifted to %d threads in "
+            "ppo_updater); MPS/pixel math carries no determinism "
+            "guarantee; action sampling is deliberately CPU-routed "
+            "(CPU default generator, not the MPS Philox stream). "
+            "torch.use_deterministic_algorithms is NOT set (errors on "
+            "ops in use) — bit-reproducibility is promised only for "
+            "tile-mode CPU runs and only outside the RND pass.",
+            _TORCH_DEFAULT_NUM_THREADS,
+        )
 
         self.action_space = game_profile.get("action_space", [])
         self.num_actions = len(self.action_space)
@@ -1503,6 +1578,15 @@ class Trainer:
             mutation_std=ga_params.get("mutation_std", 0.05),
             elite_fraction=ga_params.get("elite_fraction", 0.2),
             tournament_size=ga_params.get("tournament_size", 5),
+            # F11 (2026-12-17 audit, unmeasured constants): the module's
+            # own default is stale_gens_before_restart=0 (OFF — see
+            # genetic_algorithm.py and test_stale_restart_disabled_by_
+            # default), but this site passes 10 / 0.5 when the profile
+            # omits the keys, so whether the stale-restart heuristic is
+            # live DEPENDS ON ENTRY PATH (profile keys present vs not),
+            # and neither 10 nor 0.5 has a measurement behind it. Any
+            # tuning or A/B of diversity injection must start by pinning
+            # which of these two defaults a given run actually ran with.
             stale_gens_before_restart=int(ga_params.get("stale_gens_before_restart", 10)),
             restart_fraction=float(ga_params.get("restart_fraction", 0.5)),
             adaptive_mutation_scale=bool(ga_params.get("adaptive_mutation_scale", False)),
@@ -1551,11 +1635,24 @@ class Trainer:
         # worker mid-step (the Pool's documented "never overlap with
         # step_all" invariant). GUI-only path; None in headless.
         self._pending_pace_mode: Optional[str] = None
+        # G8 (2026-12-18): consecutive set_mode failures from the audio
+        # drainer; escalation warnings at 1/10/100 (watchdog._run shape).
+        self._audio_mode_fail_streak = 0
         self._narrator_queue = narrator_queue
         # Narrator instance: detects "first dungeon entry", combo kills,
         # deaths, new items, triforce — anything worth captioning. Seeded
         # from the trainer seed so reproducible runs produce the same
         # caption template choices on the same events.
+        # 2026-12-17 (L3, determinism audit — verified here, documented):
+        # the narrator's caption-variety `random.Random` needs THIS run's
+        # seed or its template picks vary run-to-run. The single
+        # construction site is this line and it already passes the ctor
+        # `seed`; with `seed=None` the None-tolerant default inside
+        # Narrator deliberately leaves captions OS-entropy-seeded —
+        # consistent with the rest of an unseeded run, whose global
+        # streams (below, line ~744) are unseeded too. This comment is
+        # the pin: any future second construction site must pass the run
+        # seed the same way.
         from src.training.narrator import Narrator
         self._narrator = Narrator(rng_seed=seed) if narrator_queue is not None else None
         # Per-generation timing accumulator. Every `timing_*_ms` key in
@@ -1858,20 +1955,66 @@ class Trainer:
             return (self._tile_feature_dim,)
         return (4, 84, 84)
 
+    # Historical advance gate for stages whose profile does not declare
+    # per-stage values. 2026-12-17: every stage built before this change
+    # trained under exactly these numbers (banked runs ran the fallback
+    # even when their YAML declared 0.5/200 — the reader ignored the
+    # per-stage fields). Profiles that declare the fields get the
+    # declared values from now on; profiles that omit them keep this
+    # pair so no existing config changes behavior.
+    _LEGACY_STAGE_ADVANCE_THRESHOLD = 0.8
+    _LEGACY_STAGE_MIN_EPISODES = 50
+
     def _build_curriculum_stages(self, spec: dict) -> list[CurriculumStage]:
         """Parse the YAML curriculum spec. Two formats accepted:
 
         1. Legacy flat: `stage_1: ["1-1"]`
         2. Rich dict:   `stage_1: {levels: ["1-1"], start_state: "roms/mario_1-1.state.bin"}`
+
+        A rich dict may additionally carry per-stage `advance_threshold`
+        (in (0, 1]) and `min_episodes` (integer >= 1). Absent fields
+        fall back to the hardcoded legacy pair above, so every profile
+        written before per-stage gates existed parses unchanged.
+        Invalid declared values raise — fail-closed, because a
+        silently-ignored gate value is exactly the defect this reader
+        had (declared 0.5/200, ran 0.8/50).
         """
         stages: list[CurriculumStage] = []
         stage_names = sorted(k for k in spec.keys() if k.startswith("stage_"))
         for name in stage_names:
             entry = spec[name]
             start_state = None
+            advance_threshold = self._LEGACY_STAGE_ADVANCE_THRESHOLD
+            min_episodes = self._LEGACY_STAGE_MIN_EPISODES
             if isinstance(entry, dict):
                 levels = entry.get("levels", ["*"])
                 start_state = entry.get("start_state")
+                if "advance_threshold" in entry:
+                    raw_threshold = entry["advance_threshold"]
+                    if (
+                        isinstance(raw_threshold, bool)
+                        or not isinstance(raw_threshold, (int, float))
+                        or not 0.0 < float(raw_threshold) <= 1.0
+                    ):
+                        raise ValueError(
+                            f"curriculum stage {name!r}: advance_threshold "
+                            f"must be a number in (0, 1], got "
+                            f"{raw_threshold!r}"
+                        )
+                    advance_threshold = float(raw_threshold)
+                if "min_episodes" in entry:
+                    raw_min = entry["min_episodes"]
+                    if (
+                        isinstance(raw_min, bool)
+                        or not isinstance(raw_min, (int, float))
+                        or isinstance(raw_min, float) and not raw_min.is_integer()
+                        or int(raw_min) < 1
+                    ):
+                        raise ValueError(
+                            f"curriculum stage {name!r}: min_episodes "
+                            f"must be an integer >= 1, got {raw_min!r}"
+                        )
+                    min_episodes = int(raw_min)
             elif isinstance(entry, str):
                 levels = [entry]
             else:
@@ -1882,8 +2025,8 @@ class Trainer:
                 CurriculumStage(
                     name=name,
                     levels=levels,
-                    advance_threshold=0.8,
-                    min_episodes=50,
+                    advance_threshold=advance_threshold,
+                    min_episodes=min_episodes,
                     start_state_path=start_state,
                 )
             )
@@ -1980,6 +2123,82 @@ class Trainer:
                           for p_ in range(len(table) * len(durations)))
         return table
 
+    def _load_ga_checkpoint_tolerant(
+        self, resume_from: str,
+    ) -> tuple[Optional[dict], Optional[str]]:
+        """Tear-tolerant GA resume load; returns (payload, loaded_path).
+
+        2026-12-17 audit (U19): the GA resume called `ga.load_checkpoint`
+        directly on the newest `gen_*.pt`, so ONE truncated newest
+        checkpoint (a death mid-save) crashed resume entirely — while the
+        vanilla path's CheckpointManager.resume quarantines the torn file
+        (renamed `.pt.corrupt`) and walks newest→oldest. This seam does
+        the same walk for the GA path:
+
+          * the requested `resume_from` first, then every other
+            `gen_*.pt` in `checkpoint_dir` newest→oldest by mtime (the
+            same ordering `find_latest_checkpoint` uses, so a misnamed or
+            manually-copied file can't win on a lexicographic accident);
+          * a candidate that fails to load is renamed `<name>.pt.corrupt`
+            (best-effort) and logged LOUD, then the next-oldest is tried;
+          * a ValueError from `load_checkpoint` is re-raised untouched —
+            that is the format-version refusal (2026-12-17 audit), where
+            the file is INTACT and must not be quarantined as corrupt;
+          * only when EVERY candidate fails does this return (None, None)
+            and the caller falls back to the existing from-scratch
+            behavior (ga.initialize()), with the all-failed error already
+            logged here.
+
+        `GeneticAlgorithm.load_checkpoint` itself is unchanged: the
+        tolerance lives at this seam because the directory listing lives
+        here.
+        """
+        requested = Path(resume_from)
+        candidates: list[Path] = [requested]
+        seen = {str(requested.resolve())} if requested.exists() else set()
+        if self.checkpoint_dir.exists():
+            for p in sorted(
+                self.checkpoint_dir.glob("gen_*.pt"),
+                key=lambda q: q.stat().st_mtime,
+                reverse=True,
+            ):
+                try:
+                    key = str(p.resolve())
+                except OSError:
+                    key = str(p)
+                if key not in seen:
+                    seen.add(key)
+                    candidates.append(p)
+        for cand in candidates:
+            if not cand.exists():
+                continue
+            try:
+                payload = self.ga.load_checkpoint(str(cand))
+            except ValueError:
+                # Newer format than this loader supports — the file is
+                # intact, so refusing (not quarantining) is the contract.
+                raise
+            except Exception as exc:
+                corrupt = cand.with_suffix(".pt.corrupt")
+                try:
+                    cand.rename(corrupt)
+                except OSError:
+                    pass
+                log.error(
+                    "[ga] checkpoint %s failed to load (%s) — quarantined "
+                    "as %s, trying next-older candidate",
+                    cand.name, exc, corrupt.name,
+                )
+                continue
+            return payload, str(cand)
+        log.error(
+            "[ga] NO loadable GA checkpoint among %d candidate(s) "
+            "(requested %s) — falling back to a from-scratch run "
+            "(random-weight population)",
+            len(candidates), resume_from,
+        )
+        return None, None
+
 
     def run(
         self,
@@ -2048,8 +2267,54 @@ class Trainer:
         self._start_audio_drainer()
 
         _stage("pre-GA")
+        _ga_ckpt = None
         if resume_from and Path(resume_from).exists():
-            self.ga.load_checkpoint(resume_from)
+            # 2026-12-17 audit (tear tolerance): a truncated newest
+            # gen_*.pt is quarantined as .corrupt and the next-oldest
+            # candidate tried; only when EVERY candidate fails does
+            # _ga_ckpt come back None and the run fall through to the
+            # from-scratch branch below (previously a single torn file
+            # crashed resume outright).
+            _ga_ckpt, resume_from = self._load_ga_checkpoint_tolerant(
+                resume_from
+            )
+        if _ga_ckpt is not None:
+            # F4 (2026-12-17): restore the trainer-owned resume state the
+            # GA payload now carries (RNG streams / optimizer moments /
+            # RND state). Older checkpoints without `trainer_state`
+            # degrade exactly as before — plus the RND-absence warning
+            # below when RND is configured.
+            _ga_ts = (
+                _ga_ckpt.get("trainer_state")
+                if isinstance(_ga_ckpt, dict) else None
+            )
+            if isinstance(_ga_ts, dict):
+                if "rng_state" in _ga_ts:
+                    # Restore the stochastic streams immediately: pool
+                    # spawn, curriculum load, and the GA's own draws then
+                    # continue the crashed run's stream instead of a
+                    # fresh one (same ordering rationale as the vanilla
+                    # resume's immediate _apply_rng_state).
+                    _apply_rng_state(_ga_ts["rng_state"])
+                if "optimizer_state_dict" in _ga_ts:
+                    # The shared Adam is lazily built on the first
+                    # _reinforce_update — stage the moments for it.
+                    self._pending_ga_optimizer_state = (
+                        _ga_ts["optimizer_state_dict"]
+                    )
+                if "rnd_state_dict" in _ga_ts:
+                    # Same staging the vanilla resume uses: the lazy RND
+                    # build applies it via apply_pending_rnd_state().
+                    self._pending_rnd_state = _ga_ts["rnd_state_dict"]
+                elif self.rnd_intrinsic_coef > 0:
+                    log.warning(
+                        "[ga] resumed checkpoint %s carries NO RND state "
+                        "but rnd_intrinsic_coef=%s — the novelty memory "
+                        "(predictor + obs/reward running stats) is lost "
+                        "and this run re-rewards every already-explored "
+                        "state from a fresh predictor",
+                        resume_from, self.rnd_intrinsic_coef,
+                    )
             # Architecture sanity-check: load the first genome's weights
             # into a freshly-built network. If the profile's
             # action_space length (and therefore the policy's `fc2`
@@ -2084,11 +2349,61 @@ class Trainer:
                     ) from exc
             curr_path = self.checkpoint_dir / "curriculum.json"
             if curr_path.exists():
+                # Pairing guard (2026-12-17 audit): the GA file and
+                # curriculum.json are TWO INDEPENDENT atomic renames (see
+                # save_checkpoint_atomic), so a kill between them leaves
+                # one newer than the other. A curriculum BEHIND the
+                # checkpoint is the safe, conservative direction; the
+                # reverse — a curriculum.json written AHEAD of the
+                # gen_*.pt being resumed, so its cursor claims progress
+                # the checkpoint's policy never earned — is the corrupt
+                # pairing, and auto-resume from it is REFUSED: a human
+                # must reconcile or delete one of the two files. The
+                # comparison rides the `ga_generation` stamp
+                # save_checkpoint_atomic writes into curriculum.json;
+                # a legacy file without the stamp (or a non-integer
+                # stamp) skips the guard.
                 try:
                     with open(curr_path, "r") as f:
-                        self.curriculum.load_state_dict(json.load(f))
+                        _curr_state = json.load(f)
                 except Exception as exc:
-                    log.warning("curriculum state unreadable, starting fresh: %s", exc)
+                    log.warning(
+                        "curriculum state unreadable, starting fresh: %s",
+                        exc,
+                    )
+                    _curr_state = None
+                if isinstance(_curr_state, dict):
+                    _curr_gen = _curr_state.get("ga_generation")
+                    if (
+                        isinstance(_curr_gen, int)
+                        and not isinstance(_curr_gen, bool)
+                        and _curr_gen > self.ga.generation
+                    ):
+                        log.error(
+                            "REFUSING auto-resume: curriculum.json "
+                            "(ga_generation=%d) is AHEAD of checkpoint %s "
+                            "(generation=%d) — the GA-file/curriculum "
+                            "pairing is corrupt (a curriculum cursor must "
+                            "never exceed the checkpoint it resumes "
+                            "with). Reconcile or remove one of the two "
+                            "files, then relaunch.",
+                            _curr_gen, resume_from, self.ga.generation,
+                        )
+                        raise ValueError(
+                            f"curriculum.json (ga_generation={_curr_gen}) "
+                            f"is ahead of checkpoint {resume_from} "
+                            f"(generation={self.ga.generation}) — corrupt "
+                            f"checkpoint/curriculum pairing; refusing "
+                            f"auto-resume"
+                        )
+                if _curr_state is not None:
+                    try:
+                        self.curriculum.load_state_dict(_curr_state)
+                    except Exception as exc:
+                        log.warning(
+                            "curriculum state unreadable, starting "
+                            "fresh: %s", exc,
+                        )
             log.info("Resumed from %s at generation %d", resume_from, self.ga.generation)
         else:
             self.ga.initialize()
@@ -2099,13 +2414,17 @@ class Trainer:
                 self._behavior_clone_seed()
         _stage("GA init / resume")
 
+        # No `seed` kwarg here: nes_core.Pool::new takes no seed and NES
+        # emulation is deterministic given (ROM, frame_skip, actions).
+        # self.seed drives the RNG streams that actually need it — the
+        # global random/numpy/torch seeds, the GA's selection/mutation/
+        # crossover, and the narrator — not the emulator.
         self.pool = _make_pool(
             env_spec=self.env_spec,
             rom_path=self.rom_path,
             num_workers=self.num_instances,
             frame_skip=self.frame_skip,
             start_state_path=self.start_state_path,
-            seed=self.seed,
         )
         self.pool.start()
         self._apply_pool_knobs()
@@ -2386,7 +2705,6 @@ class Trainer:
                 num_workers=self.num_instances,
                 frame_skip=self.frame_skip,
                 start_state_path=start_state_path,
-                seed=self.seed,
             )
             new_pool.start()
         except Exception as exc:
@@ -2440,7 +2758,34 @@ class Trainer:
                 # Mixer mode is mixer-local state (safe off-thread). The
                 # pool worker-pace change is NOT — defer it to the
                 # trainer thread via _pending_pace_mode (see __init__).
-                self._audio_mixer.set_mode(upd["mode"])
+                # G8 (2026-12-18): set_mode raises when Rust's set_mode
+                # returns Err (bad mode string, audio worker gone,
+                # stream-start timeout — nes_core/src/audio.rs:244-268).
+                # The drainer loop used to swallow it, so the GUI's
+                # "delivered" label lied. Contain it here — do NOT
+                # re-raise into the trainer loop — and log with the mode
+                # context; escalate at 1/10/100 consecutive failures
+                # (watchdog._run shape).
+                try:
+                    self._audio_mixer.set_mode(upd["mode"])
+                except Exception as exc:
+                    self._audio_mode_fail_streak += 1
+                    log.warning(
+                        "audio mixer set_mode(%r) failed (%s: %s) — "
+                        "mixer audio state may not match the GUI "
+                        "(consecutive failures: %d)",
+                        upd["mode"], type(exc).__name__, exc,
+                        self._audio_mode_fail_streak,
+                    )
+                    if self._audio_mode_fail_streak in (10, 100):
+                        log.warning(
+                            "audio mixer set_mode has failed %d times "
+                            "in a row; audio state is degraded until a "
+                            "mode change succeeds",
+                            self._audio_mode_fail_streak,
+                        )
+                else:
+                    self._audio_mode_fail_streak = 0
                 self._pending_pace_mode = upd["mode"]
             if "volume" in upd:
                 self._audio_mixer.set_volume(upd["volume"])
@@ -2526,11 +2871,26 @@ class Trainer:
         stop_evt = threading.Event()
 
         def _loop() -> None:
+            # G8 (2026-12-18): set_mode/set_volume failures are now
+            # contained inside _drain_audio_updates with mode context,
+            # so anything reaching this guard is genuinely unexpected —
+            # log it instead of passing silently (escalation at
+            # 1/10/100 consecutive failures, watchdog._run shape). The
+            # exception stays contained; it never re-raises into the
+            # trainer loop.
+            consec_fail = 0
             while not stop_evt.is_set():
                 try:
                     self._drain_audio_updates()
+                    consec_fail = 0
                 except Exception:
-                    pass
+                    consec_fail += 1
+                    if consec_fail in (1, 10, 100):
+                        log.warning(
+                            "audio drainer error (consecutive failures: %d)",
+                            consec_fail,
+                            exc_info=True,
+                        )
                 stop_evt.wait(0.05)
 
         self._audio_drainer_stop = stop_evt
@@ -2581,7 +2941,7 @@ class Trainer:
         pending, self._pending_state_snapshots = self._pending_state_snapshots, []
         for worker_id, depth_key, caption in pending:
             try:
-                blob = self.pool.save_worker_state(worker_id, timeout=5.0)
+                blob = self.pool.save_worker_state(worker_id)
             except Exception as exc:
                 log.debug("save_worker_state(%d) failed: %s", worker_id, exc)
                 continue
@@ -2970,6 +3330,12 @@ class Trainer:
         pop_traj_rewards = np.zeros((len(pop), self.max_episode_steps), dtype=np.float32)
         pop_traj_log_probs = np.zeros((len(pop), self.max_episode_steps), dtype=np.float32)
         pop_traj_lens = np.zeros(len(pop), dtype=np.int32)
+        # True when the recorded trajectory's LAST step was a natural
+        # termination (env done / reward done), False when it ended by the
+        # max-episode-steps budget. Consumed by GAE to pick the terminal
+        # bootstrap (0 vs V(s_T)) — replaces the length-based inference,
+        # which misclassifies a death landing exactly on the step budget.
+        pop_traj_terminated = np.zeros(len(pop), dtype=bool)
         gen_breakdown: dict[str, float] = {}
         # Curriculum episode records for this generation, flushed AFTER every
         # genome's mean fitness is known (below). Each entry is
@@ -3006,6 +3372,7 @@ class Trainer:
             best_traj_rewards = None
             best_traj_log_probs = None
             best_traj_lens = None
+            best_traj_terminated = None
             for _ep in range(self.episodes_per_genome):
                 fitnesses, successes, level_ids, traj_flat, batch_bd = \
                     self._evaluate_batch(batch)
@@ -3022,11 +3389,15 @@ class Trainer:
                             best_traj_rewards = np.zeros_like(traj_flat["rewards"])
                             best_traj_log_probs = np.zeros_like(traj_flat["log_probs"])
                             best_traj_lens = np.zeros_like(traj_flat["lens"])
+                            best_traj_terminated = np.zeros_like(
+                                traj_flat["terminated"]
+                            )
                         best_traj_obs[g_i] = traj_flat["obs"][g_i]
                         best_traj_actions[g_i] = traj_flat["actions"][g_i]
                         best_traj_rewards[g_i] = traj_flat["rewards"][g_i]
                         best_traj_log_probs[g_i] = traj_flat["log_probs"][g_i]
                         best_traj_lens[g_i] = traj_flat["lens"][g_i]
+                        best_traj_terminated[g_i] = traj_flat["terminated"][g_i]
                 # Curriculum tracks every episode regardless of best/avg
                 # so the rolling success-rate window is unbiased. Buffered
                 # here (not recorded inline) so the flush below can tag each
@@ -3094,6 +3465,9 @@ class Trainer:
             pop_traj_rewards[batch_start:batch_start + nb] = best_traj_rewards[:nb]
             pop_traj_log_probs[batch_start:batch_start + nb] = best_traj_log_probs[:nb]
             pop_traj_lens[batch_start:batch_start + nb] = best_traj_lens[:nb]
+            pop_traj_terminated[batch_start:batch_start + nb] = (
+                best_traj_terminated[:nb]
+            )
 
         # Flush this generation's episodes into the curriculum now that every
         # genome's mean fitness (set above) is final. Done BEFORE the PPO step
@@ -3187,6 +3561,7 @@ class Trainer:
                         pop_traj_log_probs,
                         pop_traj_lens,
                         elite_idx,
+                        traj_terminated=pop_traj_terminated,
                     )
                     num_preserved = max(
                         1, int(self.ga.elite_fraction * len(pop))
@@ -3508,6 +3883,7 @@ class Trainer:
         traj_rewards = np.zeros((n, self.max_episode_steps), dtype=np.float32)
         traj_log_probs = np.zeros((n, self.max_episode_steps), dtype=np.float32)
         traj_lens = np.zeros(n, dtype=np.int32)
+        traj_terminated = np.zeros(n, dtype=bool)
         # Trajectories live in the flat arrays above; _reinforce_update
         # slices them via traj_lens[i]. No list-of-tuples / list-of-views
         # allocated per step — eliminates ~96k tuple + view objects/gen.
@@ -3964,7 +4340,8 @@ class Trainer:
                 # drops the reference to the view — the underlying
                 # buffer is reused next batch).
                 step_idx = int(traj_lens[i])
-                if step_idx < self.max_episode_steps:
+                _recorded_step = step_idx < self.max_episode_steps
+                if _recorded_step:
                     if pre_obs_stack is not None and i in pre_obs_idx:
                         traj_obs[i, step_idx] = pre_obs_stack[pre_obs_idx[i]]
                     else:
@@ -3989,6 +4366,17 @@ class Trainer:
                     # call is non-trivial for some reward fns; don't
                     # repeat it).
                     success_flags[i] = ep_success or reward_fns[i].episode_success()
+                    if _recorded_step:
+                        # The env/reward done landed on the step actually
+                        # recorded as the trajectory's last: a NATURAL
+                        # termination (death or level-clear). A done after
+                        # the budget cutoff is NOT recorded in the
+                        # trajectory, so it must not flip the flag — that
+                        # trajectory still ends as a budget truncation.
+                        # GAE uses this to pick the terminal bootstrap
+                        # (0 vs V(s_T)); the old length inference muted
+                        # every death landing exactly on max_episode_steps.
+                        traj_terminated[i] = True
                 # Tell the Rust pool to short-circuit this worker on
                 # subsequent step_all calls. Without this, a worker
                 # that died at step 50 of 1500 burns ~5800 NES frames
@@ -4056,6 +4444,7 @@ class Trainer:
             "rewards": traj_rewards,
             "log_probs": traj_log_probs,
             "lens": traj_lens,
+            "terminated": traj_terminated,
         }
         return cumulative, success_flags, level_ids, traj_flat, batch_breakdown
 
@@ -4071,6 +4460,10 @@ class Trainer:
             frame_skip=self.frame_skip,
             encoder_kind=self.encoder_kind,
             checkpoint_dir=self.checkpoint_dir,
+            # F2 (2026-12-17): the boot state is part of the cache key —
+            # a seed trained on warm-started tape under start state S
+            # must never be reused for a run configured cold.
+            start_state_path=self.start_state_path,
         )
 
     def _behavior_clone_seed(self) -> None:
@@ -4085,6 +4478,22 @@ class Trainer:
 
         # Reuse a cached seed if the demo, ROM and profile all match.
         if cache_path is not None and cache_path.exists():
+            # F2 (2026-12-17): defense in depth — a cache hit must run
+            # the SAME provenance gate the direct build_dataset path
+            # runs (see tape_provenance.check_tape_provenance). The key
+            # already encodes start_state_path and the sidecar verdicts
+            # at key-computation time, but sidecar files can change
+            # between key computation and this load, and the gate is
+            # cheap (file-sidecar reads — no env spin-up). Placed BEFORE
+            # the try below so a provenance REFUSAL propagates out of
+            # _behavior_clone_seed exactly like the direct path's does,
+            # instead of being swallowed as a "stale cache" reload.
+            for _d in self._bc_demo_paths():
+                check_tape_provenance(
+                    _d,
+                    consumer_backend=BACKEND_NES_CORE,
+                    start_state_path=self.start_state_path,
+                )
             try:
                 seed = torch.load(str(cache_path), map_location="cpu", weights_only=True)
                 # Validate shapes against a freshly-constructed network
@@ -4150,6 +4559,20 @@ class Trainer:
             tile_frame_stack=(
                 self._tile_frame_stack if self._is_tile_mode else 1
             ),
+            # H3 (2026-12-17): thread the run's own start state into
+            # BC replay. The trainer always carries it
+            # (self.start_state_path, validated in __init__), but until
+            # now build_dataset was called WITHOUT it — so a
+            # Play-window tape recorded warm-started at e.g. the 1-4
+            # entrance was replayed from cold boot here, pairing the
+            # tape's opening bytes against title-screen frames instead
+            # of the geometry they were recorded on. build_dataset's
+            # provenance gate (src/training/tape_provenance.py)
+            # cross-checks each tape's sidecar against this path and
+            # refuses a mismatch loudly. scripts/bc_pretrain.py already
+            # passed --start-state explicitly; that correct path is
+            # untouched.
+            start_state_path=self.start_state_path,
         )
         if states.shape[0] < 16:
             log.warning("BC demo too short (%d pairs); skipping pretrain.", states.shape[0])
@@ -4501,6 +4924,7 @@ class Trainer:
         traj_log_probs: np.ndarray,
         traj_lens: np.ndarray,
         elite_indices: list[int],
+        traj_terminated: Optional[np.ndarray] = None,
     ) -> tuple[float, dict[str, float]]:
         """Policy-gradient update on the elite's weights using recorded rollouts.
 
@@ -4510,8 +4934,20 @@ class Trainer:
         picks which rows of those arrays to train on. No per-step tuple
         allocation — slices directly.
 
-        Uses PPO's clipped surrogate with entropy bonus when
-        `ppo_clip_eps > 0`; vanilla REINFORCE when clip=0.
+        `traj_terminated` (optional, `(pop,)` bool) says whether each
+        recorded trajectory's LAST step was a natural termination (env /
+        reward done) rather than the max-episode-steps budget cut. Passed
+        through to GAE, which otherwise infers termination from
+        `traj_len < max_episode_steps` and thereby misclassifies a death
+        landing exactly on the step budget (bootstraps V(s_T) and mutes
+        the death signal).
+
+        Uses PPO's clipped surrogate with entropy bonus. `ppo_clip_eps`
+        is normalized to the engine default 0.2 when <= 0 at __init__
+        (one resolution site for both paths — see the __init__ comment),
+        so the surrogate is always active when `log_probs_old` is
+        present; the plain REINFORCE branch below now only serves a
+        trajectory that is missing `log_probs_old`.
         """
         if self._ppo_net is None:
             self._ppo_net = self._make_network()
@@ -4539,8 +4975,40 @@ class Trainer:
 
         if self._ppo_optimizer is None:
             self._ppo_optimizer = self._build_ppo_optimizer(net)
+            # F4 (2026-12-17): a GA resume stages the checkpoint's saved
+            # Adam moments here (see the resume block in run()); apply
+            # them once, on the first post-resume build, so a resumed run
+            # continues the crashed run's optimizer state instead of
+            # silently restarting from zero moments.
+            _pending_opt = getattr(self, "_pending_ga_optimizer_state", None)
+            if _pending_opt is not None:
+                try:
+                    self._ppo_optimizer.load_state_dict(_pending_opt)
+                    log.info(
+                        "[ga_ppo] restored optimizer state from checkpoint "
+                        "(Adam moments continue across resume)"
+                    )
+                except Exception as exc:
+                    log.warning(
+                        "[ga_ppo] optimizer state restore failed (fresh "
+                        "Adam moments): %s", exc,
+                    )
+                self._pending_ga_optimizer_state = None
 
         optimizer = self._ppo_optimizer
+
+        # Grad-clip set: the FULL param set the optimizer owns — the net
+        # (trunk + actor + critic) PLUS the RND predictor, which
+        # `_build_ppo_optimizer` / `ExplorationController.build_rnd` train
+        # in the same Adam. Clipping `net.parameters()` alone computed the
+        # global norm over the net only, so an exploding RND predictor
+        # gradient escaped the rescale entirely and hit `optimizer.step()`
+        # at full magnitude. 2026-12-17: mirrors the vanilla-path fix in
+        # ppo_updater.py (`_clip_params`), which the GA and recurrent
+        # paths had not received.
+        _clip_params = list(net.parameters())
+        if self._rnd is not None:
+            _clip_params += list(self._rnd.predictor.parameters())
 
         last_loss_scalar = 0.0
         # Running averages across the inner reinforce_steps loop. Only
@@ -4680,6 +5148,10 @@ class Trainer:
                     max_episode_steps=self.max_episode_steps,
                     gamma=gamma,
                     gae_lambda=self.gae_lambda,
+                    terminated=(
+                        bool(traj_terminated[g_idx])
+                        if traj_terminated is not None else None
+                    ),
                 )
 
                 # Per-trajectory MEAN (not sum) so a 1500-step elite
@@ -4701,8 +5173,10 @@ class Trainer:
                     policy_obj = torch.min(ratio * advantages, clipped * advantages)
                     policy_loss = -policy_obj.sum() / window_n
                 else:
-                    # Vanilla REINFORCE — either configured (clip<=0) or this
-                    # trajectory was missing log_probs_old.
+                    # Vanilla REINFORCE — this trajectory was missing
+                    # log_probs_old. (A configured clip<=0 no longer lands
+                    # here: __init__ normalizes ppo_clip_eps <= 0 to the
+                    # engine default 0.2, same as ppo_losses does.)
                     policy_loss = -(log_probs_new * advantages).sum() / window_n
 
                 # Entropy bonus: encourages diverse action selection until
@@ -4756,7 +5230,22 @@ class Trainer:
                 optimizer.zero_grad(set_to_none=True)
                 continue
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(net.parameters(), self.reinforce_grad_clip)
+            torch.nn.utils.clip_grad_norm_(_clip_params, self.reinforce_grad_clip)
+            # TRUST-REGION DIAGNOSTICS GAP (2026-12-17 audit F7): unlike
+            # the vanilla updater (ppo_updater.py reports clip_fraction
+            # and approx_kl per minibatch), this GA-path update computes
+            # NO trust-region telemetry. The clipped surrogate runs but
+            # the fraction of ratios that actually clipped and the
+            # approx-KL between old and new policies are never measured,
+            # so policy-size drift here is invisible until it shows up
+            # as a fitness cliff. The batch is also cross-elite
+            # OFF-POLICY by construction — each elite's ratio is
+            # computed against its OWN rollout's log_probs_old while the
+            # shared Adam takes one step per averaged loss, so no
+            # statistic reports how far any elite has drifted off its
+            # sampling distribution. A future diagnostic should report
+            # per-step clip_fraction + approx_kl here, mirroring the
+            # vanilla loop's telemetry.
             optimizer.step()
             last_loss_scalar = float(loss.item())
             ppo_stats_accum = {
@@ -4778,6 +5267,7 @@ class Trainer:
     def _recurrent_ppo_update(
         self, net, optimizer, obs_buf, action_buf, log_prob_buf,
         advantages_norm, value_targets, done_buf, num_envs, rollout_steps,
+        valid_buf=None,
     ) -> tuple[float, float, float, float, float]:
         """K-epoch PPO update for the recurrent (GRU) tile policy.
 
@@ -4789,6 +5279,18 @@ class Trainer:
         the rollout used — so the replayed hidden trajectory matches the
         one that produced the actions. Returns the last
         (policy_loss, value_loss, entropy, total_loss, rnd_loss).
+
+        `valid_buf` (optional (T,N) bool) masks which rows carry a real
+        DECISION: frozen post-done padding rows (dead envs keep stepping
+        NOOP through the rollout tail) and commitment-held (non-decision)
+        rows are invalid, exactly the rows the feedforward update drops
+        via `valid_indices`. The BPTT forward must still traverse the
+        FULL sequence — skipping steps would desync the hidden state from
+        the rollout — so invalid rows are replayed but EXCLUDED from the
+        loss and the RND predictor update; they contribute no gradient.
+        Without the mask the update trained the policy to reproduce its
+        own frozen padding, diluting (and for commitment rows, corrupting)
+        the gradient with rows that were never sampled decisions.
         """
         dev = self.device
         obs_seq = torch.from_numpy(obs_buf).to(dev).float()              # (T,N,feat)
@@ -4797,12 +5299,24 @@ class Trainer:
         logp_old_seq = torch.from_numpy(log_prob_buf).to(dev).float()     # (T,N)
         adv_seq = torch.from_numpy(advantages_norm).to(dev).float()       # (T,N)
         tgt_seq = torch.from_numpy(value_targets).to(dev).float()         # (T,N)
+        valid_seq = (
+            torch.from_numpy(np.asarray(valid_buf, dtype=np.bool_)).to(dev)
+            if valid_buf is not None else None
+        )
         feat = obs_seq.shape[-1]
         # Envs per minibatch = gradient batch of env_mb full trajectories,
         # each replayed in full through the GRU (the rollout_steps-step
         # unroll graph is retained for backward). Dedicated env-count knob
         # (see recurrent_env_minibatch); clamped to the env count.
         env_mb = max(1, min(num_envs, int(self.recurrent_env_minibatch)))
+        # Grad-clip set: net + RND predictor (same Adam) — mirrors the
+        # vanilla-path fix in ppo_updater.py (`_clip_params`) and the GA
+        # fix in `_reinforce_update`. Clipping `net.parameters()` alone
+        # let an exploding RND predictor gradient escape the rescale.
+        # 2026-12-17.
+        _clip_params = list(net.parameters())
+        if self._rnd is not None:
+            _clip_params += list(self._rnd.predictor.parameters())
         lp = lv = le = ll = lr = 0.0
         for _epoch in range(self.reinforce_steps):
             env_perm = np.random.permutation(num_envs)
@@ -4829,6 +5343,26 @@ class Trainer:
                 logp_old_b = logp_old_seq.index_select(1, envs_t).reshape(-1)
                 adv_b = adv_seq.index_select(1, envs_t).reshape(-1)
                 tgt_b = tgt_seq.index_select(1, envs_t).reshape(-1)
+                # Validity mask (see docstring): frozen post-done padding and
+                # commitment-held rows are traversed by the BPTT above but
+                # contribute no loss/gradient. Gather the valid rows BEFORE
+                # ppo_losses so its per-batch means (and the entropy
+                # statistic) average over real decisions only, matching the
+                # feedforward path's valid_indices semantics.
+                if valid_seq is not None:
+                    valid_b = valid_seq.index_select(1, envs_t).reshape(-1)
+                    if not bool(valid_b.any()):
+                        # Every row in this minibatch is invalid — nothing
+                        # to train on (all commitment-held or frozen). Skip
+                        # before zero_grad/backward; no gradients were
+                        # accumulated into this minibatch.
+                        continue
+                    logits_b = logits_b[valid_b]
+                    values_b = values_b[valid_b]
+                    act_b = act_b[valid_b]
+                    logp_old_b = logp_old_b[valid_b]
+                    adv_b = adv_b[valid_b]
+                    tgt_b = tgt_b[valid_b]
                 loss, policy_loss, value_loss, entropy = ppo_losses(
                     logits_b, values_b, act_b, logp_old_b, adv_b, tgt_b,
                     clip_eps=self.ppo_clip_eps,
@@ -4838,6 +5372,8 @@ class Trainer:
                 )
                 if self._rnd is not None:
                     states_b = obs_seq.index_select(1, envs_t).reshape(-1, feat)
+                    if valid_seq is not None:
+                        states_b = states_b[valid_b]
                     rnd_loss = self._rnd(states_b).mean()
                     loss = loss + self.rnd_loss_coef * rnd_loss
                     lr = float(rnd_loss.detach().item())
@@ -4849,7 +5385,7 @@ class Trainer:
                     continue
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(
-                    net.parameters(), self.reinforce_grad_clip
+                    _clip_params, self.reinforce_grad_clip
                 )
                 optimizer.step()
                 lp = float(policy_loss.detach().item())
@@ -4942,7 +5478,15 @@ class Trainer:
             # authoritative — sidecars are advisory and have mislabeled
             # once already. Fail LOUD: silently training on a tainted
             # bank would poison the ledger's central claim.
-            _allow_path = Path("configs/demo_allowlist.txt")
+            # F9a (2026-12-17): resolve against the REPO ROOT, not the
+            # CWD — the GUI and the supervisor launch the trainer from
+            # arbitrary working directories, and the old CWD-relative
+            # path made a missing file silently no-op the entire gate.
+            # Same parents[2] root-resolution pattern as cold_probe.py.
+            _allow_path = (
+                Path(__file__).resolve().parents[2]
+                / "configs" / "demo_allowlist.txt"
+            )
             if _allow_path.exists():
                 _allowed = {
                     ln.strip() for ln in _allow_path.read_text().splitlines()
@@ -4955,6 +5499,13 @@ class Trainer:
                         "demo_anchor_paths not on configs/demo_allowlist"
                         f".txt (see CLAIMS.md): {_bad}"
                     )
+            else:
+                log.warning(
+                    "[vanilla_ppo] demo-anchor allowlist %s NOT FOUND — "
+                    "the CLAIMS.md provenance gate is UNGATED this run; "
+                    "demo_anchor_paths %s are consumed unvalidated",
+                    _allow_path, self.demo_anchor_paths,
+                )
             self._demo_bank = DemoBank.from_npz(
                 self.demo_anchor_paths, self._tile_feature_dim,
                 self.num_actions, self.device,
@@ -5235,6 +5786,16 @@ class Trainer:
                     "reinforce.plr_enabled requires smb_curriculum: false "
                     "(PLR replaces the staged curriculum / ladder / consolidate)."
                 )
+            # F11 (2026-12-17 audit, unmeasured constants): PLR builds its
+            # sampler as a single non-advancing CurriculumStage, so
+            # CurriculumManager.sample_level's hardcoded weighting
+            # constants are inherited unchanged — the 10-episode history
+            # warmup (below 10 samples every level weights 1.0) and the
+            # 0.1 success-rate floor were tuned for staged-curriculum
+            # sampling, not for a PLR distribution that runs for a whole
+            # campaign. Neither constant has been measured in the PLR
+            # role; retuning them changes WHICH levels get trained and
+            # needs its own A/B.
             # Route each env's warm-start through the existing per-env plumbing:
             # env_stage[i] indexes smb_curriculum_states, so populating it with
             # the PLR entry blobs (index 0 == None cold boot) makes the iter-
@@ -5325,9 +5886,14 @@ class Trainer:
         # Invariance-preserving terminal rule (reinforce.wave_terminal_rule
         # "monotone"): shaping pays only on new episode peaks, true deaths
         # charge -peak (Grzes zero-terminal on the peak-augmented potential,
-        # so non-clearing episodes telescope to exactly zero net shaping),
-        # and the lost-cut becomes a TRUNCATION whose GAE bootstraps V
-        # instead of 0 (Pardo). Absent = the legacy -peak-on-any-non-clear
+        # so non-clearing episodes telescope to exactly zero net shaping).
+        # RECONCILED 2026-12-17 (this comment used to describe a
+        # pre-reconciliation contract where the lost-cut was a truncation
+        # whose GAE bootstraps V — see wave_shaping.py's docstring): the
+        # lost-cut is a TRUE TERMINAL that charges -peak like a death;
+        # only a generic clock truncation bootstraps V (Pardo), and the
+        # backward-curriculum budget cut is likewise passed unflagged to
+        # charge -peak. Absent = the legacy -peak-on-any-non-clear
         # behavior, byte-identical.
         from src.training.wave_shaping import (
             monotone_wave_step, resolve_wave_terminal_rule,
@@ -5344,8 +5910,8 @@ class Trainer:
         if wave_monotone and wave_pot is not None:
             log.info(
                 "[vanilla_ppo] wave terminal rule: MONOTONE (peak-only "
-                "shaping, death charges -peak, lost-cut truncates + "
-                "bootstraps V)"
+                "shaping; death AND lost-cut charge -peak as true "
+                "terminals; only generic clock truncations bootstrap V)"
             )
         # KL-anchored warm start + critic warmup
         # (reinforce.kl_anchor_checkpoint + kl_beta_* + actor_freeze_steps).
@@ -5932,6 +6498,45 @@ class Trainer:
             # iteration of an attended block is spent.
             _oc_gate.require_selection_seed(clevel_probe_cfg)
 
+            # RESUME vs CLOBBER. A crash-relaunch that lands here with
+            # iter_offset > 0 must NOT treat the resumed net as a pristine
+            # champion: the generic training checkpoint can be REGRESSED past
+            # the last gate-accepted snapshot, and the fresh-path block below
+            # would overwrite best_<level>.pt with the worse net AND re-anchor
+            # the no-regression floor to it — the gate would then spend its
+            # life defending the regression instead of the champion. On
+            # resume the champion file and the sidecar's gate state are the
+            # truth; the live (resumed) net is only the training incumbent
+            # until the next gate step proves it better.
+            _clevel_champ_path = self.checkpoint_dir / clevel_winner_name
+            _resumed_champ = None
+            if iter_offset > 0 and _clevel_champ_path.exists():
+                try:
+                    _resumed_champ = torch.load(
+                        str(_clevel_champ_path), map_location="cpu",
+                        weights_only=True,
+                    )
+                except Exception as _e:
+                    log.warning(
+                        "[vanilla_ppo] CONSOLIDATE resume: champion file %s "
+                        "unreadable (%s); falling back to the fresh-start "
+                        "baseline path.", clevel_winner_name, _e,
+                    )
+                    _resumed_champ = None
+            _resumed_gate = None
+            if iter_offset > 0 and clevel_sidecar.exists():
+                try:
+                    _resumed_gate = json.loads(clevel_sidecar.read_text())
+                    if _resumed_gate.get("target") != clevel_target:
+                        _resumed_gate = None
+                except Exception as _e:
+                    log.warning(
+                        "[vanilla_ppo] CONSOLIDATE resume: sidecar %s "
+                        "unreadable (%s); gate state restarts from scratch.",
+                        clevel_sidecar.name, _e,
+                    )
+                    _resumed_gate = None
+
             # Baseline capture at mode start: probe the pristine champion once
             # for the target AND every protect level from their entry states.
             # These baselines are the hard no-regression floor; the initial
@@ -5959,38 +6564,122 @@ class Trainer:
                     _r.get("cold_furthest_seq"),
                     int(_r.get("cold_n_episodes") or 0),
                 )
-            clevel_baselines = {}
-            for _plevel, _pentry in clevel_protect_entries.items():
-                _b, _, _ = _clevel_probe_level(_pentry)
-                if _b is not None:
-                    clevel_baselines[_plevel] = _b
-            _tb, _, clevel_probe_n = _clevel_probe_level(clevel_target_entry)
-            best_tgt_rate = _tb if _tb is not None else -1.0
-            accepted_snapshot = {
-                k: v.detach().cpu().clone() for k, v in net.state_dict().items()
-            }
-            # Persist the accepted champion immediately so best_<level>.pt
-            # exists even if the run dies before the first accept.
-            try:
-                torch.save(
-                    {"net_state_dict": accepted_snapshot, "iter": iter_offset,
-                     "metric_name": f"consolidate_{clevel_target}_clear_rate",
-                     "metric_value": max(best_tgt_rate, 0.0)},
-                    str(self.checkpoint_dir / clevel_winner_name),
+
+            if _resumed_gate is not None:
+                # Restore the gate's carried state (identical semantics to a
+                # mid-run continuation): sustain count, best-floor, the
+                # high-water target rate, and the protect baselines. Valid
+                # with or without a champion file — before the first accept
+                # the sidecar's baselines still describe the correct floor
+                # even though there is no snapshot to roll back to.
+                _sb = _resumed_gate.get("baselines")
+                if isinstance(_sb, dict) and _sb:
+                    clevel_baselines = {
+                        str(k): float(v) for k, v in _sb.items()
+                    }
+                _ss = _resumed_gate.get("sustain")
+                if _ss is not None:
+                    clevel_sustain = max(0, int(_ss))
+                _sf = _resumed_gate.get("best_floor")
+                if _sf is not None:
+                    clevel_best_floor = float(_sf)
+                _sbest = _resumed_gate.get("best_tgt_rate")
+                if _sbest is not None and float(_sbest) > best_tgt_rate:
+                    best_tgt_rate = float(_sbest)
+
+            if _resumed_champ is not None and _resumed_champ.get(
+                "net_state_dict"
+            ):
+                # RESTORE path: the persisted champion is the accepted
+                # snapshot and the rate floor. The champion file is NOT
+                # rewritten — its metric_value is the measured high-water and
+                # the live net has not proven anything yet. Protect baselines
+                # already restored from the sidecar when it exists; when it
+                # does not (crash between mode start and the first probe),
+                # re-derive the floor by probing the CHAMPION, never the live
+                # net — the floor must describe the weights the rollback
+                # would actually restore.
+                accepted_snapshot = {
+                    k: v.detach().cpu().clone()
+                    for k, v in _resumed_champ["net_state_dict"].items()
+                }
+                _stored = _resumed_champ.get("metric_value")
+                if _stored is not None:
+                    best_tgt_rate = max(best_tgt_rate, float(_stored))
+                if clevel_baselines is None:
+                    _live_sd = {
+                        k: v.detach().cpu().clone()
+                        for k, v in net.state_dict().items()
+                    }
+                    clevel_baselines = {}
+                    try:
+                        net.load_state_dict(accepted_snapshot)
+                        for _plevel, _pentry in clevel_protect_entries.items():
+                            _b, _, _ = _clevel_probe_level(_pentry)
+                            if _b is not None:
+                                clevel_baselines[_plevel] = _b
+                        _tb, _, _n = _clevel_probe_level(clevel_target_entry)
+                        if _tb is not None:
+                            best_tgt_rate = max(best_tgt_rate, float(_tb))
+                            clevel_probe_n = int(_n)
+                    finally:
+                        net.load_state_dict(_live_sd)
+                if clevel_done_marker.exists():
+                    log.info(
+                        "[vanilla_ppo] CONSOLIDATE resume: %s already DONE "
+                        "(sidecar best=%s); the gate will re-verify before "
+                        "accepting anything new.",
+                        clevel_winner_name,
+                        _resumed_gate.get("best_tgt_rate")
+                        if _resumed_gate is not None else None,
+                    )
+                log.info(
+                    "[vanilla_ppo] CONSOLIDATE resume: restored champion %s "
+                    "(best=%.3f, baselines=%s); live net untouched until the "
+                    "next gate step.",
+                    clevel_winner_name, best_tgt_rate, clevel_baselines,
                 )
-            except Exception as _e:
-                log.warning("[vanilla_ppo] best_%s init save failed: %s",
-                            clevel_target, _e)
-            log.info(
-                "[vanilla_ppo] CONSOLIDATE baselines: target %s=%.3f "
-                "(n=%d, wilson_lb=%.3f), protect=%s",
-                clevel_target, best_tgt_rate, clevel_probe_n,
-                _oc_gate.wilson_lower_bound(
-                    max(best_tgt_rate, 0.0) * clevel_probe_n, clevel_probe_n,
-                    confidence=clevel_wilson_conf,
-                ),
-                clevel_baselines,
-            )
+            else:
+                clevel_baselines = clevel_baselines or {}
+                for _plevel, _pentry in clevel_protect_entries.items():
+                    if _plevel in clevel_baselines:
+                        continue
+                    _b, _, _ = _clevel_probe_level(_pentry)
+                    if _b is not None:
+                        clevel_baselines[_plevel] = _b
+                _tb, _, clevel_probe_n = _clevel_probe_level(clevel_target_entry)
+                if _tb is not None:
+                    best_tgt_rate = max(best_tgt_rate, float(_tb))
+                accepted_snapshot = {
+                    k: v.detach().cpu().clone() for k, v in net.state_dict().items()
+                }
+                # Persist the accepted champion immediately so best_<level>.pt
+                # exists even if the run dies before the first accept. On a
+                # resume that reached here, the champion file was absent or
+                # unreadable, so this write re-establishes it from the live
+                # net rather than clobbering a readable one.
+                try:
+                    torch.save(
+                        {"net_state_dict": accepted_snapshot,
+                         "iter": iter_offset,
+                         "metric_name": f"consolidate_{clevel_target}_clear_rate",
+                         "metric_value": max(best_tgt_rate, 0.0)},
+                        str(self.checkpoint_dir / clevel_winner_name),
+                    )
+                except Exception as _e:
+                    log.warning("[vanilla_ppo] best_%s init save failed: %s",
+                                clevel_target, _e)
+                log.info(
+                    "[vanilla_ppo] CONSOLIDATE baselines: target %s=%.3f "
+                    "(n=%d, wilson_lb=%.3f), protect=%s",
+                    clevel_target, best_tgt_rate, clevel_probe_n,
+                    _oc_gate.wilson_lower_bound(
+                        max(best_tgt_rate, 0.0) * clevel_probe_n,
+                        clevel_probe_n,
+                        confidence=clevel_wilson_conf,
+                    ),
+                    clevel_baselines,
+                )
 
         if self._is_tile_mode:
             base_dim = self._tile_extractor.feature_dim
@@ -6020,10 +6709,17 @@ class Trainer:
         value_buf = np.zeros((rollout_steps, num_envs), dtype=np.float32)
         log_prob_buf = np.zeros((rollout_steps, num_envs), dtype=np.float32)
         done_buf = np.zeros((rollout_steps, num_envs), dtype=np.bool_)
-        # Truncation mask (wave_terminal_rule "monotone" only): marks dones
-        # that are CUTS (the lost-cut), not real terminals, so GAE
-        # bootstraps V(s) there instead of 0. Stays all-False — and is
-        # passed to the updater as None — under the legacy rule.
+        # Truncation mask: marks dones that are CLOCKS, not real
+        # terminals, so GAE bootstraps V(s) there instead of 0. Today
+        # its ONLY writer is the backward-curriculum budget cut (below)
+        # — the lost-cut was reclassified to a true terminal by the
+        # retreat-farm repair, and it is passed to the updater
+        # unconditionally (batched_gae handles a None the same way, so
+        # the "legacy rule passes None" wording that used to live here
+        # described a path that no longer exists). The wavefront block
+        # deliberately sits BEFORE this write: the budget cut charges
+        # -peak in the reward stream while the critic bootstraps past
+        # the clock — see the wave block's own comment.
         trunc_buf = np.zeros((rollout_steps, num_envs), dtype=np.bool_)
         # Per-step validity mask: True only where an env actually executed
         # that step (including its death step). Post-done frozen-padding
@@ -6052,7 +6748,22 @@ class Trainer:
         active_in_iter = np.ones(num_envs, dtype=bool)
         # Stage-0 inline restart: deferred stacker re-seed flags (the
         # restored state produces RAM only on the NEXT step_all).
+        # `_stage0_reseed_at` pins the RESTART step so the flag is
+        # consumed on the first step AFTER it: on the restart step
+        # itself the only RAM in hand is the death snapshot (the pool
+        # yields the restored env's frame one step_all later), so a
+        # same-step reset would seed the stack from the death screen —
+        # the exact desync this flag exists to prevent.
         _stage0_reseed = np.zeros(num_envs, dtype=bool)
+        _stage0_reseed_at = np.full(num_envs, -1, dtype=np.int64)
+        # Ladder burst diversion marker (Lane 5): True for envs whose
+        # iter-boundary warm blob was an archive return cell instead of
+        # their ladder rung. On a mid-iter death those envs reload the
+        # RUNG, but `stage_seed_results[i]` holds the BURST cell's
+        # frame — the two states disagree, so the stacker must take the
+        # deferred path (first post-restore frame) instead of the seed
+        # frame. Cleared at every ladder boundary.
+        _burst_diverted = np.zeros(num_envs, dtype=bool)
         _start_bytes = None
         if self.start_state_path:
             try:
@@ -7318,16 +8029,35 @@ class Trainer:
                                 # Lost-cut: linger off the solution envelope
                                 # (Phi~0) for WAVE_LOST_K consecutive steps ->
                                 # terminate as a non-clear (charge -peak below
-                                # via the done branch on THIS step). Under the
-                                # monotone rule the cut is a TRUNCATION: no
-                                # terminal charge, GAE bootstraps V(s).
+                                # via the done branch on THIS step).
+                                # CLASSIFICATION (retreat-farm repair,
+                                # 2026-12-17): the cut used to mark itself a
+                                # TRUNCATION under the monotone rule (charge
+                                # 0, GAE bootstraps V(s)) — which re-opened
+                                # exactly the farm the wavefront exists to
+                                # close. A lineage that climbs to peak P,
+                                # retreats to Phi~0, and lingers WAVE_LOST_K
+                                # steps ended each episode with the +P of
+                                # peak increments banked and a 0 charge:
+                                # retreat pays nothing under the monotone
+                                # rule, so looping climb-retreat-linger
+                                # printed shaping for free (the legacy
+                                # branch never had this hole — it charges
+                                # -peak at ANY non-clear terminal). The cut
+                                # is a TRUE terminal — the episode ended
+                                # because the policy abandoned the envelope,
+                                # not because a clock ran out — so it takes
+                                # the death treatment: no trunc flag (GAE
+                                # does not bootstrap past it), charge -peak.
+                                # A cut with peak == 0 (spawn-region linger)
+                                # charges 0 via wave_terminal_charge's own
+                                # guard, so healthy Phi~0 starts are
+                                # unaffected.
                                 if _phi <= 0.5:
                                     wave_lost_count[i] += 1
                                     if wave_lost_count[i] >= WAVE_LOST_K:
                                         done = True
                                         rew_done = True
-                                        if wave_monotone:
-                                            trunc_buf[t, i] = True
                                 else:
                                     wave_lost_count[i] = 0
                             if done:
@@ -7345,7 +8075,41 @@ class Trainer:
                                 _is_clear = _cur_comp > prev_completion_total[i] + 1e-6
                                 if wave_monotone:
                                     # TRUE deaths charge -peak; clears and
-                                    # truncations (the lost-cut) charge 0.
+                                    # genuine truncations charge 0. The
+                                    # lost-cut is a true terminal now —
+                                    # see its block above — so it reaches
+                                    # here unflagged and charges -peak
+                                    # like a death.
+                                    #
+                                    # THE BUDGET CUT DELIBERATELY CHARGES
+                                    # -peak TOO, even though a clock set
+                                    # it. `truncated` reads False here
+                                    # ALWAYS: trunc_buf is written after
+                                    # this block (see below), and that
+                                    # ordering is the intent, not an
+                                    # accident — the cut site's own
+                                    # comment says so ("ending it BEFORE
+                                    # the wavefront block below is
+                                    # deliberate — a budgeted episode
+                                    # cannot bank approach shaping by
+                                    # idling"). A climb-then-idle-to-cap
+                                    # lineage is the same farm the
+                                    # lost-cut reclassification closed
+                                    # (bank +P of peak increments, end
+                                    # the episode, pay nothing); the cut
+                                    # is a true terminal for the REWARD
+                                    # stream. The CRITIC side keeps the
+                                    # censored-timeout treatment — the
+                                    # trunc_buf write below still lets
+                                    # GAE bootstrap V(s) at the cap — so
+                                    # the -peak reaches the return as a
+                                    # real signal while the value
+                                    # function continues past the clock.
+                                    # (Generic truncations — e.g. a
+                                    # future mid-rollout time-limit —
+                                    # would arrive with truncated=True
+                                    # and charge 0, which is
+                                    # wave_terminal_charge's contract.)
                                     reward += wave_terminal_charge(
                                         float(wave_peak_phi[i]),
                                         is_clear=_is_clear,
@@ -7532,6 +8296,20 @@ class Trainer:
                                 # level. env_stage[i] is unchanged, so the
                                 # reload below re-seeds the SAME level (a fresh
                                 # level is drawn at the next iter boundary).
+                                #
+                                # F11 (2026-12-17 audit, sampling bias):
+                                # only episodes that reach a real `done` get
+                                # recorded here. An episode censored by the
+                                # step budget or a timeout lands in NEITHER
+                                # branch (no done, no clear-diff) — it is
+                                # never counted at all, so per-level success
+                                # rates (and therefore PLR's inverse-success
+                                # weights) cover COMPLETED episodes only. A
+                                # level whose attempts consistently run out
+                                # of budget reads as "no data / weight 1.0"
+                                # instead of "very hard", under-sampling
+                                # exactly the levels a PLR scheme exists to
+                                # prioritize.
                                 try:
                                     plr_ctx.record(plr_ctx.env_level[i], False)
                                 except Exception:
@@ -7588,8 +8366,50 @@ class Trainer:
                                     # while the env is at level start).
                                     # Seeding makes the first post-reset
                                     # obs identical to a fresh episode's.
+                                    #
+                                    # BURST-DIVERTED ENVS CANNOT USE THE
+                                    # SEED FRAME (repair 2026-12-17):
+                                    # stage_seed_results[i] was captured
+                                    # at the boundary from the blob this
+                                    # env actually loaded — an archive
+                                    # return cell — but THIS reload is
+                                    # env_stage[i]'s ladder rung. Seeding
+                                    # the stacker with the deep cell's
+                                    # frame while the env sits at the
+                                    # rung start put a deep-level
+                                    # observation under a level-start
+                                    # action and trained the mismatch
+                                    # (one corrupted row per death per
+                                    # burst-diverted env). They take the
+                                    # deferred path instead: first REAL
+                                    # post-restore frame, and the in-
+                                    # between row marked invalid — the
+                                    # same contract as the stage-0
+                                    # restart below.
                                     seed_i = stage_seed_results[i]
-                                    if seed_i is not None:
+                                    if seed_i is not None and _burst_diverted[i]:
+                                        # RE-DIE ON THE FIRST POST-RESTORE
+                                        # STEP (2026-12-17, rollout audit):
+                                        # if a deferral was already pending
+                                        # here, this env died AGAIN before
+                                        # the `t > _stage0_reseed_at[i]`
+                                        # consumption gate ever fired — the
+                                        # re-arm below would overwrite the
+                                        # armed step and the gate would
+                                        # never consume, leaving the row
+                                        # that executed a stale-stack
+                                        # observation in the re-restored
+                                        # env marked valid. Invalidate it
+                                        # the same way the consumption
+                                        # path does, so the mismatched
+                                        # transition never enters the loss
+                                        # (deferred-reseed contract, see
+                                        # the consumption block below).
+                                        if _stage0_reseed[i]:
+                                            valid_buf[t, i] = False
+                                        _stage0_reseed[i] = True
+                                        _stage0_reseed_at[i] = t
+                                    elif seed_i is not None:
                                         if self._is_tile_mode:
                                             stacked_obs[i] = tile_stackers[i].reset(
                                                 self._tile_extractor.extract(
@@ -7740,7 +8560,23 @@ class Trainer:
                                     _sticky_restart(i)
                                     reward_fns[i].reset()
                                     prev_completion_total[i] = 0.0
+                                    # RE-DIE ON THE FIRST POST-RESTORE STEP
+                                    # (2026-12-17, rollout audit): same
+                                    # case as the burst-diverted re-arm
+                                    # above — a deferral already pending
+                                    # here means this env died again
+                                    # before the consumption gate fired;
+                                    # the row that stepped on the stale
+                                    # stack in the previously restored env
+                                    # stays valid_buf=True unless it is
+                                    # invalidated at the re-arm (same
+                                    # discipline as the consumption path;
+                                    # deferred-reseed contract, see the
+                                    # consumption block below).
+                                    if _stage0_reseed[i]:
+                                        valid_buf[t, i] = False
                                     _stage0_reseed[i] = True
+                                    _stage0_reseed_at[i] = t
                                 except Exception:
                                     # The restart never happened: drop the
                                     # rung provenance assigned above, or
@@ -7771,14 +8607,48 @@ class Trainer:
                         # re-introduce the desync). Once done+frozen, the
                         # stacker's contents represent the final pre-done
                         # observation — no point contaminating it.
-                        if active_in_iter[i] and _stage0_reseed[i] and self._is_tile_mode:
-                            # Deferred stage-0 restart seed: this step's
-                            # RAM is the first post-restore frame — fresh
-                            # stack, exactly like an episode start.
-                            stacked_obs[i] = tile_stackers[i].reset(
-                                self._tile_extractor.extract(ram)
-                            )
+                        #
+                        # DEFERRED-RESEED CONSUMPTION (repair 2026-12-17):
+                        # this branch used to fire on the RESTART step
+                        # itself, resetting the stack from `ram` — which
+                        # is the death snapshot (the restored env yields
+                        # its first frame only on the NEXT step_all), so
+                        # the stack was reset TO the death screen while
+                        # the comment claimed "first post-restore frame".
+                        # The `t > _stage0_reseed_at[i]` gate makes the
+                        # deferral real: the reset happens on the first
+                        # step AFTER the restart, from that step's actual
+                        # post-restore frame. The transition sampled in
+                        # between (row `_stage0_reseed_at[i]+1`: action
+                        # chosen from the death-frame stack, reward from
+                        # the restored env) is observation/env MISMATCH —
+                        # it is marked invalid here so the update never
+                        # trains on it. Applies to both stacker classes:
+                        # pixel stackers were reset by NOTHING on this
+                        # path before (the old branch was tile-only), so
+                        # their death frames lingered in the stack for
+                        # the stack depth after every stage-0 restart.
+                        if (active_in_iter[i] and _stage0_reseed[i]
+                                and t > _stage0_reseed_at[i]):
+                            if self._is_tile_mode:
+                                stacked_obs[i] = tile_stackers[i].reset(
+                                    self._tile_extractor.extract(ram)
+                                )
+                            else:
+                                stacked_obs[i] = stackers[i].reset(
+                                    r.frame, getattr(r, "preprocessed", None)
+                                )
                             _stage0_reseed[i] = False
+                            _stage0_reseed_at[i] = -1
+                            # The desynced transition row: excluded from
+                            # the update (advantage/value/minibatches all
+                            # respect valid_buf).
+                            valid_buf[t, i] = False
+                        elif active_in_iter[i] and _stage0_reseed[i]:
+                            # Restart step: hold the stacker — no seed
+                            # frame exists yet and pushing would fold the
+                            # death frame into the fresh stack.
+                            pass
                         elif active_in_iter[i] and not reseeded:
                             if self._is_tile_mode:
                                 stacked_obs[i] = tile_stackers[i].push(
@@ -9663,6 +10533,13 @@ class Trainer:
                     else None
                     for i in range(num_envs)
                 ]
+                # Persist which envs are burst-diverted so a mid-iter
+                # death knows its seed frame and its reload blob
+                # disagree (the auto-reset branch routes those envs to
+                # the deferred reseed instead of the seed frame).
+                _burst_diverted[:] = False
+                for _i in _burst_seeds:
+                    _burst_diverted[_i] = True
                 _dist: dict = {}
                 for k in env_stage.tolist():
                     _dist[k] = _dist.get(k, 0) + 1
@@ -10029,12 +10906,40 @@ class Trainer:
 
     def _save_checkpoint(self, gen: int, keep_last: int = 5) -> None:
         path = self.checkpoint_dir / f"gen_{gen:05d}.pt"
-        save_checkpoint_atomic(
+        # F4 (2026-12-17): persist the trainer-owned resume state
+        # alongside the population. Before this, a GA checkpoint carried
+        # NO RNG streams, NO optimizer moments, and NO RND state — a
+        # resume silently reseeded every stochastic stream (breaking
+        # continuation-vs-restart, see `_capture_rng_state`) and threw
+        # away the shared Adam's moments and the novelty memory. Same
+        # payload keys the vanilla path's CheckpointManager.save_iter
+        # writes, so the two paths' resume contracts now match.
+        _ga_trainer_state: dict = {"rng_state": _capture_rng_state()}
+        if self._ppo_optimizer is not None:
+            _ga_trainer_state["optimizer_state_dict"] = (
+                self._ppo_optimizer.state_dict()
+            )
+        if self._rnd is not None:
+            _ga_trainer_state["rnd_state_dict"] = {
+                k: v.detach().cpu()
+                for k, v in self._rnd.state_dict().items()
+            }
+        saved = save_checkpoint_atomic(
             path=path,
             ga=self.ga,
             curriculum=self.curriculum,
             checkpoint_dir=self.checkpoint_dir,
+            trainer_state=_ga_trainer_state,
         )
+        if not saved:
+            # Poison guard refused the write (non-finite population);
+            # nothing was persisted — skip the CoreML export and
+            # rotation that would otherwise act on the stale file.
+            log.error(
+                "GA checkpoint save REFUSED at gen %d (non-finite "
+                "population) — keeping the last good checkpoint", gen,
+            )
+            return
         log.info("Saved checkpoint: %s", path)
         maybe_export_elite_to_coreml(
             checkpoint_path=path,
@@ -10067,6 +10972,22 @@ class Trainer:
 
     def _emit_metrics(self, **metrics) -> None:
         self._metrics_sink.emit(**metrics)
+        # Hazard-veto receipt (2026-12-17 audit): `HazardMask.stats`
+        # accumulated actions_vetoed / n_fully_vetoed on every apply() but
+        # NOTHING read it — an armed run printed "[hazard-mask] ARMED"
+        # and then never reported a single veto, which
+        # scripts/check_mechanism_receipt.py registered as UNAUDITABLE
+        # ("a veto you cannot audit is a veto you cannot trust"). Emit
+        # the cumulative counters on this per-generation telemetry
+        # cadence (both trainer modes funnel their per-gen/per-iter
+        # emission through here), in the same log.info style as the
+        # other per-iter diagnostic lines.
+        _hazard = getattr(self, "_hazard_mask", None)
+        if _hazard is not None and _hazard.enabled:
+            log.info(
+                "[hazard-mask] gen %s: %s",
+                metrics.get("generation"), _hazard.stats.as_dict(),
+            )
 
     def _apply_pending_backward_state(self, sched) -> None:
         """Load a resumed checkpoint's backward cursor into `sched`.

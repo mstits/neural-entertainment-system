@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -120,6 +122,31 @@ def dependency_snapshot() -> dict:
     return snapshot
 
 
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    """Atomically (re)write a manifest JSON file, replacing `path`.
+
+    2026-12-17 audit (ported from CheckpointManager.save_iter's tmp fix):
+    the previous writer used the FIXED name `<path>.json.tmp`, so two
+    writers sharing a checkpoint dir raced their buffered writes onto one
+    shared tmp inode — interleaved bytes could then be promoted by the
+    rename. The tmp name now carries a pid+uuid suffix so each writer
+    opens a DISTINCT inode, and the file is fsynced before the rename so
+    a crash mid-write can never leave a truncated manifest under the
+    canonical name. (A crash can still leave an orphan tmp file behind —
+    harmless, uniquely named, and the same tradeoff the checkpoint
+    writer already accepts.)
+    """
+    tmp = path.with_suffix(f".json.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
+    with open(tmp, "w") as f:
+        f.write(json.dumps(payload, indent=2))
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    tmp.replace(path)
+
+
 def write_run_manifest(
     checkpoint_dir,
     *,
@@ -175,9 +202,7 @@ def write_run_manifest(
         "dependencies": dependency_snapshot(),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(manifest, indent=2))
-    tmp.replace(path)
+    _atomic_write_json(path, manifest)
     return path
 
 
@@ -227,7 +252,5 @@ def update_run_manifest_redo(
     manifest["redo_bottom_k"] = int(redo_bottom_k)
     manifest["redo_repeat_rate"] = redo_repeat_rate
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(manifest, indent=2))
-    tmp.replace(path)
+    _atomic_write_json(path, manifest)
     return path

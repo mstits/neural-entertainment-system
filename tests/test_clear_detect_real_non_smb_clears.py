@@ -336,6 +336,24 @@ def test_forcing_confluence_mode_is_refused_not_silently_built(fx: RealClear) ->
 # property of the game, not of the instrument.
 # ==========================================================================
 
+def _measured(prof: dict) -> dict:
+    """Declare the measured null FIRE-RATES Rule 2 now demands (2026-12-17,
+    P1, fail-closed). The armed scene_cut GATE is a real measurement
+    (docs/receipts/clear_control/*_scene_cut_null_2026-08-26.json); the
+    per-signal fire-RATES are not measured anywhere in the tree yet, so
+    without a declared rate the profile fails CLOSED — UNREACHABLE, gap
+    named — and the armed-signal behavior section 4 exists to pin cannot
+    be exercised at all. Declared at 0.0 for the signals these tests
+    drive: over exactly these traces, the tests themselves are the null
+    evidence (the false-positive half asserts whole-run silence)."""
+    prof = copy.deepcopy(prof)
+    prof["solve"].setdefault("null_rates", {})
+    prof["solve"]["null_rates"].update({
+        "tally": 0.0, "audio": 0.0, "lock": 0.0, "scene_cut": 0.0,
+        "oam_quiesce": 0.0})
+    return prof
+
+
 def _live_detector(prof: dict):
     return StreamingConfluenceDetector.from_profile(
         prof, make_game(prof).progress)
@@ -358,6 +376,7 @@ def test_the_armed_bubble_bobble_profile_fires_on_the_real_clear() -> None:
     _skip_if_missing(fx)
     obs, truth_action, _game, prof = _replay_modalities(fx)
     assert truth_action is not None
+    prof = _measured(prof)          # 2026-12-17 (P1): see _measured
 
     q = clear_reachability.clear_quorum(prof)
     assert q.signal_state["coord"].state == clear_reachability.DEAD
@@ -385,7 +404,7 @@ def test_the_armed_detector_is_silent_for_the_whole_run_up_to_the_clear() -> Non
     _skip_if_missing(fx)
     obs, truth_action, _game, prof = _replay_modalities(fx)
     assert truth_action is not None and truth_action > 100
-    det = _live_detector(prof)
+    det = _live_detector(_measured(prof))   # 2026-12-17 (P1): see _measured
     fired = _drive(det, obs[:truth_action])
     assert fired is None, f"fired at action {fired}, before the clear"
     assert det.n_checks >= 14, "and it really was evaluated, repeatedly"
@@ -404,7 +423,7 @@ def test_arming_does_not_make_every_profile_fire() -> None:
     _skip_if_missing(fx)
     obs, truth_action, _game, prof = _replay_modalities(fx)
     assert truth_action is not None
-    det = _live_detector(prof)
+    det = _live_detector(_measured(prof))   # 2026-12-17 (P1): see _measured
     fired = _drive(det, obs)
     assert fired is None or fired - truth_action > 30, (
         f"fired at {fired} against truth {truth_action}: if this now lands "

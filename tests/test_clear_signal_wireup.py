@@ -101,7 +101,13 @@ def _profile(**clear) -> dict:
     return {"solve": {"rom": "roms/none.nes",
                       "progress": {"lo": 0x03E, "hi": 0x03F},
                       "y": A_Y, "lives": A_LIVES, "level_key": [],
-                      "clear": base}}
+                      "clear": base,
+                      # 2026-12-17 (P1, Rule 2 fail-closed): the integer
+                      # path rides MEASURED, so these tests pin the shelf
+                      # wire-up and the fold, not the unmeasured dropout.
+                      # Tests that arm a shelf signal add that signal's own
+                      # rate alongside.
+                      "null_rates": {"tally": 0.0, "coord": 0.0}}}
 
 
 # ==========================================================================
@@ -154,6 +160,9 @@ def test_each_armed_signal_is_constructed_and_reaches_the_detector(name, cfg) ->
     """Five inputs, five different detectors. Delete the `shelf=` argument
     from from_profile and every row goes red."""
     prof = _profile(signals={name: cfg})
+    # 2026-12-17 (P1): armed is not measured — the signal's own null
+    # fire-rate rides in so the arming rule is what this test isolates.
+    prof["solve"]["null_rates"][name] = 0.0
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
     assert name in det.shelf_stats(), name
     assert clear_quorum(prof).signal_state[name].state == ALIVE
@@ -182,6 +191,9 @@ def test_two_despawn_signals_agreeing_cast_one_vote_not_two() -> None:
     StreamingConfluenceDetector._fold and this reads 2.0."""
     prof = _profile(signals={"entity_wipe": {"min_bytes": 8},
                              "oam_quiesce": {}})
+    # 2026-12-17 (P1): measured, so the slot arithmetic is what is pinned.
+    prof["solve"]["null_rates"].update(
+        {"entity_wipe": 0.0, "oam_quiesce": 0.0})
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
     assert det._fold({"entity_wipe": 1}) == 1.0
     assert det._fold({"entity_wipe": 1, "oam_quiesce": 1}) == 1.0
@@ -199,6 +211,11 @@ def test_the_fold_and_the_ceiling_agree_on_every_armed_combination() -> None:
                              "scene_cut": {"scene_min": 1, "blank_min": 1},
                              "input_lock": {},
                              "lock_release_novelty": {"lock_max": 60, "m": 30}})
+    # 2026-12-17 (P1): the armed signals ride measured, so "all signals
+    # firing at once" really does bound the whole roster.
+    prof["solve"]["null_rates"].update({
+        "entity_wipe": 0.0, "oam_quiesce": 0.0, "scene_cut": 0.0,
+        "input_lock": 0.0, "lock_release_novelty": 0.0})
     q = clear_quorum(prof)
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
     everything = {n: 1 for n in det.VOTING_SIGNALS}
@@ -210,26 +227,35 @@ def test_the_fold_and_the_ceiling_agree_on_every_armed_combination() -> None:
 # 3. RULE 5 — the six do not all unlock the required class.
 # ==========================================================================
 
-@pytest.mark.parametrize("name,cfg,is_transition", [
-    ("scene_cut", {"scene_min": 1, "blank_min": 1}, True),
-    ("room_fp_transition", {"mask": [[0, 960]]}, True),
-    ("lock_release_novelty", {"lock_max": 60, "m": 30}, True),
-    ("oam_quiesce", {}, False),
-    ("entity_wipe", {"min_bytes": 8}, False),
-    ("input_lock", {}, False),
+@pytest.mark.parametrize("name,cfg,evidence,satisfies", [
+    ("scene_cut", {"scene_min": 1, "blank_min": 1}, True, True),
+    ("room_fp_transition", {"mask": [[0, 960]]}, True, True),
+    # 2026-12-17 (P6): lock_release_novelty carries transition_evidence but
+    # is LOCK-CLASS — its own docstring requires progress_advance as a
+    # corroborator, so it can no longer satisfy Rule 5 alone. The two
+    # columns exist to pin exactly that split.
+    ("lock_release_novelty", {"lock_max": 60, "m": 30}, True, False),
+    ("oam_quiesce", {}, False, False),
+    ("entity_wipe", {"min_bytes": 8}, False, False),
+    ("input_lock", {}, False, False),
 ])
 def test_only_the_transition_class_can_satisfy_rule_five(
-        name, cfg, is_transition) -> None:
-    """Six inputs, two answers, and which is which is the load-bearing
-    claim. "Something emptied" and "input stopped responding" are what a
-    DEATH looks like; only "a scene committed" / "the world did not come
-    back" is evidence a level ended. Flip any row and the shape that
-    produced the frame-320 false positive becomes reachable again."""
+        name, cfg, evidence, satisfies) -> None:
+    """Six inputs, and which of them can satisfy the required class is the
+    load-bearing claim. "Something emptied" and "input stopped responding"
+    are what a DEATH looks like; only "a scene committed" / "the world did
+    not come back" is evidence a level ended — and a lock window's shape
+    (lock_release_novelty) is evidence about the lock, not the scene, so
+    it carries the flag but cannot satisfy the class alone. Flip any row
+    and the shape that produced the frame-320 false positive becomes
+    reachable again."""
     prof = _profile(signals={name: cfg})
+    # 2026-12-17 (P1): measured, so eligibility is not the variable here.
+    prof["solve"]["null_rates"][name] = 0.0
     st = clear_quorum(prof).signal_state[name]
-    assert st.transition_evidence is is_transition, name
+    assert st.transition_evidence is evidence, name
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
-    assert (name in det._required) is is_transition
+    assert (name in det._required) is satisfies, name
 
 
 def test_corroborators_alone_still_cannot_carry_a_clear_when_armed() -> None:
@@ -238,6 +264,9 @@ def test_corroborators_alone_still_cannot_carry_a_clear_when_armed() -> None:
     must not fire. Delete the required-class term in push() and this goes
     red."""
     prof = _profile(min_signals=2, signals={"oam_quiesce": {}})
+    # 2026-12-17 (P1): measured, so the veto below is the required class
+    # and not the unmeasured dropout.
+    prof["solve"]["null_rates"]["oam_quiesce"] = 0.0
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
     # tally fires on this stream from the first check; oam is forced high.
     det._shelf["oam_quiesce"] = _AlwaysOn()
@@ -260,6 +289,9 @@ def test_the_same_stream_fires_once_a_transition_signal_is_armed() -> None:
     prof = _profile(min_signals=2,
                     signals={"oam_quiesce": {},
                              "scene_cut": {"scene_min": 1, "blank_min": 1}})
+    # 2026-12-17 (P1): scene_cut measured — it is the transition signal
+    # whose arming is supposed to turn the fire on.
+    prof["solve"]["null_rates"]["scene_cut"] = 0.0
     det = StreamingConfluenceDetector.from_profile(prof, _progress)
     det._shelf["oam_quiesce"] = _AlwaysOn()
     det._shelf["scene_cut"] = _AlwaysOn()
@@ -460,6 +492,11 @@ def test_warp_is_still_outside_the_default_kind_set() -> None:
 def test_the_offline_fold_is_the_same_arithmetic_as_the_ceiling() -> None:
     prof = _profile(signals={"scene_cut": {"scene_min": 1, "blank_min": 1},
                              "oam_quiesce": {}})
+    # 2026-12-17 (P1): the armed shelf rides measured, so every signal in
+    # the votes dict is genuinely eligible and the equality below bounds
+    # the whole roster.
+    prof["solve"]["null_rates"].update(
+        {"scene_cut": 0.0, "oam_quiesce": 0.0})
     q = clear_quorum(prof, roster=OFFLINE)
     n = 4
     ones = {name: np.ones(n, dtype=np.int8) for name in
@@ -475,6 +512,9 @@ def test_the_offline_fold_refuses_the_frame_320_shape() -> None:
     summing to exactly THRESHOLD with zero transition evidence, 1736 frames
     before the true clear at 2056."""
     prof = _profile(signals={"scene_cut": {"scene_min": 1, "blank_min": 1}})
+    # 2026-12-17 (P1): the three corroborators ride MEASURED so the veto
+    # is the required class, not the unmeasured dropout.
+    prof["solve"]["null_rates"].update({"audio": 0.0, "lock": 0.0})
     q = clear_quorum(prof, roster=OFFLINE)
     n = 2
     votes = {"audio": np.ones(n, np.int8), "tally": np.ones(n, np.int8),
@@ -782,6 +822,51 @@ def test_the_disclosure_is_not_a_constant() -> None:
     none = clear_detect.calibration_provenance(calibrated, "configs/nope.yaml")
     assert none["calibration_receipts_consulted"] == []
     assert none["n_in_sample"] == 0
+
+
+def test_a_receipt_banked_for_a_different_rom_is_stale_not_consulted(
+        tmp_path) -> None:
+    """2026-12-17 (P2b): profile-path equality is a PROXY for "measured on
+    this game" — two launches of the same path can replay different dumps,
+    and a gate calibrated on another cartridge's null is not this game's
+    measurement. When both sides carry ROM identity and the sets are
+    disjoint, the receipt is excluded from in_sample AND from the consulted
+    list, and `stale_receipts` says why."""
+    receipt = tmp_path / "x_scene_cut_null_2026-12-17.json"
+    receipt.write_text(json.dumps({
+        "profile": "configs/x.yaml", "signal": "scene_cut",
+        "rom_md5": "md5-of-the-rom-it-was-measured-on",
+        "measurements": [
+            {"tape": "/somewhere/runs/foo/solutions/sol_000"}],
+    }))
+    consuming = {"rom_hashes": ["md5-of-the-rom-actually-replayed"]}
+    prov = clear_detect.calibration_provenance(
+        [{"run": "runs/foo/solutions/sol_000"}], "configs/x.yaml",
+        receipt_dir=tmp_path, profile=consuming)
+    assert prov["calibration_receipts_consulted"] == []
+    assert prov["n_in_sample"] == 0, "a stale receipt bounds nothing here"
+    assert prov["stale_receipts"], "the exclusion is named, not silent"
+    assert prov["stale_receipts"][0]["receipt"] == receipt.name
+    assert "DIFFERENT ROM" in prov["stale_receipts"][0]["reason"]
+
+
+def test_a_path_match_without_hashes_is_kept_and_named(tmp_path) -> None:
+    """The other half of the P2b contract: absence of a hash on either side
+    is never read as a MATCH. The path-only match is kept (so existing
+    receipts keep working) and the note says the match rested on the path
+    alone."""
+    receipt = tmp_path / "x_scene_cut_null_2026-12-17.json"
+    receipt.write_text(json.dumps({
+        "profile": "configs/x.yaml", "signal": "scene_cut",
+        "measurements": [
+            {"tape": "/somewhere/runs/foo/solutions/sol_000"}],
+    }))
+    prov = clear_detect.calibration_provenance(
+        [{"run": "runs/foo/solutions/sol_000"}], "configs/x.yaml",
+        receipt_dir=tmp_path)
+    assert prov["calibration_receipts_consulted"] == [receipt.name]
+    assert prov["n_in_sample"] == 1
+    assert "profile path alone" in prov["note"]
 
 
 def test_smb_carries_the_disclosure_and_it_comes_out_empty() -> None:

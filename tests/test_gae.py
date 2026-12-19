@@ -120,3 +120,40 @@ def test_gae_value_targets_equal_advantages_plus_values() -> None:
     torch.testing.assert_close(
         value_targets, advantages_unnorm + values, rtol=1e-5, atol=1e-5
     )
+
+
+def test_gae_observed_terminated_flag_beats_length_inference() -> None:
+    """A death landing EXACTLY on the step budget is indistinguishable
+    from a truncation by the length inference (traj_len_full ==
+    max_episode_steps) — the old behavior bootstrapped V(s_T) and muted
+    the death signal for that episode. When the caller passes the
+    observed `terminated` flag it is authoritative: terminal charge
+    with V_next = 0 even at the cap. Without the flag, the legacy
+    inference is preserved bit-for-bit."""
+    rewards = torch.tensor([0.0, 0.0, -10.0])  # death ON the cap
+    values = torch.tensor([5.0, 5.0, 5.0])
+    kwargs = dict(
+        rewards=rewards,
+        values_pred=values,
+        traj_len_full=3,
+        max_episode_steps=3,
+        gamma=0.99,
+        gae_lambda=0.95,
+        normalize=False,
+    )
+    # Legacy inference (terminated=None): treats it as a truncation.
+    _adv_trunc, _ = gae(**kwargs)
+    assert _adv_trunc[-1].item() == -10.0 + 0.99 * 5.0 - 5.0
+    # Observed flag: the death is a real terminal.
+    advantages, value_targets = gae(**kwargs, terminated=True)
+    assert advantages[-1].item() == -15.0
+    assert value_targets[-1].item() == -10.0
+    # And the budget-truncation flag keeps the bootstrap — the same
+    # bootstrap the legacy inference applies, so the last-step advantage
+    # is identical: r + gamma*V(s_last) - V(s_last) = -10 + 4.95 - 5.
+    # (The 0.95 asserted here until 2026-12-17 was copied from
+    # test_gae_truncation_bootstraps_with_v_T's +1-reward fixture above;
+    # it contradicted line 146, which asserts the identical quantity for
+    # the legacy path.)
+    advantages_t, _ = gae(**kwargs, terminated=False)
+    np.testing.assert_allclose(advantages_t[-1].item(), -10.05, rtol=1e-5)

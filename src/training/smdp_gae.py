@@ -22,6 +22,41 @@ Entropy: `scale_entropy_by_duration` multiplies each decision's entropy
 by its k, equalizing the per-env-step footprint. Without it a k=1 policy
 farms 4x the bonus of a k=4 policy by deciding 4x as often, and the
 optimizer itself collapses the policy back to per-step decisions.
+
+****************************************************************************
+* NEVER WIRED — DEAD PARALLEL IMPLEMENTATION (flagged 2026-12-17 audit F5) *
+****************************************************************************
+
+Nothing imports this module in the shipped trainer: the running
+commitment path (commitment_policy.py + ppo_updater.py's masked-row
+GAE) keeps every decision row in the flat (T, N) buffers, MASKS the
+held (non-decision) rows out of the loss, and runs STANDARD GAE with
+duration-scaled entropy. This module is a DIFFERENT ESTIMATOR, not a
+refactor of that path — wiring it would change the estimator in three
+exact ways:
+
+  1. RELABELING: advantages here are computed per-decision over
+     REALIZED durations (seg_k = steps actually run), while the
+     shipped path scores the decision row at its sample time with the
+     standard per-step recurrence. Relabeling a truncated commitment
+     to its realized duration re-prices the DECISION the policy made
+     — the module's own docstring argument above ("relabeling to the
+     realized duration would penalize a choice the network never
+     made") is a claim the shipped path never had to answer, because
+     the shipped path never relabels. Anyone wiring this module
+     inherits that open question as a live behavior change.
+  2. DECAY: the advantage recursion discounts by (gamma*lam)^{k_t}
+     per decision (duration-dependent lambda) instead of the shipped
+     per-step gamma*lam — long options see a geometrically smaller
+     bootstrap weight here.
+  3. ENTROPY: `scale_entropy_by_duration` uses the INTENDED k, while
+     the shipped path's entropy_weights (ppo_losses) scale the
+     applied entropy by the ROW's duration — same intent, different
+     boundary conditions at truncation.
+
+Do not wire this in without re-adjudicating all three deltas; treat
+any import of `smdp_gae` in trainer/ppo code as an estimator change
+requiring its own A/B, not a cleanup.
 """
 from __future__ import annotations
 

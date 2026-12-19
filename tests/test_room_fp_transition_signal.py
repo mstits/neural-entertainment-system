@@ -348,3 +348,88 @@ def test_palette_cokey_distinguishes_identical_nametables_only_when_armed():
     for _ in range(3):
         on.push(room, odo_xy=(0, 0), scene=0, palette=bytes([9] * 32))
     assert on.n_rooms() == 2      # same NT, different palette: co-keyed identity
+
+
+# ---------------------------------------------------------------------
+# THE DEATH DISCRIMINANT, DEBOUNCED (2026-12-17).
+#
+# The first version of the veto compared the latest lives reading against
+# the PREVIOUS SETTLE's -- a single-sample dip was a death. The measured
+# case that breaks that: Rygar's declared lives byte blips through 0 for
+# exactly 2 observations on EVERY ONE of its 55 real door crossings,
+# recovering the instant the blackout ends. A single-sample veto discards
+# all 55; the debounced one (SceneCutSignal's shape, the solver `_dead_mm`
+# threshold) vetoes only a death that STAYS dead.
+# ---------------------------------------------------------------------
+
+
+def _push_room(sig, nt, lives, *, lines=231, n=1, scene=0, odo=(0, 0)):
+    for _ in range(n):
+        sig.push(nt, odo_xy=odo, scene=scene,
+                 rendered_lines=lines, lives=lives)
+
+
+def test_a_two_observation_lives_blip_never_vetoes_a_door_crossing():
+    """THE RYGAR CONTROL. A door crossing whose blackout carries a
+    transient lives dip (1 -> 0 -> 1, two observations) must NOT veto the
+    settle on the far side: the dip never reaches `death_debounce`
+    consecutive below-baseline observations, so the crossing is
+    adjudicated on its fingerprint merits and the novel room fires. The
+    pre-fix behavior is executable here: against the naive
+    `lives < prev_lives` comparison the same stream vetoes the crossing
+    (n_triggers stays 0), which on the real tape is all 55 of them."""
+    sig = RoomFpTransitionSignal(mask_ranges=[], settle=3)
+    room_a, room_b = _content_nt(1), _content_nt(2)
+    _push_room(sig, room_a, 1, n=3)             # baseline adoption
+    assert sig.n_triggers == 0
+    _push_room(sig, room_a, 0, lines=0, n=2)    # blackout, lives blips to 0
+    assert not sig.dying, "a 2-observation dip is not a debounced death"
+    _push_room(sig, room_b, 1, n=3)             # far side of the door
+    assert sig.n_triggers == 1, sig.stats()
+    assert sig.last_death_vetoed is False
+    assert sig.n_death_vetoes == 0
+
+
+def test_a_death_that_stays_dead_still_vetoes_the_respawn_settle():
+    """The veto must still do its job: a lives drop that HOLDS (a real
+    death -- the byte does not come back) is confirmed by the debounce
+    during the fade itself (the debounce runs on every push, blanks
+    included), so the post-respawn room's settle arrives while `dying`
+    is live and casts nothing. The identity is still interned --
+    discovery is not a vote."""
+    sig = RoomFpTransitionSignal(mask_ranges=[], settle=3)
+    room_a, room_b = _content_nt(1), _content_nt(3)
+    _push_room(sig, room_a, 3, n=3)             # baseline, lives 3
+    _push_room(sig, room_a, 2, lines=0, n=4)    # death fade, lives drops to 2
+    assert sig.dying, "4 consecutive below-baseline observations is a death"
+    _push_room(sig, room_b, 2, n=3)             # respawn into a novel room
+    assert sig.n_triggers == 0
+    assert sig.n_death_vetoes == 1
+    assert sig.last_death_vetoed is True
+    assert sig.n_rooms() == 2, "the respawn room is still discovered"
+
+
+def test_the_baseline_moves_after_a_spent_life_so_the_signal_keeps_firing():
+    """A life SPENT never comes back: 3 -> 2 holds for the rest of the
+    episode. Without the re-baseline, `_death_run` would grow forever,
+    `dying` would latch True, and the signal could not fire on ANY room
+    after the first death -- the vacuous-gate shape SceneCutSignal's own
+    review note removed from that class. After ROOM_FP_DEATH_REBASELINE
+    steady rendered observations at the new value, the baseline moves
+    and a later novel room fires again."""
+    from scripts.clear_detect import ROOM_FP_DEATH_REBASELINE
+
+    sig = RoomFpTransitionSignal(mask_ranges=[], settle=3)
+    room_a, room_b, room_c = (_content_nt(1), _content_nt(3),
+                              _content_nt(4))
+    _push_room(sig, room_a, 3, n=3)             # baseline, lives 3
+    _push_room(sig, room_a, 2, lines=0, n=4)    # death: 3 -> 2, stays
+    _push_room(sig, room_b, 2, n=3)             # respawn settle: vetoed
+    assert sig.n_death_vetoes == 1
+    _push_room(sig, room_b, 2, n=ROOM_FP_DEATH_REBASELINE + 2)
+    assert sig.n_lives_rebaselines == 1
+    assert not sig.dying
+    _push_room(sig, room_c, 2, n=3)             # a later novel room
+    assert sig.n_triggers == 1, (
+        "a signal that cannot fire after one spent life is not a "
+        "conservative signal, it is a dead one")

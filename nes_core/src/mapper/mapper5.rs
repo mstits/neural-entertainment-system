@@ -509,21 +509,22 @@ impl Mapper for Mapper5 {
         self.rebuild_asm_window();
     }
 
-    fn on_scanline_tick(&mut self) {
+    fn on_rendered_scanline(&mut self) {
         // MMC5 scanline IRQ counter. It advances once per rendered
         // scanline while "in frame"; when it reaches the target in $5203
         // the pending latch (status bit 7 of $5204) is set — independent
         // of the enable bit ($5204 bit 7), which only gates the asserted
         // IRQ line (see `irq_pending`). Reading $5204 clears the latch.
         //
-        // NOTE: on real hardware the MMC5 clocks this counter on every
-        // rendered scanline at a fixed dot, detected from PPU fetches and
-        // wholly independent of pattern-table selection. Here the *timing*
-        // of the call is still gated by the PPU's MMC3-style A12 heuristic
-        // (see ppu.rs) — making the hook fire on every rendered scanline
-        // regardless of that heuristic is the PPU-side half of this fix
-        // and lives outside this file. The counter/latch model below is
-        // correct for whatever cadence the PPU delivers.
+        // F3 (2026-12-18): this is now the counter's ONLY clock path.
+        // The PPU emits `on_rendered_scanline` once per rendered
+        // scanline (visible + pre-render) at the fixed dot 320 — the
+        // end of the dots-257-320 sprite-fetch window MMC5 monitors
+        // (nesdev MMC5) — and the former `on_scanline_tick` forwarder
+        // is deleted, so the MMC3-shaped PPUCTRL heuristic can no
+        // longer clock (or double-clock) this counter. MMC5 lockstep
+        // validation pending: no MMC5 tape exists yet, so the dot
+        // choice (320) is documented-but-unvalidated against Mesen.
         if self.scanline_counter >= 240 {
             // Past the rendered region: leave the in-frame window and
             // reset the counter for the next frame.
@@ -653,6 +654,7 @@ mod tests {
             prg_rom: vec![0u8; prg16 as usize * 16 * 1024],
             chr_num_banks: chr8,
             chr: vec![0u8; chr8 as usize * 8 * 1024],
+            chr_is_ram: chr8 == 0,
             prg_ram: Vec::new(),
             is_battery_backed: false,
             is_nes20: false,
@@ -837,10 +839,10 @@ mod tests {
         m.irq_compare = 5;
         m.irq_enable = false;
         for _ in 0..4 {
-            m.on_scanline_tick(); // counter 1..4
+            m.on_rendered_scanline(); // counter 1..4
         }
         assert!(!m.irq_pending, "latch not set before match");
-        m.on_scanline_tick(); // counter == 5 → latch
+        m.on_rendered_scanline(); // counter == 5 → latch
         assert!(m.irq_pending, "latch set on match");
         assert!(!m.irq_pending(), "line stays low while disabled");
         m.irq_enable = true;
@@ -853,7 +855,7 @@ mod tests {
         m.irq_compare = 3;
         m.irq_enable = true;
         for _ in 0..3 {
-            m.on_scanline_tick();
+            m.on_rendered_scanline();
         }
         assert!(m.irq_pending());
         let status = m.prg_read_byte(0x5204);
@@ -867,8 +869,8 @@ mod tests {
         let mut m = mk();
         m.irq_compare = 2;
         m.irq_enable = true;
-        m.on_scanline_tick();
-        m.on_scanline_tick();
+        m.on_rendered_scanline();
+        m.on_rendered_scanline();
         assert!(m.irq_pending);
         let _ = m.prg_peek_byte(0x5204); // side-effect-free
         assert!(m.irq_pending, "peek must not acknowledge");
@@ -879,13 +881,53 @@ mod tests {
         let mut m = mk();
         m.irq_compare = 0; // never matches on the increment path
         for _ in 0..240 {
-            m.on_scanline_tick();
+            m.on_rendered_scanline();
         }
         assert_eq!(m.scanline_counter, 240);
         assert!(m.in_frame);
         assert!(!m.irq_pending, "target 0 never latches");
-        m.on_scanline_tick(); // >= 240 → reset
+        m.on_rendered_scanline(); // >= 240 → reset
         assert_eq!(m.scanline_counter, 0);
         assert!(!m.in_frame);
+    }
+
+    // ---- F2/F3: the rendered-scanline signal --------------------------
+
+    /// The MMC5 counter must advance on `on_rendered_scanline` — the
+    /// signal that fires on every rendered scanline regardless of
+    /// PPUCTRL pattern-table selection. A scene with bg == sp tables
+    /// (or 8x16 sprites) never produces an `on_scanline_tick` from the
+    /// PPU heuristic: that exact freeze was the F2 defect. F3
+    /// (2026-12-18): the PPU-side emit has landed (ppu.rs, dot 320 of
+    /// every rendered scanline) and the `on_scanline_tick` forwarder is
+    /// deleted — the counter is clocked ONLY by the rendered-scanline
+    /// signal.
+    #[test]
+    fn rendered_scanline_signal_clocks_counter_when_heuristic_cannot() {
+        let mut m = mk();
+        // The PPU heuristic would be silent for a bg==sp scene — no
+        // on_scanline_tick exists in this test at all.
+        m.irq_compare = 3;
+        m.irq_enable = true;
+        for _ in 0..3 {
+            m.on_rendered_scanline(); // counter 1..3 (bg==sp: heuristic silent)
+        }
+        assert!(m.irq_pending, "counter must latch via the rendered-scanline signal");
+        assert!(m.irq_pending(), "line asserts while enabled");
+        assert!(m.in_frame, "in_frame tracks the rendered-scanline signal");
+
+        // F3 anti-double-count: with the forwarder deleted,
+        // `on_scanline_tick` (the MMC3-shaped heuristic path the PPU
+        // still calls at its trigger dots) must NOT clock the MMC5
+        // counter — otherwise the two signals would double-count on
+        // scenes where the heuristic fires.
+        let mut m2 = mk();
+        m2.irq_compare = 3;
+        for _ in 0..3 {
+            m2.on_scanline_tick();
+        }
+        assert_eq!(m2.scanline_counter, 0, "heuristic ticks must not clock MMC5");
+        assert!(!m2.irq_pending, "heuristic ticks must not latch MMC5");
+        assert!(!m2.in_frame, "heuristic ticks must not set in_frame");
     }
 }

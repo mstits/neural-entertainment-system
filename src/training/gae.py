@@ -9,6 +9,8 @@ steps cutoff are arguments rather than `self.*` lookups.
 
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 import torch
 
@@ -21,14 +23,25 @@ def gae(
     gamma: float,
     gae_lambda: float = 0.95,
     normalize: bool = True,
+    terminated: Optional[bool] = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return (advantages, value_targets) for a single trajectory.
 
     `rewards` and `values_pred` must be 1-D tensors of equal length T,
     on the same device. `traj_len_full` is the full pre-windowing
-    trajectory length used to decide whether the final step was a
-    natural termination (death, level-clear: bootstrap with 0) or a
-    truncation by `max_episode_steps` (bootstrap with V(s_T)).
+    trajectory length. The final step's bootstrap depends on how the
+    trajectory ended: natural termination (death, level-clear:
+    bootstrap with 0) or a truncation by `max_episode_steps`
+    (bootstrap with V(s_T)).
+
+    `terminated` (optional) is the OBSERVED end-of-trajectory flag from
+    the rollout: True when the recorded last step was a natural
+    termination, False when the episode ended by the step budget. When
+    given, it is authoritative; when None, termination is inferred from
+    length (`traj_len_full < max_episode_steps`) — the legacy behavior,
+    which cannot distinguish a death landing exactly on the step budget
+    from a budget truncation and therefore mutes that death's terminal
+    signal. Callers that know the real flag should pass it.
 
     Returned tensors land on `values_pred.device`. With `normalize=True`
     (default), advantages are mean/std normalized — standard PPO.
@@ -49,7 +62,10 @@ def gae(
         values_next = torch.empty_like(values_pred)
         if T > 1:
             values_next[:-1] = values_pred[1:]
-        terminated_naturally = traj_len_full < max_episode_steps
+        if terminated is not None:
+            terminated_naturally = bool(terminated)
+        else:
+            terminated_naturally = traj_len_full < max_episode_steps
         if terminated_naturally:
             # V(s_{T+1}) = 0 — no future after death/level-clear.
             # The previous unconditional bootstrap muted the death

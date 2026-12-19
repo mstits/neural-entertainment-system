@@ -45,6 +45,16 @@ _DEFAULT_FPS = 15
 _DEFAULT_SECONDS = 4
 
 
+class HighlightWriteError(RuntimeError):
+    """Raised by `capture()` when the MP4 write itself failed.
+
+    Distinct from the benign `None` returns (cooldown, empty ring): the
+    caller (main.py `_drain_narrator`) uses this to skip the gold
+    narrator banner, whose whole promise is "this moment was captured"
+    (2026-12-17, L5). Partial output is deleted by the writers, so a
+    failed capture leaves no 0-byte file for the dashboard to list."""
+
+
 class HighlightRecorder:
     """Per-worker frame ring buffer with on-demand MP4 dump.
 
@@ -120,7 +130,9 @@ class HighlightRecorder:
     ) -> Optional[Path]:
         """Flush the current ring buffer for `worker_id` to an MP4.
         Returns the output path on success, None on cooldown or empty
-        ring or if OpenCV isn't available."""
+        ring. Raises `HighlightWriteError` if the MP4 write itself
+        failed (no usable backend / encoder error) — a failed capture
+        must never be mistaken for "nothing happened" (L5, 2026-12-17)."""
         if not (0 <= worker_id < self.num_workers):
             return None
         ring = self._rings[worker_id]
@@ -144,7 +156,10 @@ class HighlightRecorder:
         frames = list(ring)  # snapshot; future ingests won't affect this clip
         ok = _write_mp4(frames, out_path, self.fps)
         if not ok:
-            return None
+            raise HighlightWriteError(
+                f"highlight MP4 write failed for {out_path.name} "
+                f"(worker {worker_id}, kind={kind}); no file was left behind"
+            )
         if label:
             log.info("Highlight captured: %s (%s)", out_path.name, label)
         else:
@@ -162,11 +177,23 @@ class HighlightRecorder:
 
 # ---------- MP4 encoder with graceful fallback ------------------------
 
+def _discard_partial(out_path: Path, why: str) -> None:
+    """L5 (2026-12-17): a failed MP4 write used to leave a 0-byte file
+    that the dashboard's highlights list happily showed as a capture.
+    Delete the partial and say so at WARNING (was DEBUG at best)."""
+    try:
+        if out_path.exists():
+            out_path.unlink()
+    except OSError as exc:
+        log.warning("could not remove partial highlight %s: %s", out_path, exc)
+    log.warning("highlight %s discarded (%s)", out_path.name, why)
+
+
 def _write_mp4(frames: list[np.ndarray], out_path: Path, fps: int) -> bool:
     """Encode RGB frames to MP4 at `out_path`. Tries cv2, then falls
     back to piping raw frames into an `ffmpeg` subprocess (required on
     systems where cv2 isn't installed — macOS + brew install ffmpeg).
-    Returns True on success."""
+    Returns True on success; on failure any partial file is deleted."""
     if _try_cv2(frames, out_path, fps):
         return True
     if _try_ffmpeg_subprocess(frames, out_path, fps):
@@ -175,6 +202,7 @@ def _write_mp4(frames: list[np.ndarray], out_path: Path, fps: int) -> bool:
         "No MP4 backend available (cv2 absent and ffmpeg not on PATH); "
         "highlight %s skipped", out_path.name,
     )
+    _discard_partial(out_path, "no MP4 backend available")
     return False
 
 
@@ -187,13 +215,17 @@ def _try_cv2(frames: list[np.ndarray], out_path: Path, fps: int) -> bool:
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     writer = cv2.VideoWriter(str(out_path), fourcc, fps, (w, h))
     if not writer.isOpened():
+        _discard_partial(out_path, "cv2.VideoWriter failed to open")
         return False
     try:
         for f in frames:
             writer.write(cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
     finally:
         writer.release()
-    return out_path.exists() and out_path.stat().st_size > 0
+    if out_path.exists() and out_path.stat().st_size > 0:
+        return True
+    _discard_partial(out_path, "cv2 wrote 0 bytes")
+    return False
 
 
 def _try_ffmpeg_subprocess(
@@ -230,9 +262,11 @@ def _try_ffmpeg_subprocess(
         if rc != 0:
             err = (proc.stderr.read() or b"").decode(errors="replace")
             log.warning("ffmpeg write failed rc=%d: %s", rc, err[:300])
+            _discard_partial(out_path, f"ffmpeg rc={rc}")
             return False
     except Exception as exc:
         log.warning("ffmpeg subprocess error: %s", exc)
+        _discard_partial(out_path, "ffmpeg subprocess error")
         return False
     finally:
         # If we bailed early (broken pipe, timeout, frame iteration
@@ -244,4 +278,7 @@ def _try_ffmpeg_subprocess(
                 proc.wait(timeout=2)
             except Exception:
                 pass
-    return out_path.exists() and out_path.stat().st_size > 0
+    if out_path.exists() and out_path.stat().st_size > 0:
+        return True
+    _discard_partial(out_path, "ffmpeg wrote 0 bytes")
+    return False

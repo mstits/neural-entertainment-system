@@ -1,14 +1,18 @@
 // Konami VRC7 (mapper 85). Shares the VRC4-family IRQ semantics
 // (8-bit counter, scanline + cycle modes, enable-after-ack). Adds
-// a YM2413-derived 6-channel FM synth — audio deferred as a follow-
-// up, but banking + IRQ are enough to boot Lagrange Point.
+// a YM2413-derived 6-channel FM synth — implemented 2026-12-18 per
+// `docs/design/expansion_audio_2026-12-18.md` §2.3 in
+// `vrc7_audio.rs` (banking + IRQ were already enough to boot
+// Lagrange Point).
 //
 // Register layout (mapper 85 uses address bits A4 + A12 to select
 // sub-registers; the canonical selector is address & 0xF038):
 //   $8000: PRG bank for $8000-$9FFF (6 bits)
 //   $8010: PRG bank for $A000-$BFFF (6 bits)
 //   $9000: PRG bank for $C000-$DFFF (6 bits)
-//   $9010/$9030: FM audio (skip)
+//   $9010/$9030: FM audio — register select / data write, decoded on
+//              `& 0xF030` (see the audio pre-check comment in
+//              `prg_write_byte`); synth lives in `vrc7_audio.rs`
 //   $A000-$D010: CHR banks 0-7 (1 KB each, 8-bit bank index)
 //   $E000: Mirroring (low 2 bits) + WRAM control
 //   $E010: IRQ latch
@@ -16,7 +20,7 @@
 //   $F010: IRQ acknowledge
 
 use crate::cartridge::{self, Cartridge, Mirroring};
-use crate::mapper::{self, Mapper};
+use crate::mapper::{self, vrc7_audio::Vrc7Audio, Mapper};
 
 use serde_derive::{Deserialize, Serialize};
 
@@ -35,6 +39,13 @@ pub struct Mapper85 {
     irq_enabled: bool,
     irq_pending: bool,
     prescaler: i16,
+    /// 2026-12-17 audit (M2): cycle-mode phase accumulator for the /3
+    /// CPU-cycle divider (see `on_scanline_tick`).
+    cycle_phase: u8,
+    // 2026-12-18 (design doc §2.3): the VRC7's OPLL. Owned whole by
+    // the chip module; the mapper only routes its two ports and
+    // forwards the per-cycle tick / mix hooks.
+    audio: Vrc7Audio,
     prg_asm_window: Vec<u8>,
 }
 
@@ -50,6 +61,32 @@ pub struct State {
     pub irq_enabled: bool,
     pub irq_pending: bool,
     pub prescaler: i16,
+    /// 2026-12-17 audit (M2): cycle-mode /3 divider phase. Correction
+    /// 2026-12-18: `default` does NOT keep pre-existing snapshots
+    /// deserializable — the envelope payload is untagged bincode
+    /// (serialize/mod.rs) and `mapper85::State` sits mid-stream in
+    /// `nes::State`, so this positional APPEND shifts every later
+    /// field of a pre-2026-12-17 mapper-85 blob (likely a loud decode
+    /// error); `#[serde(default)]` only serves the in-memory/default
+    /// path and self-describing codecs. This is moot in practice: a
+    /// repo sweep found no banked mapper-85 (VRC7) savestates — no
+    /// Lagrange Point / Biorythm configs, start states, or checkpoint
+    /// blobs reference mapper 85.
+    #[serde(default)]
+    pub cycle_phase: u8,
+    /// 2026-12-18 (design doc `expansion_audio_2026-12-18.md` §4): the
+    /// VRC7 OPLL rides the snapshot as the LAST field — bincode
+    /// payloads are field-order-positional, so appending (never
+    /// inserting) is the only structurally safe placement. Same
+    /// caveat as `cycle_phase` above: for pre-2026-12-18 blobs the
+    /// positional shift applies, but a repo sweep found no banked
+    /// mapper-85 (VRC7) savestates, so no legacy blob can break.
+    /// `#[serde(default)]` yields a powered-off chip (all channels
+    /// key-off, silent — `Vrc7Audio::new()`), reproducing
+    /// pre-implementation behavior exactly until the game re-programs
+    /// the registers.
+    #[serde(default)]
+    pub audio: Vrc7Audio,
 }
 
 impl Mapper85 {
@@ -65,6 +102,8 @@ impl Mapper85 {
             irq_enabled: false,
             irq_pending: false,
             prescaler: 341,
+            cycle_phase: 0,
+            audio: Vrc7Audio::new(),
             prg_asm_window: vec![0u8; 32 * 1024],
         };
         m.rebuild_asm_window();
@@ -98,12 +137,20 @@ impl Mapper85 {
         }
     }
 
+    // 2026-12-17 audit (M1): the VRC-family IRQ counter is an 8-bit DOWN
+    // counter. It is reloaded from the latch when IRQ enable transitions
+    // on (see the $F000 control-write handler in `prg_write_byte`),
+    // decremented once per tick, asserts the IRQ when it underflows past
+    // zero, and reloads from the latch as it fires — so the IRQ period
+    // is latch + 1 ticks. The previous implementation counted UP and
+    // fired at 0xFF, giving a period of roughly 0x100 - latch: inverted
+    // vs documented hardware.
     fn tick_counter(&mut self) {
-        if self.irq_counter == 0xFF {
+        if self.irq_counter == 0 {
             self.irq_counter = self.irq_latch;
             self.irq_pending = true;
         } else {
-            self.irq_counter = self.irq_counter.wrapping_add(1);
+            self.irq_counter -= 1;
         }
     }
 }
@@ -136,9 +183,34 @@ impl Mapper for Mapper85 {
             }
             return;
         }
-        // mapper 85 selector = address & 0xF038. That gives register
-        // identity that's independent of which board variant wrote
-        // (standard uses 0xF010 mask).
+        // 2026-12-18 (VRC7 audio, design doc §2.3 — settles audit M12
+        // for the AUDIO arm only): the FM select/data ports decode on
+        // A4 AND A3 — $9010 latches the register index, $9030 writes
+        // its data. Under the file-wide `& 0xF010` mask below the two
+        // ports alias onto one arm, so they are decoded here on
+        // `& 0xF030` first; every banking arm keeps the audited
+        // `& 0xF010` semantics untouched. Addresses in $9010-$901F /
+        // $9030-$903F (partial decode on A0-A3) route like their
+        // canonical port; $9020-$902F still falls through to the
+        // residual `0x9010` arm below, unchanged from before.
+        match address & 0xF030 {
+            0x9010 => {
+                self.audio.write_select(value);
+                return;
+            }
+            0x9030 => {
+                self.audio.write_data(value);
+                return;
+            }
+            _ => {}
+        }
+        // 2026-12-17 audit (M12): the file header says the canonical
+        // mapper-85 selector is address & 0xF038 (bits A4 + A12), while
+        // the code matches 0xF010. The two readings disagree on address
+        // bit 3. The AUDIO arm is now settled on `& 0xF030` (pre-check
+        // above); the BANKING arms keep their long-standing 0xF010
+        // decode — changing the whole-file mask would alter audited
+        // banking semantics, so it stays out of scope here.
         match address & 0xF010 {
             0x8000 => {
                 self.prg_banks[0] = value & 0x3F;
@@ -153,7 +225,12 @@ impl Mapper for Mapper85 {
                 self.rebuild_asm_window();
             }
             0x9010 | 0x9030 => {
-                // FM audio register port — deferred.
+                // Residual aliases of the FM ports ($9020-$902F: bit 3
+                // set, A4 clear — unclaimed by the 0xF030 pre-check
+                // above). Behavior unchanged from before the audio
+                // work: a no-op. Whether the real board decodes these
+                // onto the FM ports needs the live VRC7 pin-table
+                // cross-check (M12 remainder).
             }
             0xA000 => {
                 self.chr_banks[0] = value;
@@ -191,6 +268,13 @@ impl Mapper for Mapper85 {
                 self.irq_latch = value;
             }
             0xF000 => {
+                // IRQ control. 2026-12-17 audit (M1): the documented
+                // VRC-family behavior reloads the 8-bit counter from the
+                // latch when the enable bit (bit 1) is written on — that
+                // reload happens HERE, at the control-register write,
+                // and deliberately NOT on the ack path ($F010 below),
+                // which only copies the enable-after-ack latch back into
+                // the enable bit. Ack semantics are unchanged.
                 self.irq_mode_cycle = value & 0x04 != 0;
                 self.irq_enable_after_ack = value & 0x01 != 0;
                 self.irq_enabled = value & 0x02 != 0;
@@ -198,6 +282,7 @@ impl Mapper for Mapper85 {
                 if self.irq_enabled {
                     self.irq_counter = self.irq_latch;
                     self.prescaler = 341;
+                    self.cycle_phase = 0;
                 }
             }
             0xF010 => {
@@ -228,6 +313,9 @@ impl Mapper for Mapper85 {
     }
 
     fn reset(&mut self) {
+        // The OPLL is deliberately NOT reset here — same precedent as
+        // VRC6 (`vrc6.rs` reset leaves its chip untouched); reset()
+        // models the mapper's bank/IRQ reset, not a chip power cycle.
         self.prg_banks = [0; 3];
         self.chr_banks = [0; 8];
         self.irq_latch = 0;
@@ -237,16 +325,28 @@ impl Mapper for Mapper85 {
         self.irq_enabled = false;
         self.irq_pending = false;
         self.prescaler = 341;
+        self.cycle_phase = 0;
         self.cartridge.mirroring = self.cartridge.default_mirroring;
         self.rebuild_asm_window();
     }
 
     fn on_scanline_tick(&mut self) {
+        // 2026-12-17 audit (M2): in cycle mode the VRC prescaler divides
+        // the CPU clock by 3 — one counter decrement per 3 CPU cycles.
+        // The previous approximation clocked the counter once per CPU
+        // cycle (113 times per scanline) — 3x too fast. The /3 divider
+        // is applied to the same 113 pseudo-cycles via `cycle_phase`
+        // (113 = 37*3 + 2, so the remainder carries across scanlines
+        // and the long-run rate stays 113/3 ≈ 37.67 decrements per
+        // scanline). Scanline mode is unchanged: its 341-tap prescaler
+        // already ticks ~once per scanline.
         if !self.irq_enabled {
             return;
         }
         if self.irq_mode_cycle {
-            for _ in 0..113 {
+            self.cycle_phase += 113;
+            while self.cycle_phase >= 3 {
+                self.cycle_phase -= 3;
                 self.tick_counter();
                 if self.irq_pending {
                     break;
@@ -263,6 +363,17 @@ impl Mapper for Mapper85 {
 
     fn irq_pending(&self) -> bool {
         self.irq_pending
+    }
+
+    // 2026-12-18 (design doc §3): per-CPU-cycle tick forwarded to the
+    // OPLL, and its internally-summed output added at the single
+    // decimation hook — the shipped MMC5/VRC6 pattern.
+    fn tick_audio(&mut self) {
+        self.audio.tick_cpu_cycle();
+    }
+
+    fn audio_mix(&self) -> f32 {
+        self.audio.mix()
     }
 
     fn prg_asm_ptr(&self) -> Option<*const u8> {
@@ -285,6 +396,8 @@ impl Mapper for Mapper85 {
             irq_enabled: self.irq_enabled,
             irq_pending: self.irq_pending,
             prescaler: self.prescaler,
+            cycle_phase: self.cycle_phase,
+            audio: self.audio.clone(),
         })
     }
 
@@ -301,6 +414,8 @@ impl Mapper for Mapper85 {
                 self.irq_enabled = s.irq_enabled;
                 self.irq_pending = s.irq_pending;
                 self.prescaler = s.prescaler;
+                self.cycle_phase = s.cycle_phase;
+                self.audio = s.audio.clone();
                 self.rebuild_asm_window();
             }
             _ => panic!("Invalid mapper state variant for VRC7"),
@@ -322,6 +437,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -412,16 +528,23 @@ mod tests {
         assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
     }
 
-    // Cycle-mode IRQ: a latch of 0xFF reloads to 0xFF and asserts on the
-    // first clocked cycle; acknowledge clears the line and (with re-enable
-    // off) leaves it disabled.
+    // Cycle-mode IRQ, 2026-12-17 audit (M1 + M2). The counter is an
+    // 8-bit DOWN counter reloaded from the latch on enable, and cycle
+    // mode decrements once per 3 CPU cycles: one on_scanline_tick feeds
+    // 113 pseudo-cycles into the phase accumulator — 113 = 37*3 + 2, so
+    // the first call ticks the counter 37 times (phase carries 2).
+    // Hand-computed for latch = 3 (period = latch + 1 = 4 ticks): ticks
+    // 1-3 step 3->2->1->0, tick 4 sees 0, reloads to 3 and asserts —
+    // well inside the first call's 37 ticks. Acknowledge clears the
+    // line and (with re-enable off) leaves it disabled.
     #[test]
     fn irq_cycle_mode_fires_and_acks() {
         let mut m = build();
-        m.prg_write_byte(0xE010, 0xFF); // latch
+        m.prg_write_byte(0xE010, 0x03); // latch = 3
         m.prg_write_byte(0xF000, 0x06); // enable + cycle mode
+        assert_eq!(m.irq_counter, 3); // enable write reloads from latch
         assert!(!m.irq_pending());
-        m.on_scanline_tick();
+        m.on_scanline_tick(); // 37 ticks; tick 4 fires
         assert!(m.irq_pending());
         m.prg_write_byte(0xF010, 0x00); // ack
         assert!(!m.irq_pending());
@@ -429,11 +552,15 @@ mod tests {
         assert!(!m.irq_pending());
     }
 
-    // With enable-on-ack set, acknowledging re-arms the line so it fires again.
+    // With enable-on-ack set, acknowledging re-arms the line so it fires
+    // again. Hand-computed (cycle mode, latch = 3, period 4 ticks; call
+    // 1 = 37 ticks, call 2 = 38): the first call fires on its 4th tick
+    // and keeps counting (9 fires, ending at counter = 2); after the
+    // ack the second call's 3rd tick sees 0 and fires again.
     #[test]
     fn irq_re_enables_after_ack() {
         let mut m = build();
-        m.prg_write_byte(0xE010, 0xFF);
+        m.prg_write_byte(0xE010, 0x03); // latch = 3
         m.prg_write_byte(0xF000, 0x07); // enable + cycle + enable_after_ack
         m.on_scanline_tick();
         assert!(m.irq_pending());
@@ -443,21 +570,76 @@ mod tests {
         assert!(m.irq_pending());
     }
 
-    // Scanline-mode IRQ runs the 341-tick prescaler: it does not clock on
-    // the first scanline (341 -> 2) and first clocks on the second, so a
-    // latch of 0xFF fires only after two scanline ticks.
+    // Scanline-mode IRQ runs the 341-tick prescaler: it does not clock
+    // on the first scanline (341 -> 2) and each later scanline clocks
+    // once. Hand-computed for latch = 3 (down counter, period = 4
+    // ticks): call 1 clocks nothing; ticks 1-3 (calls 2-4) step
+    // 3->2->1->0; tick 4 (call 5) sees 0 and fires.
     #[test]
     fn irq_scanline_mode_prescaler() {
         let mut m = build();
-        m.prg_write_byte(0xE010, 0xFF);
+        m.prg_write_byte(0xE010, 0x03); // latch = 3
         m.prg_write_byte(0xF000, 0x02); // enable, scanline mode
         m.on_scanline_tick();
         assert!(!m.irq_pending());
-        m.on_scanline_tick();
+        m.on_scanline_tick(); // tick 1: 3 -> 2
+        assert!(!m.irq_pending());
+        m.on_scanline_tick(); // tick 2: 2 -> 1
+        assert!(!m.irq_pending());
+        m.on_scanline_tick(); // tick 3: 1 -> 0
+        assert!(!m.irq_pending());
+        m.on_scanline_tick(); // tick 4: counter == 0 -> fire + reload
+        assert!(m.irq_pending());
+    }
+
+    // 2026-12-17 audit (M1): a 0xFF latch must NOT fire before tick
+    // 256. Scanline mode: call N (N >= 2) delivers tick N-1, so after
+    // 256 calls exactly 255 ticks have elapsed (counter 255 -> 0, still
+    // quiet) and call 257 delivers tick 256, which sees 0 and fires.
+    #[test]
+    fn irq_latch_ff_not_before_tick_256() {
+        let mut m = build();
+        m.prg_write_byte(0xE010, 0xFF); // latch = 0xFF
+        m.prg_write_byte(0xF000, 0x02); // enable, scanline mode
+        for _ in 0..256 {
+            m.on_scanline_tick();
+        }
+        assert!(!m.irq_pending(), "255 ticks must not assert a 0xFF latch");
+        assert_eq!(m.irq_counter, 0);
+        m.on_scanline_tick(); // tick 256
+        assert!(m.irq_pending());
+    }
+
+    // 2026-12-17 audit (M1): the enable-bit write ($F000 bit 1) reloads
+    // the counter from the latch; the ack write ($F010) does not.
+    // Hand-computed (scanline mode): latch = 5, enable, two ticks
+    // (calls 2-3: 5 -> 4 -> 3), re-write the control byte with bit 1
+    // set -> counter snaps back to 5 (and the prescaler restarts).
+    // After the reload, call 1 warms the prescaler, calls 2-5 deliver
+    // ticks 1-4 (5->4->3->2->1), and tick 5 (call 6) fires.
+    #[test]
+    fn irq_enable_write_reloads_counter_from_latch() {
+        let mut m = build();
+        m.prg_write_byte(0xE010, 0x05); // latch = 5
+        m.prg_write_byte(0xF000, 0x02); // enable -> counter = 5
+        m.on_scanline_tick(); // prescaler warm-up, no tick
+        m.on_scanline_tick(); // tick 1: 5 -> 4
+        m.on_scanline_tick(); // tick 2: 4 -> 3
+        assert_eq!(m.irq_counter, 3);
+        m.prg_write_byte(0xF000, 0x02); // enable written again -> reload
+        assert_eq!(m.irq_counter, 5, "enable write must reload from latch");
+        for _ in 0..5 {
+            m.on_scanline_tick(); // ticks 1-4 after reload: 5->4->3->2->1
+        }
+        assert!(!m.irq_pending(), "4 ticks after reload must not fire");
+        m.on_scanline_tick(); // tick 5: counter == 0 -> fire
         assert!(m.irq_pending());
     }
 
     // Snapshot/restore returns bank, mirroring, and IRQ latch state.
+    // Extended 2026-12-18: the appended `audio` field (VRC7 OPLL)
+    // rides the same snapshot — a mid-note chip state is captured,
+    // disturbed, and restored.
     #[test]
     fn state_round_trip() {
         let mut m = build();
@@ -465,18 +647,114 @@ mod tests {
         m.prg_write_byte(0xA000, 7); // chr slot 0
         m.prg_write_byte(0xE000, 0); // vertical
         m.prg_write_byte(0xE010, 0x5A); // latch
+
+        // Program a sounding note through the FM ports (design doc
+        // §4's "round-trip mid-song" check at chip level): fast
+        // attack, fnum 0x122 block 4, key on, then let the envelope
+        // settle mid-note.
+        m.prg_write_byte(0x9010, 0x00);
+        m.prg_write_byte(0x9030, 0x01); // mod MULT 1
+        m.prg_write_byte(0x9010, 0x01);
+        m.prg_write_byte(0x9030, 0x01); // car MULT 1
+        m.prg_write_byte(0x9010, 0x04);
+        m.prg_write_byte(0x9030, 0xFF); // mod AR 15 / DR 15
+        m.prg_write_byte(0x9010, 0x05);
+        m.prg_write_byte(0x9030, 0xFF); // car AR 15 / DR 15
+        m.prg_write_byte(0x9010, 0x10);
+        m.prg_write_byte(0x9030, 0x22); // F-num LSB
+        m.prg_write_byte(0x9010, 0x20);
+        m.prg_write_byte(0x9030, 0x99); // sustain + key on, block 4
+        for _ in 0..2000 {
+            m.tick_audio();
+        }
         let snap = m.get_state();
+        let exp_phase = m.audio.channels[0].car_op.phase;
+        let exp_atten = m.audio.channels[0].car_op.atten;
+        let exp_out = m.audio.channels[0].out;
 
         m.prg_write_byte(0x8000, 0);
         m.prg_write_byte(0xA000, 0);
         m.prg_write_byte(0xE000, 1);
         m.prg_write_byte(0xE010, 0x00);
+        // Disturb the chip so the restore has something to undo.
+        m.prg_write_byte(0x9010, 0x20);
+        m.prg_write_byte(0x9030, 0x08); // key off, block 4
+        for _ in 0..500 {
+            m.tick_audio();
+        }
 
         m.apply_state(&snap);
         assert_eq!(m.prg_read_byte(0x8000), 3);
         assert_eq!(m.chr_read_byte(0x0000), 7);
         assert_eq!(m.mirroring(), Mirroring::Vertical);
         assert_eq!(m.irq_latch, 0x5A);
+        assert_eq!(m.audio.regs[0x10], 0x22);
+        assert_eq!(m.audio.regs[0x20], 0x99);
+        assert!(m.audio.channels[0].key_on);
+        assert_eq!(m.audio.channels[0].car_op.phase, exp_phase);
+        assert_eq!(m.audio.channels[0].car_op.atten, exp_atten);
+        assert_eq!(m.audio.channels[0].out, exp_out);
+    }
+
+    // 2026-12-18 (VRC7 audio, design doc §2.3 — settles audit M12 for
+    // the audio arm): $9010 and $9030 must be DISTINCT decode targets
+    // — select-then-write lands the value in the SELECTED register,
+    // not an aliased one — while the banking arms keep their audited
+    // `& 0xF010` semantics ($9008 still reaches the $9000 PRG-bank
+    // arm, bit 3 deliberately ignored there).
+    #[test]
+    fn fm_ports_9010_9030_are_distinct_arms() {
+        let mut m = build();
+        m.prg_write_byte(0x9010, 0x10); // select $10 (F-num LSB ch0)
+        m.prg_write_byte(0x9030, 0xAB); // data write
+        assert_eq!(m.audio.regs[0x10], 0xAB);
+        assert_eq!(m.audio.regs[0x30], 0, "data must not alias into $30");
+
+        m.prg_write_byte(0x9010, 0x30); // select $30 (vol/instrument ch0)
+        m.prg_write_byte(0x9030, 0xCD);
+        assert_eq!(m.audio.regs[0x30], 0xCD);
+        assert_eq!(m.audio.regs[0x10], 0xAB, "earlier write must survive");
+
+        // Partial decode: any address in $9010-$901F / $9030-$903F
+        // routes like its canonical port.
+        m.prg_write_byte(0x9018, 0x20);
+        m.prg_write_byte(0x9038, 0x12);
+        assert_eq!(m.audio.regs[0x20], 0x12);
+
+        // Banking arms untouched: bit 3 still aliases inside banking
+        // ($9008 → the $9000 PRG arm), and the FM writes above left
+        // banking alone.
+        m.prg_write_byte(0x9008, 5);
+        assert_eq!(m.prg_read_byte(0xC000), 5);
+        assert_eq!(m.audio.latch, 0x20);
+    }
+
+    // End-to-end through the mapper: writes via the FM ports reach the
+    // chip, tick_audio advances it (forwarded, not the trait no-op),
+    // and audio_mix() picks the sound up.
+    #[test]
+    fn fm_ports_forward_to_chip_tick_and_mix() {
+        let mut m = build();
+        m.prg_write_byte(0x9010, 0x00);
+        m.prg_write_byte(0x9030, 0x01); // mod MULT 1
+        m.prg_write_byte(0x9010, 0x01);
+        m.prg_write_byte(0x9030, 0x01); // car MULT 1
+        m.prg_write_byte(0x9010, 0x04);
+        m.prg_write_byte(0x9030, 0xFF); // AR/DR 15
+        m.prg_write_byte(0x9010, 0x05);
+        m.prg_write_byte(0x9030, 0xFF);
+        m.prg_write_byte(0x9010, 0x10);
+        m.prg_write_byte(0x9030, 0x22);
+        m.prg_write_byte(0x9010, 0x20);
+        m.prg_write_byte(0x9030, 0x99); // key on
+        assert_eq!(m.audio_mix(), 0.0, "silent before the envelope moves");
+
+        let mut peak = 0.0f32;
+        for _ in 0..4096 {
+            m.tick_audio();
+            peak = peak.max(m.audio_mix().abs());
+        }
+        assert!(peak > 0.05, "forwarded tick must produce audio, peak {peak}");
     }
 
     // reset returns to power-on banking, default mirroring, and IRQ cleared.

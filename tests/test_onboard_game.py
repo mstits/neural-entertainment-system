@@ -66,6 +66,10 @@ from scripts.onboard_game import (
     refine_from_tapes,
     render_profile_yaml,
     slug_for,
+    default_start_state_path,
+    ensure_start_state,
+    lint_profile_dict,
+    start_state_rom_sidecar,
 )
 
 # The calibrated discriminator is under a "nothing outside tests and
@@ -206,6 +210,70 @@ def test_slug_matches_the_configs_auto_convention():
 
 
 # ---------------------------------------------------------------------
+# Slug collisions (2026-12-17, P4).
+# ---------------------------------------------------------------------
+
+def test_slug_v2_distinguishes_same_named_roms_in_different_dirs():
+    """`slug_for` used to key on the FILENAME alone, so two same-named
+    dumps in different directories hashed to one slug and the second
+    onboarding session read the first game's artifacts as its own. v2
+    appends an 8-hex path hash; v1 stays the shipped rule so banked
+    artifacts keep their names."""
+    from scripts.gen_auto_configs import slugify
+    name = "Fake Game (USA).nes"
+    base = slugify(name)
+    a = slug_for(f"roms/dump/{name}", version=2)
+    b = slug_for(f"roms/bank/{name}", version=2)
+    assert a != b, "same filename, different directory: distinct slugs"
+    assert a.startswith(base + "-") and len(a.split("-")[-1]) == 8
+    assert slug_for(f"roms/dump/{name}") == base, "v1 unchanged"
+
+
+def test_onboard_falls_through_to_the_path_hashed_slug_on_a_collision(
+        rom, state, tmp_path):
+    """The v1 artifact is adopted only when it is verifiably this ROM's.
+    A v1 profile banked for a DIFFERENT dump under the same slug sends
+    this onboarding to the v2 slug, so the second game gets its own
+    profile and run directory instead of inheriting the first's."""
+    out_dir = tmp_path / "configs" / "onboard"
+    out_dir.mkdir(parents=True)
+    (out_dir / "fake_game__usa_.yaml").write_text(
+        yaml.safe_dump({"rom_hashes": ["f" * 32]}))
+    report, _ = _run(rom, tmp_path)
+    assert report.slug.startswith("fake_game__usa_-")
+    assert report.slug != "fake_game__usa_"
+    assert report.profile_path.name != "fake_game__usa_.yaml"
+    assert any("slug collision" in n for n in report.notes)
+
+
+def test_onboard_keeps_the_legacy_slug_when_the_rom_hash_matches(
+        rom, state, tmp_path):
+    """Preserving existing slugs where feasible: a v1 profile whose
+    rom_hashes contain THIS rom's md5 is adopted, hash-verified."""
+    import hashlib
+    out_dir = tmp_path / "configs" / "onboard"
+    out_dir.mkdir(parents=True)
+    real = hashlib.md5(rom.read_bytes()).hexdigest()
+    (out_dir / "fake_game__usa_.yaml").write_text(
+        yaml.safe_dump({"rom_hashes": [real]}))
+    report, _ = _run(rom, tmp_path)
+    assert report.slug == "fake_game__usa_"
+    assert not any("slug collision" in n for n in report.notes)
+
+
+def test_onboard_adopts_a_hashless_legacy_slug_loudly(rom, state, tmp_path):
+    """Absence of a hash is never read as a MATCH: the legacy slug is kept
+    (so pre-P4 artifacts keep working) but the UNVERIFIED adoption is said
+    out loud rather than passed over in silence."""
+    out_dir = tmp_path / "configs" / "onboard"
+    out_dir.mkdir(parents=True)
+    (out_dir / "fake_game__usa_.yaml").write_text("name: legacy\n")
+    report, _ = _run(rom, tmp_path)
+    assert report.slug == "fake_game__usa_"
+    assert any("UNVERIFIED" in n for n in report.notes)
+
+
+# ---------------------------------------------------------------------
 # The happy path.
 # ---------------------------------------------------------------------
 
@@ -264,6 +332,77 @@ def test_a_missing_start_state_is_captured_and_banked_beside_the_rom(rom, tmp_pa
     assert any("captured" in n for n in report.notes)
 
 
+# ---------------------------------------------------------------------
+# ROM binding on the banked start state (2026-12-17, P2a).
+#
+# `ensure_start_state` reused a banked state keyed by filename stem with
+# no check that the state was captured from THIS rom — a second dump with
+# the same name silently inherited the first game's snapshot and every
+# probe run on top of it measured the wrong cartridge.
+# ---------------------------------------------------------------------
+
+class _FakeCapture:
+    """`capture_start_state.main()` stand-in: writes `--out`, rc 0."""
+
+    @staticmethod
+    def main():
+        argv = sys.argv
+        out = Path(argv[argv.index("--out") + 1])
+        out.write_bytes(b"\x01" * 32)
+        return 0
+
+
+@pytest.fixture()
+def fake_capture(monkeypatch):
+    monkeypatch.setattr(og, "_capture_start_state", lambda: _FakeCapture)
+
+
+def test_a_fresh_capture_binds_the_state_to_the_rom(rom, tmp_path,
+                                                    fake_capture):
+    dest, source = ensure_start_state(rom)
+    assert source == "generated"
+    sidecar = start_state_rom_sidecar(dest)
+    import hashlib
+    data = json.loads(sidecar.read_text())
+    assert data["md5"] == hashlib.md5(rom.read_bytes()).hexdigest()
+    assert data["rom"].endswith(rom.name)
+    assert data["recorded"]
+
+
+def test_a_bound_state_for_the_same_rom_is_reused(rom, tmp_path,
+                                                  fake_capture):
+    ensure_start_state(rom)
+    dest, source = ensure_start_state(rom)
+    assert source == "existing"
+    assert dest.read_bytes() == b"\x01" * 32, "not recaptured"
+
+
+def test_a_state_banked_for_a_different_rom_is_not_reused(rom, tmp_path,
+                                                          fake_capture,
+                                                          capsys):
+    dest = default_start_state_path(rom)
+    dest.write_bytes(b"\x00" * 32)
+    start_state_rom_sidecar(dest).write_text(json.dumps(
+        {"rom": "roms/other.nes", "md5": "f" * 32,
+         "recorded": "2026-01-01"}))
+    dest2, source = ensure_start_state(rom)
+    assert source == "generated", "a mismatched state is recaptured"
+    out = capsys.readouterr().err
+    assert "MISMATCH" in out and "NOT reusing" in out
+
+
+def test_a_legacy_state_without_a_sidecar_is_reused_unverified(
+        rom, tmp_path, fake_capture, capsys):
+    """Pre-P2a artifacts keep working — reuse, not recapture — but the
+    UNVERIFIED status is said out loud, never passed over in silence."""
+    dest = default_start_state_path(rom)
+    dest.write_bytes(b"\x00" * 32)
+    dest2, source = ensure_start_state(rom)
+    assert source == "existing"
+    assert dest2 == dest
+    assert "UNVERIFIED" in capsys.readouterr().err
+
+
 def test_dry_run_writes_nothing(rom, state, tmp_path):
     report, _ = _run(rom, tmp_path, write=False)
     assert not report.profile_path.exists()
@@ -281,6 +420,23 @@ def test_the_draft_action_space_is_the_pad_not_a_route(rom, state, tmp_path):
     assert ["right"] in space and ["left"] in space and ["up"] in space
     assert not any("start" in [b.lower() for b in combo or []] for combo in space)
     assert len(space) == len(DEFAULT_ACTION_SPACE)
+
+
+def test_an_empty_level_key_acknowledges_itself_in_the_artifact(rom, state, tmp_path):
+    """2026-12-17 (P7b): the empty-level_key note used to live only on the
+    report and the console; the promoted draft itself stayed silent, so it
+    was NONE_SILENT at first solve and the solver's launch refusal was the
+    first time anyone said it out loud. The acknowledgment now travels in
+    the file as solve.no_clear_predicate, is mirrored into the report's
+    solve dict, and ready stays True — an acknowledged baseline is a
+    legitimate shape, it just has to SAY so."""
+    report, _ = _run(rom, tmp_path)
+    prof = yaml.safe_load(report.profile_path.read_text())
+    ack = prof["solve"]["no_clear_predicate"]
+    assert isinstance(ack, str) and "no stage advance" in ack
+    assert report.solve["no_clear_predicate"] == ack
+    assert report.ready is True
+    assert lint_profile_text(report.profile_path.read_text()) == ()
 
 
 # ---------------------------------------------------------------------
@@ -523,6 +679,56 @@ def test_lint_names_every_required_solve_key():
         if key == "level_key":
             continue
         assert f"solve.{key} missing" in problems
+
+
+# ---------------------------------------------------------------------
+# The lint passes the tool's own banked artifact (2026-12-17, P3c), and
+# the solver's load seam gets its own dict-shaped half (P3a).
+# ---------------------------------------------------------------------
+
+def test_lint_accepts_reward_id_which_the_banked_drafts_carry():
+    """`reward_id` is a legit top-level key (config_schema.KNOWN_TOP_KEYS)
+    that the onboarded drafts already carry — the tool's lint rejected the
+    tool's own artifact until 2026-12-17. The allow/reject rule must name
+    the same key set on both sides of the write/read."""
+    solve_block = ("solve:\n  rom: roms/X.nes\n"
+                   "  progress: {lo: 0x0083, hi: 0x0095}\n  y: 0x001E\n"
+                   "  level_key: []\n  lives: 0x0025\n")
+    prof = yaml.safe_load(render_profile_yaml(
+        "roms/X.nes", slug="x", solve_block=solve_block,
+        start_state_path="roms/X_start.state.bin", start_state_source="supplied",
+        forward="right"))
+    prof["reward_id"] = "super_mario_bros"
+    assert "reward_id" in KNOWN_PROFILE_KEYS
+    assert lint_profile_text(yaml.safe_dump(prof, sort_keys=False)) == ()
+
+
+def test_lint_profile_dict_requires_what_the_loader_hard_derefs():
+    """The solve-time re-lint (P3a) asserts the dict invariants the solver
+    actually crashes on. Missing `lives` is deliberately NOT one — the
+    loader treats lives as optional by design."""
+    problems = " | ".join(lint_profile_dict({"solve": {
+        "rom": "r", "progress": {}, "y": 1, "level_key": []}}))
+    assert problems == "", "lives-less profiles are legal at load time"
+    problems = lint_profile_dict({"solve": {"rom": "r", "progress": {}}})
+    assert any("solve.y missing" in p for p in problems)
+    assert any("solve.level_key missing" in p for p in problems)
+    assert lint_profile_dict("not a mapping") != ()
+    assert any("negative" in p for p in lint_profile_dict(
+        {"solve": {"rom": "r", "progress": {}, "y": 1, "level_key": [],
+                   "frame_skip": -4}}))
+
+
+def test_lint_profile_dict_does_not_enforce_draft_only_rules():
+    """The top-level allowlist and the 0x07FF ceiling are DRAFT rules: the
+    shipped corpus legitimately carries `rom_path`/`reinforce`/... and
+    room-fingerprint profiles pin room indices above $07FF in addr-named
+    keys. The load-time lint must refuse a profile the solver would
+    accept."""
+    prof = {"rom_path": "roms/x.nes", "reinforce": {"lr": 1e-4},
+            "solve": {"rom": "r", "progress": {}, "y": 1, "level_key": [],
+                      "addr": 2051}}
+    assert lint_profile_dict(prof) == ()
 
 
 # ---------------------------------------------------------------------
@@ -1290,6 +1496,36 @@ def test_refinement_can_be_previewed_without_writing(rom, state, tmp_path):
     res, _ = _refine(report.profile_path, "chain", write=False)
     assert res.refined_path is None
     assert not (report.profile_path.parent / "fake_game__usa_.refined.yaml").exists()
+
+
+def test_refinement_carries_the_drafts_hw_flags(rom, state, tmp_path):
+    """2026-12-17 (P5): the emitter rebuilds the solve block from the tape
+    findings and has no key for `hw_flags`, so the refined file used to be
+    rendered with them SILENTLY STRIPPED — a lineage probed under those
+    timing flags would be re-solved without them and drift."""
+    report, _ = _run(rom, tmp_path, hw_flags=("turbo",))
+    res, _ = _refine(report.profile_path, "chain")
+    prof = yaml.safe_load(res.refined_path.read_text())
+    assert prof["solve"]["hw_flags"] == ["turbo"]
+    assert lint_profile_text(res.refined_path.read_text()) == ()
+
+
+def test_a_blocked_refinement_writes_nothing_and_says_so(rom, state, tmp_path,
+                                                         capsys):
+    """2026-12-17 (P5): a blocked refinement used to be REPORTED and the
+    file WRITTEN anyway, so the blocked artifact sat on disk looking like
+    a usable profile. Now nothing is written, refined_path is None, and
+    the refusal is loud."""
+    report, _ = _run(rom, tmp_path)
+    prof = yaml.safe_load(report.profile_path.read_text())
+    prof["quarantine"] = {"note": "pasted from a gamefaqs walkthrough"}
+    report.profile_path.write_text(yaml.safe_dump(prof, sort_keys=False))
+    res, _ = _refine(report.profile_path, "chain")
+    assert res.blockers
+    assert res.refined_path is None
+    assert not (report.profile_path.parent
+                / (report.profile_path.stem + ".refined.yaml")).exists()
+    assert "REFUSED to write" in capsys.readouterr().err
 
 
 def test_report_refine_fn_is_bound_to_the_draft(rom, state, tmp_path):

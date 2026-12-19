@@ -12,6 +12,17 @@ rom_hashes:
 # sword/dungeon-entrance state for reverse curriculum.
 start_state_path: "roms/zelda_start_ctrl.state.bin"
 
+# 2026-12-17 (external audit item 4c): this profile declares NO frame_skip,
+# and the two readers' defaults DIVERGE — the trainer defaults to 16
+# (trainer.py: `game_profile.get("frame_skip", 16)`) while the Go-Explore
+# solver defaults to 4 (go_explore_solve.py:4163), so a trainer run and a
+# solver run of this same profile have silently run at different action
+# cadences (sibling zelda_gui_tuned.yaml documents 4-vs-16 as
+# trainer-intentional and pins 4 explicitly). Left UNSET deliberately so
+# each consumer keeps its current default — pinning either value here
+# would change behavior on one side. Named so the divergence is
+# documented, not silent.
+
 description: >
   Training profile for The Legend of Zelda (NES, 1986). Zelda is significantly
   harder than Mario for RL — the game is non-linear, reward signals are
@@ -63,6 +74,25 @@ quarantined_external_knowledge:
   q_triforce_pieces: "0x0671"  # bitfield, 1 bit/fragment; 0xFF = all 8 (opens L9)
   q_ganon_defeated:  "0x0672"  # 0->1 when Ganon dies -- claimed win flag
   q_song:            "0x0609"  # active track: 0x10=ending, 0x02=Ganon fight
+  # Appended 2026-12-17 (external audit Z1/Z5): the LIVE-SHAPING bytes.
+  # These drive ZeldaReward's largest recurring weights (enemy_kill 75,
+  # new_item 80, map_compass 200, magic_key 500) but until this audit
+  # appeared in no quarantine block and carried no provenance tag —
+  # same external class (aldonunez disassembly + Data Crystal), same
+  # UNVERIFIED_EXTERNAL status, same rediscovery_rule as the entries
+  # above. No in-repo measurement exists for any of them. Note on
+  # $0667/$0668: map_compass pays 200 per new bit — if $0667 is the
+  # room/transition byte rather than a compass bitfield, every
+  # bit-gaining screen transition pays as "compass". Zeroing or
+  # differentially verifying these weights is an operator decision
+  # recorded nowhere yet.
+  q_kill_count:      "0x0627"  # claimed monotonic enemy-kill counter (enemy_kill weight)
+  q_b_item:          "0x0656"  # claimed selected B-item index (item_cycle gate)
+  q_inventory_start: "0x0657"  # claimed 16-byte inventory window start, $0657..$0666 (new_item)
+  q_arrows:          "0x0659"  # claimed renewable ammo counter (item_used drain signal only)
+  q_magic_key:       "0x0664"  # claimed magic-key acquisition byte (magic_key 500)
+  q_compass_bits:    "0x0667"  # claimed per-dungeon compass bitfield (map_compass 200/bit)
+  q_map_bits:        "0x0668"  # claimed per-dungeon map bitfield (map_compass 200/bit)
 
 reward_weights:
   # Zelda reward hierarchy, round 4.

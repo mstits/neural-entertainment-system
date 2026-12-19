@@ -93,18 +93,30 @@ def test_select_returns_index_in_range_only():
 
 
 def test_select_marks_tried_arm_redundant():
-    """A bundle whose arms_tried already carries `ortho up` for cv_hall,
-    with the selector again proposing ortho's default mode `up` (the
-    same mode CLAIMS.md:223-242 records as the real trial) ->
-    redundant_with:["ortho"]. A different wall's selection over the
-    same registry (no matching history for THAT wall) reads
-    redundant_with:[].
+    """A bundle whose arms_tried already carries the same knob-space
+    point the selector would propose -> redundant_with:["ortho"]. A
+    different wall's selection over the same registry (no matching
+    history for THAT wall) reads redundant_with:[].
+
+    Updated 2026-12-17 (F11): `_knob_matches` used to say same-mode =
+    same trial regardless of secondary knobs, while proposal.py's
+    refuter said a coarse mode-only history entry is NOT evidence any
+    particular pin-secs point was tried -- two definitions of one LE
+    rule 14 judgment. `_knob_matches` now defers to the refuter's
+    knob-space distance, so a COARSE entry (`{"mode": "up"}` alone, the
+    shape the seeded CLAIMS.md:223-242 record has) no longer marks an
+    ortho selection redundant -- the selector's proposed knobs carry
+    registered secondary values the coarse entry never recorded. A
+    redundant match now requires the entry to cover the same point:
+    either the full knob vector, or an arm with no numeric knobs at
+    all.
 
     Revert-verify: make select_arm ignore bundle["arms_tried"] and
     arm.history entirely (always return redundant_with=[]) -- the first
     assertion below fails.
     """
-    tried = [{"arm": "ortho", "knobs": {"mode": "up"}, "verdict": "FIRED",
+    full_ortho_knobs = dict(ARMS[0].knobs, mode="up")
+    tried = [{"arm": "ortho", "knobs": full_ortho_knobs, "verdict": "FIRED",
               "outcome": "MECHANISM_VALIDATED/PREMISE_STALE",
               "receipt": "CLAIMS.md:223-242"}]
     bundle = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")], arms_tried=tried)
@@ -112,13 +124,36 @@ def test_select_marks_tried_arm_redundant():
     assert ARMS[result["index"]].name == "ortho"
     assert result["redundant_with"] == ["ortho"]
 
-    # ortho's own seeded history (CLAIMS.md:223-242) fires the same way
-    # even when the bundle itself carries no arms_tried -- two
-    # independent sources for the same real fact.
-    bare = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")])
-    assert select_arm(bare, ARMS)["redundant_with"] == ["ortho"]
+    # The coarse mode-only record (the seeded trial's real shape) does
+    # NOT cover the selector's full registered knob vector: same mode,
+    # but nothing was recorded about pin-secs/bias/band, so it is not
+    # evidence this exact point was tried (F11, 2026-12-17).
+    coarse = [{"arm": "ortho", "knobs": {"mode": "up"},
+               "verdict": "FIRED",
+               "outcome": "MECHANISM_VALIDATED/PREMISE_STALE",
+               "receipt": "CLAIMS.md:223-242"}]
+    coarse_bundle = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")],
+                            arms_tried=coarse)
+    assert select_arm(coarse_bundle, ARMS)["redundant_with"] == []
 
-    # A wall with no matching trial history is never marked redundant.
+    # The coarse entry still bites for an arm with NO numeric knobs --
+    # `gate_opener`, whose only knob-space axis is the mode itself:
+    # there the coarse record IS the whole point. (The registry entry
+    # is K0-HALTED and a live peer would be preferred, so the selection
+    # runs against a live stand-in with the same knob shape.)
+    gate_tried = [{"arm": "gate_opener", "knobs": {"mode": "enumerate"}}]
+    gate_bundle = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")],
+                          arms_tried=gate_tried)
+    live_gate = dataclasses.replace(
+        ARMS[2], status="FORGE-PENDING-VALIDATION")
+    reordered = (live_gate, ARMS[0], ARMS[1])  # gate_opener first: it is picked
+    gate_result = select_arm(gate_bundle, reordered)
+    assert reordered[gate_result["index"]].name == "gate_opener"
+    assert gate_result["redundant_with"] == ["gate_opener"]
+
+    # A wall with no matching trial history is never marked redundant:
+    # no arms_tried in the bundle, and the registry's own per-arm
+    # history is wall-scoped, so another wall's selection reads [].
     other = _bundle("some_other_wall", [("KEY_BLIND", "confirmed_by_receipt")])
     assert select_arm(other, ARMS)["redundant_with"] == []
 
@@ -210,3 +245,84 @@ def test_arms_registry_has_no_duplicate_names_and_valid_off_values():
         assert a.off_value == "off"
         assert isinstance(a.wall_classes, tuple) and a.wall_classes
         assert isinstance(a.history, tuple)
+
+
+def test_every_registered_arm_has_a_primary_value():
+    """The `mode` axis is what `_knob_matches` keys redundancy on and
+    what `design_proposals` refuses to manufacture; an arm without a
+    registered primary value leaves `select_arm` emitting knobs with no
+    `mode` in them (redundancy silently never matching) and the
+    designer raising. The audit names the gap.
+
+    Corrupt: drop "gate_opener" from `_DEFAULT_PRIMARY_VALUE` -- this
+    fails on both asserts.
+    """
+    from src.forge.registry import missing_primary_value
+    assert missing_primary_value(ARMS) == []
+    assert audit_violations(ARMS) == []
+
+    # A REGISTERED arm missing its table entry is the gap the audit
+    # names -- "absent from the tuple" is a different condition and
+    # names nothing. (The audit checks table membership per arm, not
+    # tuple coverage; a two-arm registry is not a violation.)
+    stranger = dataclasses.replace(ARMS[0], name="stranger_arm")
+    assert missing_primary_value((stranger,)) == ["stranger_arm"]
+    assert audit_violations((stranger,)) == ["stranger_arm"]
+
+    # An arm absent from the tuple is invisible to the audit by
+    # construction, which is the audit's own scope, not a gap in it.
+    assert missing_primary_value((ARMS[0], ARMS[1])) == []
+    assert audit_violations((ARMS[0], ARMS[1])) == []
+
+
+def test_trailing_segment_span_reads_the_last_segment_only():
+    """`progress.jsonl` is append-mode (solver :9382) and a resumed run
+    restarts `elapsed_s` from ~0 while the file keeps the previous
+    segment's rows: first-to-last across a resume boundary reads hours
+    for a window that is minutes, and the pin-secs knob derived from it
+    would be set from clock time no run spent. The span is the trailing
+    CONTIGUOUS segment's, with the truncation named.
+
+    Corrupt: revert select_arm to the naive `rows[-1] - rows[0]` span --
+    the second assertion here then reads 3540.0 and the knob is set
+    from a window no run actually lived.
+    """
+    from src.forge.registry import trailing_segment_span
+
+    # Monotone series: unchanged, and nothing truncated.
+    span, truncated = trailing_segment_span(
+        [{"elapsed_s": 60}, {"elapsed_s": 3601}])
+    assert (span, truncated) == (3541.0, False)
+
+    # A resume boundary inside the window: the trailing segment's span.
+    rows = ([{"elapsed_s": 60 + s} for s in range(0, 3600, 60)]
+            + [{"elapsed_s": 5}, {"elapsed_s": 65}, {"elapsed_s": 125}])
+    span, truncated = trailing_segment_span(rows)
+    assert (span, truncated) == (120.0, True)
+
+    # The boundary reason code surfaces in the selection.
+    bundle = _bundle("cv_hall", [("KEY_BLIND", "confirmed_by_receipt")],
+                     cell_rate_rows=rows)
+    result = select_arm(bundle, ARMS)
+    assert result["knobs"]["--ortho-pin-secs"] == 120.0
+    assert "cell_rate_span_is_trailing_segment" in result["reason_codes"]
+
+    # Degenerate inputs stay honest: no stamps, no span, no knob.
+    span, truncated = trailing_segment_span(
+        [{"elapsed_s": None}, {"cells": 3}])
+    assert span is None and truncated is False
+    assert trailing_segment_span([{"elapsed_s": 5}]) == (None, False)
+
+    # A HOLE (null/missing elapsed_s) mid-window is a boundary the
+    # contiguous run cannot be proven across -- it truncates the span
+    # instead of crashing the comparison the old scan would have
+    # raised (int < None).
+    span, truncated = trailing_segment_span(
+        [{"elapsed_s": 60}, {"elapsed_s": None}, {"elapsed_s": 120}])
+    assert (span, truncated) == (0.0, True)
+    span, truncated = trailing_segment_span(
+        [{"elapsed_s": 60}, {"elapsed_s": 120}, None, {"elapsed_s": 180}])
+    assert (span, truncated) == (0.0, True)
+    # The last row itself unstamped is the pre-existing honest None.
+    assert trailing_segment_span(
+        [{"elapsed_s": 60}, {"elapsed_s": None}]) == (None, False)

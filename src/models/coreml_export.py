@@ -100,11 +100,20 @@ def maybe_export(
     num_actions: int,
     frame_stack: int = 4,
     frame_size: int = 84,
+    encoder: str = "nature_dqn",
+    use_layernorm: bool = True,
 ) -> Optional[Path]:
     """Convert `network` to Core ML and save to `save_path`, isolated in
     a subprocess so coremltools's MLIR context is freed when the worker
     exits. Returns the Path on success, None on failure. Failure is
     logged at warning level — never raises.
+
+    `encoder` / `use_layernorm` must match the architecture `network`'s
+    state_dict was trained under — the worker REBUILDS the net from
+    scratch (default `nature_dqn`) and loads the state dict into it, so
+    an IMPALA state dict loaded into a default-architecture worker is a
+    state-dict RuntimeError, not an export. Callers must thread these
+    from the live network (`net.encoder_kind` / `net.use_layernorm`).
 
     Why subprocess: `coremltools.convert` instantiates an MLIRContext
     that loads ~100 dialects/types and allocates ~2 GB the first time it
@@ -141,12 +150,12 @@ def maybe_export(
             "from src.models.policy_network import PolicyNetwork\n"
             "from src.models.coreml_export import _convert_in_process\n"
             "from pathlib import Path\n"
-            f"net = PolicyNetwork(num_actions={num_actions}, frame_stack={frame_stack}, frame_size={frame_size})\n"
+            f"net = PolicyNetwork(num_actions={num_actions}, frame_stack={frame_stack}, frame_size={frame_size}, encoder={encoder!r}, use_layernorm={use_layernorm!r})\n"
             f"net.load_state_dict(torch.load({str(weights_path)!r}, map_location='cpu'))\n"
             f"_convert_in_process(net, Path({str(save_path)!r}), {frame_stack}, {frame_size})\n"
         )
         try:
-            subprocess.run(
+            proc = subprocess.run(
                 [sys.executable, "-c", worker],
                 check=False,
                 timeout=120.0,
@@ -160,6 +169,18 @@ def maybe_export(
         except Exception as exc:
             log.warning("CoreML export subprocess failed: %s", exc)
             return None
+        # The worker's failures (import error, state-dict mismatch — e.g.
+        # an IMPALA state dict if a caller forgot to thread `encoder`,
+        # conversion error) used to be silently discarded with the
+        # captured output, so an export that produced nothing looked
+        # identical to one that never ran. Surface the tail on failure.
+        if proc.returncode != 0:
+            stderr_tail = (proc.stderr or "").strip().splitlines()[-5:]
+            log.warning(
+                "CoreML export worker exited %d: %s",
+                proc.returncode,
+                " | ".join(stderr_tail) or "(no stderr)",
+            )
         if save_path.exists():
             return save_path
         return None

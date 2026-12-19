@@ -487,8 +487,22 @@ def test_the_shipped_confluence_profiles_stay_on_the_default_path() -> None:
     for name, (prof, cl) in found.items():
         for knob in ("apu_weight", "apu"):
             assert knob not in cl, f"{name} silently opted into {knob}"
+        # 2026-12-17 (P1, Rule 2 fail-closed): a confluence profile whose
+        # null fire-rates are unmeasured fails CLOSED at launch — UNFIREABLE
+        # with the gap named — until its nulls are measured and banked under
+        # solve.null_rates. A measured profile must still reach its own bar.
+        # The third state the old assertion permitted — silent, unmeasured,
+        # "fireable" — may not come back. Same contract as the twin sweep in
+        # tests/test_confluence_v2.py.
         r = clear_reachability(prof)
-        assert r.ok, f"{name} declares a hook that cannot fire: {r.reason}"
+        measured = bool((prof.get("solve") or {}).get("null_rates"))
+        if measured:
+            assert r.ok, f"{name} is measured and must fire: {r.reason}"
+        else:
+            assert not r.ok, (
+                f"{name} declares a hook that cannot fire: {r.reason}")
+            assert "UNMEASURED, IGNORED" in r.reason, (
+                f"{name}: the fail-closed refusal must name the gap")
 
 
 class _PoolWithApu:

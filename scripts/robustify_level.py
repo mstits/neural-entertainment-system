@@ -370,16 +370,22 @@ def bc_round(net, pol, pool, bitmasks, blob, demos, args, device, reward_fn,
     hybrid path — while an exact single-trajectory replay is feasible by
     construction in a deterministic env (modulo observation aliasing)."""
     pre = {k: v.detach().clone() for k, v in net.state_dict().items()}
+    # 2026-12-18 (MR2): acceptance threshold. The old `rate > 0` rule let
+    # a single lucky rollout (1 of the default 3 eval episodes) weld a
+    # rung; --min-accept-rate (default 0.667) requires a supermajority of
+    # episodes to clear. getattr keeps bc_round callable with minimal
+    # namespace objects (distill_level.py imports this module).
+    min_rate = getattr(args, "min_accept_rate", 0.667)
     rate, sd = _bc_fit(net, pol, pool, bitmasks, blob, demos, args, device,
                        reward_fn, tag=tag)
-    if rate > 0:
+    if rate >= min_rate:
         return rate, sd
     for i, d in enumerate(demos):
         net.load_state_dict(pre)
         rate, sd = _bc_fit(net, pol, pool, bitmasks, blob, [d], args, device,
                            reward_fn, tag=f"{tag}:solo{i}",
                            epochs=args.bc_epochs + 200)
-        if rate > 0:
+        if rate >= min_rate:
             return rate, sd
     net.load_state_dict(pre)
     return 0.0, None
@@ -424,10 +430,41 @@ def main() -> int:
                     help="Segment weld: success = reaching this global x "
                          "alive (instead of clearing the level). For "
                          "gx-keyed intra-level routing front halves.")
-    ap.add_argument("--accept-sticky", type=float, default=0.0,
+    # 2026-12-18 (MR3): the abort below is the fix for vacuous segment
+    # welds; this flag is the explicit-only escape hatch for re-welding
+    # a rung that legitimately sits past the segment boundary.
+    ap.add_argument("--allow-past-success-gx", action="store_true",
+                    help="Permit a rung whose global x is already at or "
+                         "past --success-gx. WITHOUT this flag such a "
+                         "rung aborts the run: every episode would "
+                         "'clear' instantly at rate 1.0 having tested "
+                         "nothing, and accepting it would record a "
+                         "vacuous 1.0 in the checkpoint's provenance.")
+    # 2026-12-18 (MR1): default flipped 0.0 -> 0.25. greedy_rate()'s own
+    # docstring below records greedy-acceptance as the documented stall
+    # cause ("a rung is only welded when the policy is genuinely
+    # sticky-robust there, not merely greedy-competent"), yet the old
+    # default accepted on pure argmax. 0.25 is the blessed value every
+    # runbook/receipt actually runs with (docs/receipts/substrate/*.json
+    # sticky_prob=0.25, decision_memo_2026-07-17.md's --sticky-prob 0.25
+    # weld launches, and scripts/distill_level.py's --accept-sticky
+    # default of 0.25). The old greedy-acceptance behavior stays
+    # reachable by passing --accept-sticky 0 explicitly.
+    ap.add_argument("--accept-sticky", type=float, default=0.25,
                     help="Evaluate rung ACCEPTANCE under this sticky "
                          "prob (match the honest gate) instead of argmax "
-                         "— welds only sticky-robust rungs.")
+                         "— welds only sticky-robust rungs. 0 restores "
+                         "the old greedy-acceptance behavior.")
+    # 2026-12-18 (MR2): supermajority acceptance. The old rule accepted
+    # any clone with rate > 0 over --eval-episodes (default 3), so a
+    # single lucky rollout welded a rung that was 1/3 sticky-robust at
+    # best. Default 0.667 requires 2-of-3 at the default eval count.
+    ap.add_argument("--min-accept-rate", type=float, default=0.667,
+                    help="Minimum acceptance clear rate (fraction of "
+                         "--eval-episodes that must clear) for a BC "
+                         "clone to weld a rung. 0.667 = 2 of the default "
+                         "3 episodes; 0 restores the old any-clear "
+                         "acceptance.")
     ap.add_argument("--sticky-prob", type=float, default=0.0,
                     help="Match the training noise model during collection: "
                          "repeat the previous action with this probability "
@@ -469,6 +506,14 @@ def main() -> int:
         ss = args.start_state or profile.get("start_state_path")
         rungs = [("entry", Path(ss).read_bytes() if ss else None)]
 
+    # 2026-12-18 (MR4): the acceptance eval's true mode is recorded so the
+    # checkpoint is self-describing — before this, save() wrote every
+    # acceptance rate under "greedy_rate" even when acceptance ran under
+    # sticky sampling (--accept-sticky > 0), mislabeling a sticky rate as
+    # a greedy one. "greedy_rate" is kept verbatim for checkpoint-compat
+    # with existing readers; read "accept_mode" to know what it measured.
+    accept_mode = "sample" if args.accept_sticky > 0.0 else "greedy"
+
     def save(rate: float, welded: list) -> None:
         out = dict(sd)
         out["net_state_dict"] = {
@@ -476,7 +521,11 @@ def main() -> int:
         }
         out["robustified"] = {
             "source": args.checkpoint,
-            "greedy_rate": rate,
+            "greedy_rate": rate,  # compat: the acceptance rate, whatever
+                                  # mode produced it (see accept_mode)
+            "accept_mode": accept_mode,
+            "accept_sticky": args.accept_sticky,
+            "min_accept_rate": getattr(args, "min_accept_rate", 0.667),
             "ladder": bool(args.ladder),
             "welded_rungs": list(welded),
         }
@@ -494,6 +543,23 @@ def main() -> int:
         _rung_i += 1
         rung_gx = blob_gx(pool, blob) if blob is not None else 0
         print(f"=== {name} (gx={rung_gx}) ===", flush=True)
+        # 2026-12-18 (MR3): rung_gx was computed and printed here but
+        # never compared to --success-gx, so a rung at/after the segment
+        # boundary "cleared" every episode instantly (run_episode returns
+        # 'clear' the moment _gx >= success_gx) and the weld recorded a
+        # vacuous 1.0 that tested nothing. Abort BEFORE any acceptance;
+        # --allow-past-success-gx is the explicit opt-out.
+        if (args.success_gx and rung_gx >= args.success_gx
+                and not args.allow_past_success_gx):
+            print(f"FAIL: {name} starts at gx={rung_gx}, already at/past "
+                  f"--success-gx {args.success_gx}; every episode would "
+                  f"clear instantly and acceptance would record a vacuous "
+                  f"1.0. Move the rung before the boundary or pass "
+                  f"--allow-past-success-gx to override.",
+                  file=sys.stderr, flush=True)
+            pool.shutdown()
+            cpool.shutdown()
+            return 3
         # Dynamic argmax handover at the welded-basin edge: explore only the
         # NEW gap (this rung -> the shallowest welded rung), then let the
         # already-welded greedy finish. A static --greedy-after-gx (or none)

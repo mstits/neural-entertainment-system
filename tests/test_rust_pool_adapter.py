@@ -496,6 +496,41 @@ def test_unstarted_pool_noops() -> None:
     assert p._pace_multiplier == 1.0
 
 
+def test_save_worker_state_has_no_timeout_parameter() -> None:
+    """nes_core.Pool.save_worker_state takes only worker_id and runs
+    sequentially on the calling thread — no wall-clock bound is
+    implementable over that API. The old `timeout=5.0` default was dead
+    and trainer.py believed a 5s guarantee existed; the signature must
+    not advertise one (2026-12 audit)."""
+    import inspect
+
+    params = inspect.signature(RustPool.save_worker_state).parameters
+    assert "timeout" not in params
+
+
+def test_num_dead_only_swallows_stale_build_attribute_error() -> None:
+    """num_dead reports 0 ONLY for a stale .so missing the property;
+    any other failure must raise so the persistently-re-panicking-
+    worker signal this property exists to surface isn't muted."""
+    class StaleInner(FakeInner):
+        def __getattribute__(self, name):
+            if name == "num_dead":
+                raise AttributeError(name)
+            return super().__getattribute__(name)
+
+    p, _ = _pool(num_workers=1, inner=StaleInner(1))
+    assert p.num_dead == 0
+
+    class BrokenInner(FakeInner):
+        @property
+        def num_dead(self):
+            raise RuntimeError("ffi blew up")
+
+    p2, _ = _pool(num_workers=1, inner=BrokenInner(1))
+    with pytest.raises(RuntimeError):
+        p2.num_dead
+
+
 # ---------------------------------------------------------------------------
 # Part 7 — trainer wiring: mixer-mode -> pace/audio mapping, pace knob
 # ---------------------------------------------------------------------------
@@ -739,3 +774,50 @@ def test_done_worker_frame_not_black_end_to_end() -> None:
         assert p._last_frames == {} or p._last_frames.get(0) is not last
     finally:
         p.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# Part 5 — done-worker frame caching (L7, 2026-12-17)
+# ---------------------------------------------------------------------------
+
+
+def test_done_worker_full_shape_zero_frame_keeps_last_live_frame() -> None:
+    """A dead worker can ship a FULL-SHAPE all-zero frame, not only the
+    (1,1,3) sentinel. That used to pass the _FRAME_SHAPE check and
+    evict the cached last live frame — the spectator tile went black
+    and stayed black. Only non-done frames may enter the cache; a done
+    worker is served its cached live frame."""
+    p, _ = _pool(num_workers=1)
+    live = np.full(_FRAME_SHAPE, 7, dtype=np.uint8)
+    black = np.zeros(_FRAME_SHAPE, dtype=np.uint8)
+
+    # Step 1: worker alive, ships its live frame -> cached.
+    r = p._materialize([(live, _PP_SKIP_SINGLETON, b"\x00" * 8, False)])
+    assert r[0].frame is live
+    assert p._last_frames[0] is live
+
+    # Step 2: worker done, Rust ships the full-shape zero frame.
+    r = p._materialize([(black, _PP_SKIP_SINGLETON, b"\x00" * 8, True)])
+    assert r[0].frame is live, "done worker must keep its last live frame"
+    assert p._last_frames[0] is live, "a done frame must never enter the cache"
+
+
+def test_done_worker_sentinel_still_served_from_cache() -> None:
+    """The original (1,1,3)/0-length sentinel path keeps working under
+    the done-gate."""
+    p, _ = _pool(num_workers=1)
+    live = np.full(_FRAME_SHAPE, 9, dtype=np.uint8)
+    p._materialize([(live, _PP_SKIP_SINGLETON, b"\x00" * 8, False)])
+    r = p._materialize([(np.zeros((1, 1, 3), np.uint8),
+                         _PP_SKIP_SINGLETON, b"\x00" * 8, True)])
+    assert r[0].frame is live
+
+
+def test_done_worker_without_cache_keeps_its_raw_frame() -> None:
+    """Headless/no-cache case (e.g. first step after reset with an
+    immediately-done worker): nothing cached, so the raw slot frame
+    must pass through rather than crash on a missing key."""
+    p, _ = _pool(num_workers=1)
+    black = np.zeros(_FRAME_SHAPE, dtype=np.uint8)
+    r = p._materialize([(black, _PP_SKIP_SINGLETON, b"\x00" * 8, True)])
+    assert r[0].frame is black

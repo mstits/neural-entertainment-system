@@ -20,6 +20,11 @@ PRE-REGISTERED GATE (written before the sweep runs, per CLAIMS.md):
   counts as a FAILURE, not as a skip. "Cannot be checked" and "passes"
   are different states and this gate will not merge them.
 
+  (2026-12-18: nor will it pass on an empty result. UNSCORABLE was never
+  a pass, but a corpus that was 100% UNSCORABLE used to return True from
+  `evaluate_gate` anyway. Now fewer than `--min-scored` scored tapes
+  (PASS+FAIL, default floor 1) fails the gate as NOT EVALUABLE.)
+
 HONESTY ABOUT THE PREDICATE. Verification uses `make_game(profile)` and
 that game's own `is_clear` / `level_key` — the identical predicate the
 solver used to declare the clear in the first place. It is deliberately
@@ -33,6 +38,16 @@ fail for reasons that are not the tape's fault, so the report records
 both hashes per tape and flags mismatches separately from failures.
 That distinction is the whole reason this sweep gates the DMC/ASM `.so`
 migration rather than the other way round.
+
+(2026-12-18: the two sentences above used to describe a comparison that
+did not exist — `core_match` was declared and never written, and the
+replaying hash came from a hardcoded .venv path whose miss produced a
+silent null. Now: the replaying core is hashed ONCE at startup via the
+same resolution `go_explore_solve._core_build_id` used to stamp the
+tapes; a hash that cannot be computed is a loud stderr warning plus an
+explicit `replaying_core_sha16: null` and a `core_hash_error` field;
+every verdict carries `core_match`; and the gate line reports "N tapes
+with core mismatch" separately from failures.)
 
 The emulator import is lazy (inside `main`), matching
 scripts/hazard_collect.py, so every bookkeeping function here is
@@ -100,8 +115,17 @@ def discover_tapes(pattern: str, root: Path = REPO) -> list[Path]:
     swept as if they were live claims.
     """
     hits = [Path(p) for p in globmod.glob(str(root / pattern), recursive=True)]
-    return sorted(p for p in hits if "INVALID" not in str(p)
-                  and "quarantine" not in str(p).lower())
+    kept = [p for p in hits if "INVALID" not in str(p)
+            and "quarantine" not in str(p).lower()]
+    # 2026-12-18: the name-rule exclusion used to be silent, so an
+    # over-broad quarantine dir or a glob that swept quarantined copies
+    # silently shrank the corpus and the gate ran on fewer tapes than
+    # anyone believed. Scoping is now one visible summary line.
+    excluded = len(hits) - len(kept)
+    if excluded:
+        print(f"excluded {excluded} path(s) by the INVALID/quarantine "
+              f"name rule")
+    return sorted(kept)
 
 
 def read_tape(path: Path, root: Path = REPO) -> TapeSpec:
@@ -409,35 +433,122 @@ def resolve_start_key(spec: TapeSpec) -> tuple | None:
 
 
 def evaluate_gate(verdicts: Sequence[Verdict],
-                  known_bad: Sequence[str] = KNOWN_BAD) -> tuple[bool, str]:
-    """The pre-registered gate. ERROR counts as failure, never as a skip."""
+                  known_bad: Sequence[str] = KNOWN_BAD,
+                  min_scored: int = 1) -> tuple[bool, str]:
+    """The pre-registered gate. ERROR counts as failure, never as a skip.
+
+    2026-12-18, two sharpenings:
+
+    UNSCORABLE is not a pass either. This used to return `not new`, so a
+    corpus that was 100% UNSCORABLE — nothing verified at all — passed
+    the gate. Now a floor applies: fewer than `min_scored` scored tapes
+    (PASS + FAIL) and the gate fails as NOT EVALUABLE with an explicit
+    message instead of a silent pass on zero verified tapes.
+
+    Core provenance mismatches are counted into the gate line but never
+    into the pass/fail decision — they flag "the failure may not be the
+    tape's fault", which is a different finding from a failed tape.
+    """
     kb = set(known_bad)
     unscorable = [v for v in verdicts if v.status == "UNSCORABLE"]
     failed = [v for v in verdicts if v.status in ("FAIL", "ERROR")]
+    fail_only = [v for v in verdicts if v.status == "FAIL"]
     new = [v for v in failed if v.tape not in kb]
     known_hit = [v for v in failed if v.tape in kb]
     passed = len(verdicts) - len(failed) - len(unscorable)
+    # Scored = tapes actually JUDGED (PASS + FAIL). ERROR is a failure for
+    # the pass/fail decision but is NOT a score — counting it here would let
+    # an all-ERROR corpus clear the floor without a single verified tape.
+    scored = passed + len(fail_only)
+    mismatch = [v for v in verdicts if v.core_match is False]
     msg = (f"{passed}/{len(verdicts)} replay; "
            f"{len(unscorable)} UNSCORABLE (root already satisfies the "
            f"predicate); "
            f"{len(known_hit)} known-bad reproduced as bad; "
-           f"{len(new)} NEW failure(s)")
+           f"{len(new)} NEW failure(s); "
+           f"{len(mismatch)} tape(s) with core mismatch")
     if new:
         msg += ": " + ", ".join(v.tape for v in new[:6])
+    if scored < min_scored:
+        return False, (f"GATE NOT EVALUABLE: only {scored} scored tape(s) "
+                       f"(PASS+FAIL; floor --min-scored={min_scored}). "
+                       "Nothing was verified; a silent pass is not "
+                       "available. " + msg)
     return (not new), msg
 
 
+def attach_core_match(verdicts: Sequence[Verdict],
+                      specs: Sequence[TapeSpec],
+                      replaying_sha16: Optional[str]) -> None:
+    """Populate `Verdict.core_match` for EVERY verdict (2026-12-18).
+
+    Until now `core_match` was declared on the dataclass and never written
+    anywhere — the report claimed a per-tape provenance comparison that
+    never ran. The rule:
+
+      replaying hash unknown        -> None (NOT evaluated; never guessed)
+      tape records no core hash     -> True (nothing to disagree with)
+      otherwise                     -> equality
+
+    Runs after the sweep loop so ERROR verdicts (which never reach the
+    trace) carry the flag too — provenance is a property of the tape, not
+    of whether its replay got far enough to be scored.
+    """
+    by_tape = {s.tape: s.core_sha16 for s in specs}
+    for v in verdicts:
+        if replaying_sha16 is None:
+            v.core_match = None
+            continue
+        tape_sha = by_tape.get(v.tape)
+        v.core_match = (True if tape_sha is None
+                        else tape_sha == replaying_sha16)
+
+
+def replaying_core_hash() -> tuple[Optional[str], Optional[str]]:
+    """Hash the nes_core binary THIS process would replay with.
+
+    Mirrors `go_explore_solve._core_build_id`'s resolution exactly — that
+    is the function that stamped `hw_provenance.nes_core.sha256_16` onto
+    the tapes, so only the same resolution is comparable against them.
+    (The previous hardcoded `.venv/lib/python3.11/.../nes_core.abi3.so`
+    path silently missed on any layout change and the banked report carried
+    `replaying_core_sha16: null` forever without a word.)
+
+    Returns (sha16, error); exactly one side is None. A None sha16 is
+    NEVER silent — `main` warns loudly on stderr and the report records
+    the error in `core_hash_error`.
+
+    Lazy `import nes_core` per the module's import discipline: this is an
+    emulator-adjacent function, called only from `main`.
+    """
+    try:
+        import nes_core
+        so = Path(nes_core.__file__).with_name("nes_core.abi3.so")
+        if not so.exists():
+            so = Path(nes_core.nes_core.__file__)
+        return hashlib.sha256(so.read_bytes()).hexdigest()[:16], None
+    except Exception as e:   # noqa: BLE001 — any failure must be reportable
+        return None, f"{type(e).__name__}: {e}"
+
+
 def build_report(verdicts: Sequence[Verdict], stamp: str,
-                 core_sha16: Optional[str] = None) -> dict:
-    ok, msg = evaluate_gate(verdicts)
+                 core_sha16: Optional[str] = None,
+                 core_hash_error: Optional[str] = None,
+                 min_scored: int = 1) -> dict:
+    ok, msg = evaluate_gate(verdicts, min_scored=min_scored)
     counts: dict[str, int] = {}
     for v in verdicts:
         counts[v.status] = counts.get(v.status, 0) + 1
     return {
         "stamp": stamp,
+        # Explicit null when the hash could not be computed — paired with
+        # core_hash_error so "unknown" is a stated state, never a quiet one
+        # (2026-12-18; the banked report carried a bare null silently).
         "replaying_core_sha16": core_sha16,
+        "core_hash_error": core_hash_error,
         "n_tapes": len(verdicts),
         "counts": counts,
+        "n_core_mismatch": sum(1 for v in verdicts if v.core_match is False),
         "gate_passed": ok,
         "gate_message": msg,
         "known_bad": list(KNOWN_BAD),
@@ -459,6 +570,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=4,
                     help="pool workers; keep low while a campaign runs")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--min-scored", type=int, default=1,
+                    help="floor of scored tapes (PASS+FAIL) below which the "
+                         "gate fails as NOT EVALUABLE instead of passing on "
+                         "zero verified tapes (added 2026-12-18)")
     ap.add_argument("--stamp", default="unstamped",
                     help="caller-supplied timestamp (kept out of the code "
                          "so the report is reproducible)")
@@ -491,6 +606,19 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.go_explore_solve import make_game
     import numpy as np
 
+    # BINARY PROVENANCE, once, up front (2026-12-18): hash the replaying
+    # core via the same resolution the solver used to stamp the tapes. A
+    # failure here is a LOUD warning and an explicit null in the report —
+    # it used to be a silent null, and the banked 310-tape report carried
+    # one without a word.
+    replaying_sha, core_hash_error = replaying_core_hash()
+    if replaying_sha is None:
+        sys.stderr.write(
+            "[replay_sweep] WARNING: could not hash the replaying nes_core "
+            f"({core_hash_error}). core_match is 'not evaluated' for every "
+            "tape and the report carries replaying_core_sha16: null — the "
+            "provenance check is BLIND for this run, not passing.\n")
+
     index = build_consumer_index()
     specs = [resolve_profile(s_, index) for s_ in specs]
     specs = [resolve_from_siblings(s_, sibling_profiles(specs))
@@ -501,6 +629,19 @@ def main(argv: list[str] | None = None) -> int:
         problems = spec_problems(spec)
         if problems:
             verdicts.append(Verdict(spec.tape, "ERROR", "; ".join(problems)))
+            continue
+        # 2026-12-18: the start_wd check used to sit AFTER the replay, so a
+        # tape missing the field burned a full emulator replay before
+        # ERRORing on a fact readable from the json alone. Ask first.
+        try:
+            start_key = resolve_start_key(spec)
+        except Exception as e:
+            verdicts.append(Verdict(spec.tape, "ERROR",
+                                    f"start_wd unusable: {e}"))
+            continue
+        if start_key is None:
+            verdicts.append(Verdict(spec.tape, "ERROR",
+                                    "start_wd not recorded"))
             continue
         try:
             profile = yaml.safe_load((REPO / spec.profile).read_text())
@@ -519,14 +660,9 @@ def main(argv: list[str] | None = None) -> int:
             game = make_game(profile)
             root = load_root(REPO / spec.root_state, hw_flags)
             actions = np.load(REPO / spec.actions, allow_pickle=False)
-            start_key = resolve_start_key(spec)
             with TapePlayer(rom=rom, bitmasks=bitmasks,
                             frame_skip=frame_skip, hw_flags=hw_flags) as pl:
                 rams = [ram for _step, ram in pl.play(root, actions)]
-            if start_key is None:
-                verdicts.append(Verdict(spec.tape, "ERROR",
-                                        "start_wd not recorded"))
-                continue
             verdicts.append(verify_ram_trace(
                 rams, spec, clear_predicate(game, start_key)))
         except BaseException as e:   # noqa: BLE001 — see below
@@ -545,10 +681,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {verdicts[-1].status:5s} {verdicts[-1].tape}"
               f"  {verdicts[-1].reason[:70]}", flush=True)
 
+    # 2026-12-18: populate core_match on every verdict (PASS/FAIL/ERROR/
+    # UNSCORABLE alike) before the report — the comparison this sweep
+    # documents now actually runs.
+    attach_core_match(verdicts, specs, replaying_sha)
     report = build_report(verdicts, stamp=args.stamp,
-                          core_sha16=sha256_16(
-                              REPO / ".venv/lib/python3.11/site-packages/"
-                              "nes_core.abi3.so"))
+                          core_sha16=replaying_sha,
+                          core_hash_error=core_hash_error,
+                          min_scored=args.min_scored)
     out = REPO / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n")

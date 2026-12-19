@@ -67,8 +67,19 @@ impl Mapper for Mapper7 {
             let idx = (address & 0x1FFF) as usize % self.cartridge.prg_ram.len();
             self.cartridge.prg_ram[idx] = value;
         } else if address >= 0x8000 {
-            self.prg_rom_bank = value & 0x07;
-            self.cartridge.mirroring = if value & 0x10 == 0 {
+            // FIXED 2026-12-17 (F9 audit): AxROM has the same PRG data
+            // bus conflict as UxROM — the 32 KB bank register latches
+            // `written_value & rom_byte_at_address`, not the written
+            // value alone; both bank bits (0-2) and the mirroring bit
+            // (4) come off the conflicted value. Receipted mapper-7
+            // titles write precomputed bytes through plain stores (the
+            // written value ANDed with the ROM byte equals itself), so
+            // no receipted path changes; RMW-style banking now matches
+            // hardware.
+            let conflict_byte = self.read_prg_rom(address);
+            let effective = value & conflict_byte;
+            self.prg_rom_bank = effective & 0x07;
+            self.cartridge.mirroring = if effective & 0x10 == 0 {
                 Mirroring::OneScreenLower
             } else {
                 Mirroring::OneScreenUpper
@@ -134,6 +145,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -142,8 +154,14 @@ mod tests {
     }
 
     // Stamp byte 0 of every 32 KB PRG bank with a distinct marker.
+    // F9 (2026-12-17): the rest of the ROM is filled with 0xFF so a
+    // bank-register write through any non-marker address is
+    // conflict-free (effective = value & 0xFF == value) — the same
+    // discipline the receipted games use. Tests that want to observe
+    // the conflict itself write at $8000, where the marker byte sits.
     fn stamp_prg32_banks(cart: &mut Cartridge) {
         let banks32 = cart.prg_rom.len() / 0x8000;
+        cart.prg_rom.iter_mut().for_each(|b| *b = 0xFF);
         for b in 0..banks32 {
             cart.prg_rom[b * 0x8000] = 0xA0 + b as u8;
         }
@@ -155,11 +173,13 @@ mod tests {
         let mut cart = test_cart(16, 1); // 256 KB = 8 x 32 KB banks
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0);
+        // register writes go through $8001, where the 0xFF fill makes the
+        // F9 bus conflict a no-op (same discipline as the receipted games)
+        m.prg_write_byte(0x8001, 0);
         assert_eq!(m.prg_read_byte(0x8000), 0xA0);
-        m.prg_write_byte(0x8000, 5);
+        m.prg_write_byte(0x8001, 5);
         assert_eq!(m.prg_read_byte(0x8000), 0xA5);
-        m.prg_write_byte(0x8000, 7);
+        m.prg_write_byte(0x8001, 7);
         assert_eq!(m.prg_read_byte(0x8000), 0xA7);
     }
 
@@ -170,7 +190,7 @@ mod tests {
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
         // 0x15 = 0b10101 => bank bits = 5, mirror bit (0x10) also set
-        m.prg_write_byte(0x8000, 0x15);
+        m.prg_write_byte(0x8001, 0x15);
         assert_eq!(m.prg_read_byte(0x8000), 0xA5);
     }
 
@@ -181,7 +201,7 @@ mod tests {
         let mut cart = test_cart(8, 1); // 128 KB = 4 x 32 KB banks
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 3); // highest in-range bank
+        m.prg_write_byte(0x8001, 3); // highest in-range bank
         assert_eq!(m.prg_read_byte(0x8000), 0xA3);
     }
 
@@ -194,27 +214,29 @@ mod tests {
         let mut cart = test_cart(8, 1); // 128 KB = 4 x 32 KB banks
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 6); // 6 & 0x07 == 6, 6 % 4 == 2
+        m.prg_write_byte(0x8001, 6); // 6 & 0x07 == 6, 6 % 4 == 2
         assert_eq!(m.prg_read_byte(0x8000), 0xA2);
-        m.prg_write_byte(0x8000, 5); // 5 % 4 == 1
+        m.prg_write_byte(0x8001, 5); // 5 % 4 == 1
         assert_eq!(m.prg_read_byte(0x8000), 0xA1);
     }
 
     // Bit 4 clear selects the single-screen lower nametable.
     #[test]
     fn axrom_mirroring_lower() {
-        let cart = test_cart(16, 1);
+        let mut cart = test_cart(16, 1);
+        stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0x00);
+        m.prg_write_byte(0x8001, 0x00);
         assert_eq!(m.mirroring(), Mirroring::OneScreenLower);
     }
 
     // Bit 4 set selects the single-screen upper nametable.
     #[test]
     fn axrom_mirroring_upper() {
-        let cart = test_cart(16, 1);
+        let mut cart = test_cart(16, 1);
+        stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0x10);
+        m.prg_write_byte(0x8001, 0x10);
         assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
     }
 
@@ -236,7 +258,7 @@ mod tests {
         cart.default_mirroring = Mirroring::OneScreenLower;
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0x13); // bank 3, upper mirror
+        m.prg_write_byte(0x8001, 0x13); // bank 3, upper mirror
         assert_eq!(m.prg_read_byte(0x8000), 0xA3);
         assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
         m.reset();
@@ -250,13 +272,43 @@ mod tests {
         let mut cart = test_cart(16, 1);
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0x14); // bank 4, upper mirror
+        m.prg_write_byte(0x8001, 0x14); // bank 4, upper mirror
         let snap = m.get_state();
-        m.prg_write_byte(0x8000, 0x01); // bank 1, lower mirror
+        m.prg_write_byte(0x8001, 0x01); // bank 1, lower mirror
         assert_eq!(m.prg_read_byte(0x8000), 0xA1);
         assert_eq!(m.mirroring(), Mirroring::OneScreenLower);
         m.apply_state(&snap);
         assert_eq!(m.prg_read_byte(0x8000), 0xA4);
         assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
+    }
+
+    // F9 (audit 2026-12-17): AxROM bank writes take the bus-conflict
+    // AND — $8000 = 0x05 over a ROM byte 0xFA latches 0x00 (bank 0,
+    // mirroring bit clear). Both the bank bits and the mirroring bit
+    // come off the conflicted value.
+    #[test]
+    fn axrom_bank_write_takes_bus_conflict_value() {
+        let mut cart = test_cart(16, 1);
+        stamp_prg32_banks(&mut cart);
+        cart.prg_rom[0] = 0xFA; // byte physically at $8000 (32 KB bank 0)
+        let mut m = Mapper7::new(cart);
+        m.prg_write_byte(0x8000, 0x05);
+        // 0x05 & 0xFA == 0x00: bank bits latch 0; $8000 reads bank 0's
+        // overwritten byte 0xFA (bank 5 would read its 0xA5 marker).
+        assert_eq!(m.prg_rom_bank, 0, "0x05 & 0xFA must latch 32 KB bank 0");
+        assert_eq!(m.prg_read_byte(0x8000), 0xFA);
+        assert_eq!(
+            m.mirroring(), Mirroring::OneScreenLower,
+            "mirroring bit 4 of the conflicted value (0x00) is clear"
+        );
+        // Conflict-free write (ROM byte 0xFF) is unchanged behavior.
+        let mut cart2 = test_cart(16, 1);
+        stamp_prg32_banks(&mut cart2);
+        cart2.prg_rom[0] = 0xFF; // conflict-free byte at the write address
+        let mut m2 = Mapper7::new(cart2);
+        m2.prg_write_byte(0x8000, 0x15);
+        assert_eq!(m2.prg_rom_bank, 5);
+        assert_eq!(m2.prg_read_byte(0x8000), 0xA5);
+        assert_eq!(m2.mirroring(), Mirroring::OneScreenUpper);
     }
 }
