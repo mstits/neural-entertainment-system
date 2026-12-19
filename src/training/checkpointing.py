@@ -45,6 +45,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import torch
+
 
 log = logging.getLogger(__name__)
 
@@ -78,21 +80,129 @@ def _salted_tmp_path(path: Path) -> Path:
     )
 
 
+def _population_all_finite(population) -> tuple[bool, str]:
+    """True when every genome's state_dict carries only finite floats.
+
+    Returns (ok, reason) where reason names the first offending
+    genome/parameter -- empty string when ok.
+    """
+    for gi, g in enumerate(population):
+        sd = getattr(g, "state_dict", None)
+        if not sd:
+            continue
+        for key, v in sd.items():
+            if torch.is_tensor(v) and v.is_floating_point() \
+                    and not bool(torch.isfinite(v).all()):
+                return False, f"genome index {gi} parameter {key!r}"
+    return True, ""
+
+
+def _trainer_state_all_finite(trainer_state: dict) -> tuple[bool, str]:
+    """True when every float tensor inside `trainer_state` is finite.
+
+    Walks the two numeric sections the GA payload embeds -- the shared
+    Adam's `optimizer_state_dict` (its `state` maps param index → dict
+    holding `exp_avg`/`exp_avg_sq` moment tensors plus `step`) and the
+    RND module's `rnd_state_dict` -- recursively over dicts, lists, and
+    tuples so the walk does not depend on either layout staying flat.
+    Returns (ok, path) where path names the first offending section/key,
+    empty string when ok (same contract as `_population_all_finite`).
+    """
+    def _walk(node, path: str):
+        if torch.is_tensor(node):
+            if node.is_floating_point() \
+                    and not bool(torch.isfinite(node).all()):
+                return path
+            return None
+        if isinstance(node, dict):
+            for k, v in node.items():
+                child = f"{path}.{k!r}" if path else repr(k)
+                found = _walk(v, child)
+                if found:
+                    return found
+        elif isinstance(node, (list, tuple)):
+            for i, v in enumerate(node):
+                found = _walk(v, f"{path}[{i}]")
+                if found:
+                    return found
+        return None
+
+    for section in ("optimizer_state_dict", "rnd_state_dict"):
+        sub = trainer_state.get(section)
+        if not isinstance(sub, dict):
+            continue
+        bad = _walk(sub, section)
+        if bad:
+            return False, bad
+    return True, ""
+
+
 def save_checkpoint_atomic(
     path: Path,
     ga: Any,
     curriculum: Any,
     checkpoint_dir: Path,
-) -> None:
+    trainer_state: Optional[dict] = None,
+) -> bool:
     """Atomic-write a GA checkpoint + curriculum.json.
 
     Uses a per-writer `<path>.tmp.<pid>.<uuid>` + fsync + rename for
     the GA file, same dance for `curriculum.json` in `checkpoint_dir`.
-    Either both writes succeed atomically or both leave the old state
-    intact.
+
+    Each write lands whole or not at all, but the two renames are
+    separate. A kill between them leaves the new GA checkpoint beside
+    the old curriculum.json, which is the safe order: the curriculum
+    lags the population. The reverse is refused at resume, where
+    `Trainer.run` compares the `ga_generation` stamped below against the
+    checkpoint's own generation. A curriculum.json without the stamp
+    skips that check.
+
+    Returns False when the save is refused because the population or
+    `trainer_state` holds a non-finite value, True when written. A
+    refusal skips both files, so the last good checkpoint stays the
+    resume point and the curriculum cannot advance past it.
+
+    `trainer_state` (optional) merges trainer-owned resume state (RNG
+    streams, optimizer and RND state_dicts) into the GA payload under
+    `trainer_state`; see `GeneticAlgorithm.save_checkpoint`.
     """
+    # The guard reads `ga.population` defensively: test fakes and future
+    # callers may pass a GA-like without one, and the vanilla path never
+    # comes through here (it has its own guard in save_iter).
+    _population = getattr(ga, "population", None)
+    if _population:
+        _ok, _bad = _population_all_finite(_population)
+        if not _ok:
+            log.error(
+                "REFUSING checkpoint save %s: non-finite parameters "
+                "(%s) -- numeric collapse; auto-resume will roll back to "
+                "the last good checkpoint",
+                path.name, _bad,
+            )
+            return False
+    # 2026-12-17 audit (U18): the genomes are not the only numerics in
+    # the payload -- `trainer_state` embeds the shared Adam's moments and
+    # the RND module's state, and a NaN Adam moment LOADS fine and only
+    # detonates as NaN on the first post-resume step. Hold both to the
+    # same refusal contract so the last GOOD checkpoint stays the
+    # rollback point (mirrors CheckpointManager.save_iter's optimizer-
+    # moments check on the vanilla path).
+    if trainer_state:
+        _ok, _bad = _trainer_state_all_finite(trainer_state)
+        if not _ok:
+            log.error(
+                "REFUSING checkpoint save %s: non-finite trainer_state "
+                "(%s) -- numeric collapse in the optimizer moments or RND "
+                "state; auto-resume will roll back to the last good "
+                "checkpoint",
+                path.name, _bad,
+            )
+            return False
     tmp_path = _salted_tmp_path(path)
-    ga.save_checkpoint(str(tmp_path))
+    if trainer_state:
+        ga.save_checkpoint(str(tmp_path), extra_state=trainer_state)
+    else:
+        ga.save_checkpoint(str(tmp_path))
     try:
         fd = os.open(str(tmp_path), os.O_RDONLY)
         try:
@@ -107,14 +217,31 @@ def save_checkpoint_atomic(
 
     curr_path = checkpoint_dir / "curriculum.json"
     curr_tmp = _salted_tmp_path(curr_path)
+    # 2026-12-17 audit: stamp the GA generation into curriculum.json so
+    # the resume-side pairing guard in `Trainer.run` can detect a
+    # curriculum.json written AHEAD of the gen_*.pt it is paired with
+    # (the dangerous direction of the between-renames window documented
+    # in this module's docstring). CurriculumManager's own state_dict
+    # carries no generation counter -- its only cursor is
+    # `current_stage_idx`, which is not comparable to a generation -- so
+    # the stamp has to be added here, by this module, the sole writer of
+    # the file. Extra keys are ignored by `CurriculumManager.
+    # load_state_dict`; the stamp is omitted when the GA-like carries no
+    # integer `generation` (test fakes), and a legacy curriculum.json
+    # without it skips the guard.
+    curr_payload = dict(curriculum.state_dict())
+    _ga_gen = getattr(ga, "generation", None)
+    if isinstance(_ga_gen, int) and not isinstance(_ga_gen, bool):
+        curr_payload["ga_generation"] = int(_ga_gen)
     with open(curr_tmp, "w") as f:
-        json.dump(curriculum.state_dict(), f)
+        json.dump(curr_payload, f)
         f.flush()
         try:
             os.fsync(f.fileno())
         except OSError:
             pass
     os.replace(str(curr_tmp), str(curr_path))
+    return True
 
 
 def maybe_export_elite_to_coreml(
@@ -134,7 +261,10 @@ def maybe_export_elite_to_coreml(
 
     Output is `checkpoint_path.with_suffix(".mlpackage")`. The
     replay viewer prefers CoreML/ANE at batch=1 (8× faster than
-    PyTorch MPS per scripts/bench_coreml_ane.py); exporting here
+    PyTorch MPS per scripts/bench_coreml_ane.py; provenance caveat:
+    that bench's CoreML arm ran with compute_units=ALL, so ANE
+    residency is asserted-not-verified unless its compute-plan check
+    ran -- see _ane_verified there); exporting here
     amortizes the ~100ms JIT+convert cost out of the interactive
     replay-launch path.
     """
@@ -152,7 +282,18 @@ def maybe_export_elite_to_coreml(
         net = make_network()
         net.load_state_dict(elite.state_dict, strict=False)
         mlpath = checkpoint_path.with_suffix(".mlpackage")
-        maybe_export(net, str(mlpath), num_actions=num_actions)
+        # Thread the live architecture through: the export worker rebuilds
+        # the net from scratch, and a default-architecture rebuild that
+        # doesn't match `elite.state_dict` fails inside the subprocess --
+        # indistinguishable from "never ran" until the worker's stderr
+        # was surfaced (2026-12-17 audit).
+        maybe_export(
+            net,
+            str(mlpath),
+            num_actions=num_actions,
+            encoder=getattr(net, "encoder_kind", "nature_dqn"),
+            use_layernorm=getattr(net, "use_layernorm", True),
+        )
         del net
         import gc as _gc
         _gc.collect()

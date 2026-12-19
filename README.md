@@ -65,7 +65,12 @@ deterministic sha256 across replays** (`docs/receipts/full_run/receipts.json`
 records all of it; `state_loads: 0`, `cold_boot: true`). Re-verified
 2026-09-01 on the current build: the tape replays to the ending with all 32
 level boundaries matching the receipt
-(`docs/receipts/full_run/replay_2026-09-01.json`). The 31 KB tape, per-level
+(`docs/receipts/full_run/replay_2026-09-01.json`). Scope note, so the two
+receipts are never merged into one claim: that re-verification is the tape
+replaying on **this repo's own core**; the independent Mesen cross-check
+holds only **through 4-3 and diverges from 4-4, cause unattributed**
+(`docs/receipts/parity/smb_full_2026-09-03/`, `parity_held: false` -- details
+under FIDELITY below). The 31 KB tape, per-level
 receipts, and ending frame live in `docs/receipts/full_run/`; the three-round
 research trail that cracked the looping mazes and the final pipe-maze is in
 `docs/research/`.
@@ -155,14 +160,19 @@ their noise settings from the run invocation and the write-ups in
 
 Two more entries, both carefully qualified:
 
-- **World 1-2 is a documented negative**, and a measured one. A
+- **World 1-2 is a documented negative that a preserved checkpoint later
+  beat**, and both halves are measured. A
   pre-registered, externally-reviewed campaign (three concurring seeds)
   showed the CGSA-PPO recipe failing its own pre-registered signposts on
   three seeds (the policy-class generalization was later withdrawn;
   `CLAIMS.md` ADDENDUM N-1, 2026-08-27): local robustness verified at
   1,900+ zones by sequential statistical tests does not compose into
   traversal, and the level's central gauntlet has a measured local noise
-  ceiling far below the protocol's 25%. On the literature: **we are aware of no published per-level 1-2 clear rate
+  ceiling far below the protocol's 25%. The negative is the *recipe's*
+  record, not the level's ceiling: the ledger's live 1-2 number is the
+  consolidation checkpoint's **31/100 under the canonical protocol**
+  (`CLAIMS.md` ADDENDUM C2-1; details in the SMB bullet below), measured
+  from the entrance state. On the literature: **we are aware of no published per-level 1-2 clear rate
   under Machado sticky-0.25, in either direction**. Full record:
   `docs/research/RESULTS_1_2_HONEST_PROTOCOL_2026-07-24.md`.
 - **The composite World-1 playthrough** remains reproducible: per-level
@@ -181,34 +191,37 @@ python scripts/record_learned_playthrough.py \
 ```
 
 **The gap:** no single learned policy yet plays whole worlds under
-honest noise, and 1-2 is measured evidence that getting there needs a
-stronger policy class, not more training tricks. The current bet is a
+honest noise. The current bet was a
 **reverse (backward) start-state curriculum** (the solver's own tape
 supplies start states only, never action labels), pre-registered in
 `docs/research/B5_PREREG_2026-08-08.md` with its gates, kill criteria, and
 honest-reporting clause written down *before* the first episode ran.
 
-**The prior on that bet is bad, and it is the B4 rows above.** The
-mechanism has been run twice on 1-1 (the control level this same stack
+**The prior on that bet was bad, and it is the B4 rows above.** The
+mechanism was run twice on 1-1 (the control level this same stack
 already learned to 0.65) and cold-scored **0.02 greedy both times**,
 before and after the winner-selection fix; a consolidation pass on top of
-it scored 0/25 greedy on two checkpoints. The diagnosis on record is a
+it scored 0/25 greedy on two checkpoints. The diagnosis on record was a
 sharpening failure rather than an exploration one (the same nets sample
-0.50–0.633, reaching within pixels of the pole), which is why the attempt
-continues at all. Note what that means procedurally: the prereg gates the 1-2
-attempt on the 1-1 control passing ≥ 0.63 pooled greedy cold, and the control
-did not pass. `docs/proposals/STRATEGY_2026-08-08.md` (superseded as the plan
-of record by `STRATEGY_2026-08-14.md`; current direction in
-`DIRECTION_2026-08-28.md`) allows the attempt anyway only as a written
-deviation addendum published *before* the run, with the gap carried as a
-registered caveat, and that addendum is not written yet. It may fail again;
-the prereg says in advance what failing looks like.
+0.50-0.633, reaching within pixels of the pole). Procedurally the prereg
+gated the 1-2 attempt on the 1-1 control passing ≥ 0.63 pooled greedy
+cold, and the control did not pass; the attempt ran anyway on the
+deviation route and has since returned its verdicts -- RUN 3 filed
+2026-08-10 ("REAL CAPABILITY WALL", `B5_PREREG` Addendum 3), found
+under-instrumented by its own adopted discriminator, and that
+discriminator (`V_adv`) was finally implemented, pre-registered, and run
+on 2026-08-27: it returned VOID, so the wall verdict is **neither
+re-opened nor corroborated** and reads INDETERMINATE, with the wavefront
+amendment staying deferred (CLAIMS.md ADDENDUM VADV-1). Note also what
+1-2 is *not* anymore: the "stronger policy class, not more training
+tricks" reading was withdrawn as scoped, and the live 1-2 number is the
+C2-1 one below, not the old 2/100 negative.
 
 ### 3. [FIDELITY] Mesen-checked receipts under both of them
 
 Neither ledger means anything on an emulator that drifts. The core is gated by
 **nestest byte-exact** (8,991 instructions, registers *and* cycle count,
-against the Nintendulator golden trace), a **33-ROM Mesen-oracle lockstep**,
+against the Nintendulator golden trace), a **34-tape Mesen-oracle lockstep** (33 tapes gated with measured ceilings; the Karate Kid tape is captured but has no baseline yet and skips by name),
 **149 differential parity tests** (`make parity`; see the count receipt under
 *What actually works today*), and a differential fuzz of
 the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B instructions
@@ -298,7 +311,7 @@ documented negatives. This is the summary:
 | Ledger | What it covers | What may be said |
 |---|---|---|
 | **EXHIBITION** | *Play.* Search output: Go-Explore and beam solutions, BC "pilot" clones of a single trajectory, routed replay chains. The completed SMB run is here, receipted at `docs/receipts/full_run/` (see *The complete run*, below). | "The *search system* solved it." Never "the AI learned it." |
-| **LEARNED** | *Play.* A policy trained by RL and evaluated under the honest protocol: cold power-on for 1-1 (whose entrance state is power-on equivalent), a declared entrance state for every other level, zero mid-episode state loads, single-life denominators, sticky-actions 0.25 + start-jitter 16, at least 50 episodes on each of two seeds, greedy **and** sampled both declared, action receipts recorded and self-replay verified. | "The agent learned/plays/beat." Only here. |
+| **LEARNED** | *Play.* A policy trained by RL and evaluated under the honest protocol: cold power-on for 1-1 (whose entrance state is power-on equivalent), a declared entrance state for every other level, zero mid-episode state loads, single-life denominators, sticky-actions 0.25 + start-jitter 16, at least 50 episodes on each of two seeds, greedy action selection. The banked receipts are all greedy: the registered sampled arm was never run, and the banked harness records no action receipts (`CLAIMS.md` ADDENDUM HP-1). | "The agent learned/plays/beat." Only here. |
 | **FORGE** | *Machinery, not play.* The system diagnosed its own wall from its own self-measured telemetry and forged a new mechanism: agent-authored, shipped default-off and byte-identical, carrying a stated validation gate and an honest record of whether that gate has been met. | Approved verbs: **diagnosed, forged, built, extended itself**. *learn / learned / learns / learning / self-taught* are **banned** for FORGE-class results, whatever the arm goes on to do. |
 
 FORGE deliberately claims less than it looks like it does: it carries no
@@ -550,17 +563,22 @@ Learned policies are judged by the protocol of Machado et al. [1]: cold
 power-on for 1-1 (whose entrance state is power-on equivalent), a declared
 entrance state for every other level, zero mid-episode state loads, greedy
 action selection, 25% sticky actions, 0–16 frame start jitter, single-life
-scoring, two seeds, and greedy and sampled both declared (`CLAIMS.md` sets
+scoring, two seeds, and the banked receipts all greedy -- the registered
+sampled arm was never run and the banked harness records no action receipts
+(`CLAIMS.md` HP-1, 2026-08-27; `CLAIMS.md` sets
 the episode floor; every run declares the count it used). Under this bar,
 **1-1 is learned at 0.65
 pooled** (0.56 / 0.74 per seed, 50 episodes each: the two
 `action_select: greedy` rows dated 2026-08-08 in
 `checkpoints/mario_1_1_tile_gate_v2_consolidate/eval.jsonl`) by
-from-scratch PPO [12, 13] on tile observations. **1-2 is a documented
-negative** with the same evidentiary standard: a pre-registered
-three-seed campaign showed the CGSA-PPO recipe failing its own
-pre-registered signposts (the policy-class claim was later withdrawn;
-see `CLAIMS.md` ADDENDUM N-1). The machinery is documented here:
+from-scratch PPO [12, 13] on tile observations. **1-2 was first banked as a
+documented negative, and a preserved checkpoint has since superseded that
+headline**: the pre-registered three-seed campaign showed the CGSA-PPO
+recipe failing its own signposts (the policy-class claim was later
+withdrawn; see `CLAIMS.md` ADDENDUM N-1), and ADDENDUM C2-1 then
+replaced the 2/100 figure with one preserved checkpoint that clears 1-2
+at **31/100 canonical** (38/100 shared-stream), measured from the 1-2
+entrance, not power-on. The machinery is documented here:
 
 - **Non-farmable potential shaping.** Reward shaping is potential-based
   [4], with the potential positive-shifted from a search-derived distance
@@ -763,7 +781,7 @@ back to this section.
 
 ```bash
 git clone <your-fork-url>
-cd macos-emulation-and-training
+cd neural-entertainment-system
 
 # Creates .venv, installs Python deps, builds the Rust nes_core wheel via
 # maturin, and (if ROMs are present) applies PGO for ~81% more throughput.
@@ -1018,7 +1036,8 @@ above).
   Mario, Contra, Castlevania, Mega Man, Metroid, Zelda, Tetris, Bubble Bobble,
   Punch-Out, Kung Fu, Gradius, Excitebike, Ghosts'n Goblins, DuckTales, Kid
   Icarus, Double Dragon. Every reward's RAM addresses are validated against the
-  live emulator (drive the game, diff RAM); `episode_success()` is a genuine
+  live emulator (drive the game, diff RAM) -- with two ledger-BLOCKED
+  exceptions named at the end of this bullet; `episode_success()` is a genuine
   win (stage/match/floor/round clear or game beaten), never a "positive
   cumulative reward" proxy. **Win RAM verified live** (reached the event on
   the emulator) for SMB. **Punch-Out and Kung Fu are not**: both carry
@@ -1037,15 +1056,21 @@ above).
   LEARNED cold-start clear under the
   honest protocol; no other game has one yet: winning them for real is a
   matter of training compute plus the sticky-robustness research, not
-  missing code.**
+  missing code.** One status this paragraph must carry and used to omit:
+  `ZeldaReward` and `MetroidReward` are **ledger-BLOCKED** (CLAIMS.md,
+  2026-08-25) -- both declare compiled-in RAM constants sourced from an
+  external disassembly rather than this project's own discovery tools, so
+  neither may produce a LEARNED-ledger claim until the addresses are
+  re-derived here or the Tier-2 freeze is deliberately extended to name
+  them. They remain trainable for EXHIBITION scaffolding.
 - **DreamerV3 world-model trainer, scaffolded and trains end-to-end**, but has
   not been converged to outperform PPO on these games; it is a research path,
   not a shipping result.
 
 The emulator itself is the mature layer: byte-exact CPU (nestest, registers +
 CYC), the **149-test parity gate** green (`make parity`; see the count receipt
-below), a 33-ROM
-Mesen-oracle lockstep, 790 of
+below), a 34-tape Mesen-oracle lockstep
+(33 tapes gated with measured ceilings; the Karate Kid tape is captured but has no baseline yet and skips by name), 790 of
 796 library ROMs (99.2%) booting into a live screen, and a differential fuzz of
 the ASM core against the pure-Rust reference with zero divergence over 2.8B
 instructions. Recent
@@ -1055,7 +1080,7 @@ ground-truth oracle, and the whole change set was put through an adversarial
 regression review.
 
 **Accuracy status (the honest gap).** What *passes today*: nestest byte-exact
-including cycle count (CYC), the 33-ROM Mesen-oracle lockstep
+including cycle count (CYC), the 34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that)
 (`tests/parity/test_mesen_lockstep.py`), and the 149-test parity gate (`make
 parity`). What is **not** yet done: the full public **blargg CPU/PPU/APU
 test-ROM gauntlet** has not been run end-to-end as a gate. Individual blargg
@@ -1076,7 +1101,8 @@ Full transcript and per-file breakdown:
 34 in `test_tapes.py` (17 recorded tapes × 2 checks, golden diff and
 determinism), 33 in `test_mesen_lockstep.py`, 18 in `test_byte_exact_fleet.py`,
 2 in `test_library_buckets.py`, and 62 across the other 16 harness and
-input-replay files.
+input-replay files. **150 since 2026-12-19**: the Karate Kid tape, captured
+without a baseline, is now listed in `test_mesen_lockstep.py` and skips by name.
 
 This paragraph used to say 148 was the clone number, and that 149 only appeared
 on a machine that had run `scripts/parity_sweep.py`. That mechanism was wrong.
@@ -1541,7 +1567,7 @@ What the numbers are, as of this writing:
 | Gate | Size | What it catches |
 |---|---|---|
 | `make test` | 6,785 pytest tests, 6,742 in the fast lane (`pytest --collect-only`, 2026-09-09, receipt `docs/receipts/readme_uncited_2026-09-09/full_collect.raw.txt` and `.../fast_collect.raw.txt`) | Trainer, solver, eval-harness, reward, GUI-adjacent logic |
-| `make parity` | 149 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **33-ROM Mesen-oracle lockstep**, an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
+| `make parity` | 150 tests: 17 recorded tapes × 2 checks (golden diff + determinism), a **34-tape Mesen-oracle lockstep** (33 tapes gated with measured ceilings; the Karate Kid tape is captured but has no baseline yet and skips by name), an 18-case byte-exact ROM fleet, plus the harness's own units | Palette, scroll, sprite, timing and mapper regressions against a ground-truth oracle |
 | nestest | **8,991 instructions byte-exact**: PC, opcode, A/X/Y/P/SP **and CYC** vs the Nintendulator golden trace | The CPU spec itself; every official and undocumented opcode |
 | Rust crate | 778 in-crate `#[test]` functions (`--features asm_cpu`; 670 with default features) + 82 integration tests | Mappers, PPU/APU state machines, save-state round-trips, pool behavior |
 | ASM differential fuzz | 2.8B randomized instructions (`nes_core/SECURITY.md`), **0 divergences** in A/X/Y/SP/P/PC or the 2 KB RAM FNV-1a hash | The AArch64 performance path drifting from the pure-Rust reference |
@@ -1568,7 +1594,7 @@ What this release **does** ship:
 
 - A fast Rust NES emulator with 37 mappers (790/796 ROMs boot to a live
   screen), byte-exact CPU validation via nestest (8,991 instructions,
-  registers + cycle count) and a 33-ROM Mesen-oracle lockstep, plus an
+  registers + cycle count) and a 34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that), plus an
   AArch64 ASM 6502 core (differential-fuzzed against the pure-Rust
   interpreter for 2.8B instructions, zero divergence).
 - The training stack: rayon worker pool, vanilla-PPO trainer (default) with
@@ -1576,7 +1602,7 @@ What this release **does** ship:
   exploration, a DreamerV3 scaffold, and Core ML export.
 - The generic Go-Explore solver, its wall-class arms, the state-ladder minting
   pipeline, and the live show + control panel.
-- Validation gated by `make parity` (149 tests) and the nestest CPU harness;
+- Validation gated by `make parity` (150 tests) and the nestest CPU harness;
   claims gated by `make provenance-check` and the honest-eval harness.
 
 What this release **does not** ship:
@@ -1609,7 +1635,7 @@ What this release **does not** ship:
   Mario Bros, mapper 0; Death Race, mapper 11) load but freeze on a static
   screen and are open emulator issues.
 - **A completed public accuracy gauntlet.** nestest (registers + CYC), the
-  33-ROM Mesen-oracle lockstep, and the 149-test parity gate pass; the full
+  34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that), and the 149-test parity gate pass; the full
   public **blargg CPU/PPU/APU test-ROM suite** has not yet been run end-to-end
   as a gate (see *Accuracy status*).
 - **A second game beaten.** SMB is the one completed game. Bubble Bobble is
@@ -1696,6 +1722,7 @@ each batch lands.
 │                      mario.yaml are alternate profiles.
 ├── docs/              Architecture, research record (docs/research/),
 │                      strategy + design memos (docs/proposals/),
+│                      per-feature design docs (docs/design/),
 │                      run receipts (docs/receipts/), media
 ├── scripts/           install, capture_start_state, train_game, eval_game,
 │                      go_explore_solve, mint_backward_states, segment_probe,
@@ -1758,7 +1785,7 @@ their code ships in this repo, but the lineage is real and worth naming.
   on the runtime path.
 - [**Mesen**](https://www.mesen.ca/) (GPL-3.0): used as the ground-truth oracle
   for fidelity work. The Lua test-runner mode (`Mesen --testRunner`) drives a
-  33-ROM diff harness (`tests/parity/test_mesen_lockstep.py`,
+  34-tape diff harness (`tests/parity/test_mesen_lockstep.py`,
   `scripts/tracing/mesen_*.lua`) that catches CPU/RAM/PPU divergence. Several
   real bugs (PPU $2002 reset value, MMC1 RMW consecutive-write filter, NES 2.0
   PRG-RAM nibble parsing) were found by diffing against Mesen traces. No Mesen

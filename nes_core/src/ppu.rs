@@ -790,6 +790,18 @@ impl Ppu {
     }
 
     pub fn apply_state(&mut self, state: &State) {
+        // OPEN ITEM (audit 2026-12-17, batched-render only): the per-fetch
+        // pipeline bytes are restored below, but `bg_tile_buffer` /
+        // `bg_tile_load_count` (:257-260) are NOT -- a state restored
+        // mid-visible-frame (the savestate tests land at 284/600) renders
+        // the remainder of that scanline from the DESTINATION's stale
+        // buffer, resetting only at the next scanline boundary. CPU-
+        // observable state is unaffected, so tapes stay deterministic;
+        // the exposure is frame pixels only IF anything reads pixels on
+        // the restored partial scanline (rewards/odometer do not today).
+        // Close it by serializing both fields -- a State schema change
+        // (v6 envelope) plus golden-fixture regeneration, so it stays
+        // documented until someone pays for the version bump.
         // Invalidate the CHR fast-path cache: a state restore makes the
         // cartridge free and re-clone its CHR buffer (cartridge.rs:
         // self.chr = state.chr.clone()), so a stale chr_cache_ptr would
@@ -831,6 +843,18 @@ impl Ppu {
 
     pub fn reset(&mut self) {
         self.cycles = 0;
+        // scanline_cycle() = cycles - scanline_start_cycle is read on
+        // the very first post-reset tick (and every tick after). With
+        // cycles zeroed and a stale (large) start cycle left behind,
+        // that subtraction UNDERFLOWS: a debug build panics on the
+        // first tick after a soft reset; in release the wrapped value
+        // is >= 340, so tick one force-closes a scanline that never
+        // ran and the fresh boot loses one scanline of PPU phase --
+        // on every soft reset, silently. Resetting the base with the
+        // counter is required internal coherence, not a hardware claim
+        // (scanline itself is left alone: hardware does keep its
+        // line counter through a reset).
+        self.scanline_start_cycle = 0;
         self.frame = 0;
         *self.regs.ppu_ctrl = 0;
         self.regs.ppu_mask = PpuMask::NONE;
@@ -1024,6 +1048,23 @@ impl Ppu {
     }
 
     fn sprite_evaluation_init(&mut self) {
+        // F1 (2026-12-18): the OAMADDR decay itself is now implemented --
+        // the tick body zeroes `regs.oam_addr` on every dot 257-320 of
+        // visible and pre-render scanlines while rendering is enabled
+        // (nesdev PPU sprite evaluation; Mesen validation pending). What
+        // REMAINS UNIMPLEMENTED is evaluation starting FROM OAMADDR: on
+        // hardware sprite evaluation begins at n = OAMADDR / 4 (the
+        // common emulator compromise is to always start at n = 0, and
+        // that is still what this code does -- `self.oam.n = 0` below) --
+        // so a game that pokes $2003/$2004 mid-render still sees an
+        // unshifted evaluation window here. oam_addr is written by the
+        // $2003 handler (write_ppu_register's OAMADDR_ADDRESS arm), by
+        // $2004 auto-increment (write_oam_byte), and now by the decay in
+        // the tick body. Exposure of the remaining gap: OAMADDR-abuse
+        // games only; the common path is unaffected because OAM DMA
+        // writes $2003 = 0 first (nes.rs:1522, also :1666) before the
+        // $4014 write. OPEN ITEM -- needs a Mesen-gated oracle (same
+        // doctrine as the frame-counter and x=0 items).
         self.oam.secondary_write_index = 0;
         self.oam.n = 0;
         self.oam.m = 0;
@@ -1039,6 +1080,38 @@ impl Ppu {
     }
 
     fn sprite_evaluation_write_byte(&mut self) {
+        // F2 (2026-12-18): sprite-overflow buggy evaluation -- the
+        // m-quirk -- IMPLEMENTED per nesdev PPU sprite evaluation;
+        // Mesen validation pending. On hardware, after 8 sprites have
+        // been found for the scanline, evaluation continues solely to
+        // maintain the overflow flag, but the secondary-OAM write that
+        // drives the m counter's increment is suppressed on the
+        // in-range cycle -- so m fails to advance and the PPU re-reads
+        // the same OAM byte on every subsequent cycle. n keeps
+        // advancing on out-of-range bytes with the documented 63→0
+        // wrap, so the scan can restart on the sprites it already saw.
+        // Implemented here as the standard emulator approximation:
+        //
+        //   * secondary full + in-range byte → SPRITE_OVERFLOW latches
+        //     (genuine-9th detection unchanged from the prior clean
+        //     scan) and m is NOT incremented -- the scan re-reads the
+        //     aliased OAM[n][m] byte until the dot-256 budget ends the
+        //     line's evaluation;
+        //   * secondary full + out-of-range byte → n advances with the
+        //     63→0 wrap (m untouched, so the re-scan reads genuine Y
+        //     bytes and can re-latch the flag on an already-copied
+        //     sprite, e.g. wrapped-back sprite 0);
+        //   * NOT MODELED (deliberate): the deeper byte-phase
+        //     misalignment -- on hardware the suppressed write still
+        //     advances the evaluation state machine one byte per cycle
+        //     after the first aliased read, so tile-index/attribute/X
+        //     bytes get evaluated as Y (blargg's sprite_hit /
+        //     sprite_overflow test outcomes depend on this); and the
+        //     "reads sprite 0's TILE DATA as Y at the 63→0 wrap"
+        //     variant (we re-read sprite 0's genuine Y byte). Both need
+        //     a Mesen-gated oracle to model faithfully (same doctrine
+        //     as the frame-counter and x=0 items; see background_pixel's
+        //     OPEN ITEM note).
         if self.oam.n < Oam::PRIMARY_MAX_SPRITES {
             if self.oam.secondary_write_index < Oam::SECONDARY_SIZE {
                 self.oam.secondary[self.oam.secondary_write_index] = self.oam.last_read_byte;
@@ -1052,17 +1125,24 @@ impl Ppu {
                     self.oam.m += 1;
                 }
             } else {
-                let y = self.oam.last_read_byte;
-                if self.is_sprite_at_y_on_scanline(y) {
+                // F2 buggy overflow scan (8 sprites already found --
+                // m is always 0 entering this branch, because the copy
+                // path wraps m to 0 in the same call that fills
+                // secondary OAM).
+                if self.is_sprite_at_y_on_scanline(self.oam.last_read_byte) {
                     self.regs.ppu_status.set(PpuStatus::SPRITE_OVERFLOW, true);
                     #[cfg(feature = "ppu_batch_stats")]
                     {
                         self.batch_scanline_flags |= batch_ev::OVERFLOW;
                     }
-                    self.oam.m += 1;
+                    // The quirk: m does NOT increment here (the
+                    // secondary-OAM write that drives the increment is
+                    // suppressed) -- the next read re-fetches this same
+                    // byte.
                 } else {
-                    self.oam.n += 1;
-                    self.oam.m += 1;
+                    // Out-of-range: advance n with the documented
+                    // 63→0 wrap; m stays put.
+                    self.oam.n = (self.oam.n + 1) % Oam::PRIMARY_MAX_SPRITES;
                 }
             }
 
@@ -1668,6 +1748,34 @@ impl Ppu {
 
     #[inline(always)]
     fn background_pixel(&self, x: u64) -> u8 {
+        // OPEN ITEM -- SCALAR/BATCHED x=0 DIVERGENCE (adjudicated
+        // 2026-12-17, NOT fixed blind): an adversarial trace of the dot
+        // algebra (shift window 2..=257 ∪ 322..=337, loads at dots ≡0
+        // mod 8, render BEFORE the dot's shift) concludes this
+        // per-pixel path reads the first prefetch tile one dot late --
+        // pixel x=0 shows stream column fine_x+1 (duplicating x=1's
+        // column) while the batched kernel (ppu_neon::render_scanline,
+        // which maps x -> tiles[(x+f)/8].cols[(x+f)%8] off the dot-328
+        // tile) shows column fine_x there. The kernel is plausibly the
+        // hardware-correct one, but the hardware direction is NOT
+        // decidable from code alone -- every oracle this repo uses
+        // (nes-py, Mesen lockstep) compares RAM, not pixels, so nothing
+        // on disk arbitrates it. The shipped Verify instrument CAN:
+        // tolerance_scanlines_diverged=0 would flag the divergence on
+        // any left-8-UNMASKED scanline (the tapes' ROMs mask the left
+        // 8, which is why the shipped tapes stay green either way).
+        // Closing this needs one Verify-mode run with PPUMASK bit 1
+        // cleared -- NOT a blind change to the shift window, which
+        // would also move every load/shift phase for tiles B..N.
+        //
+        // RELATED OPEN ITEM: at dot 1 `sprite_0_on_scanline` still
+        // holds the PREVIOUS scanline's evaluation result (sprite
+        // evaluation init runs after render_pixel in the same tick),
+        // so an x=0 sprite-0 hit consults last line's presence against
+        // this line's sprite data. A test pins the as-implemented
+        // behavior (whole_line_batch_latches_x0_sprite0_hit_from_stale_
+        // flag) -- but that proves advance ≡ tick, not tick ≡ hardware.
+        // Same close-it-with-a-measurement rule applies.
         // Use packed PPUMASK cache instead of bitflags::contains() —
         // single byte load + bit test vs ldrb + and + cmp per check.
         if !self.cached_show_bg() || x < 8 && !self.cached_show_bg_left8() {
@@ -1869,8 +1977,10 @@ impl Ppu {
         // Refined skip-render fast path #1: idle-HBlank early-return.
         // On a VISIBLE scanline (0..=239), dots 258..=320 do NO
         // CPU-observable or PPU-state work EXCEPT (a) sprite tile
-        // fetches at dots 264,272,…,320 (multiples of 8) and (b) the
-        // MMC3 A12 scanline-IRQ trigger at dot 260. Every other dot in
+        // fetches at dots 264,272,…,320 (multiples of 8), (b) the
+        // MMC3 A12 scanline-IRQ trigger at dot 260, and -- since F1
+        // (2026-12-18) -- (c) the OAMADDR decay to 0 when rendering is
+        // enabled, which the early-return below mirrors. Every other dot in
         // that window only advances the cycle counter: no render_pixel
         // (dot>256), no bg/sprite shift (2..=257 / 322..=337), no bg
         // fetch (1..=256 / 321..=336), no sprite evaluation (1..=256),
@@ -1890,6 +2000,18 @@ impl Ppu {
         if self.refined_skip_render && self.skip_render && scanline <= VISIBLE_END_SCANLINE {
             let dot = self.scanline_cycle();
             if (258..=320).contains(&dot) && dot % 8 != 0 && dot != 260 {
+                // F1 (2026-12-18) mirror: with rendering enabled, every
+                // dot of 257-320 also decays OAMADDR to 0 (see the
+                // sprite-fetch window in the main body) -- that is now a
+                // third CPU-observable effect in this window besides the
+                // sprite fetches and the dot-260 A12 trigger, so the
+                // early-return must perform it too or a CPU $2003/$2004
+                // write landing on a skipped dot would strand a stale
+                // address up to 7 dots longer than the full body (and
+                // than hardware) would. Mesen validation pending.
+                if self.rendering_enabled() {
+                    self.regs.oam_addr = 0;
+                }
                 self.cycles += 1;
                 return;
             }
@@ -1963,6 +2085,34 @@ impl Ppu {
                         self.batch_scanline_flags |= batch_ev::A12;
                     }
                 }
+            }
+
+            // F3 (2026-12-18): MMC5-shaped rendered-scanline emit, per
+            // the `on_rendered_scanline` trait doc in mapper.rs. Fires
+            // ONCE per rendered scanline -- every visible scanline AND
+            // the pre-render scanline -- at the FIXED dot 320, the last
+            // sprite-tile fetch dot: MMC5 detects rendered scanlines
+            // from PPU fetch activity (nesdev MMC5), so the end of the
+            // dots-257-320 sprite-fetch window is the point at which a
+            // full line's fetches have been observed, wholly
+            // independent of the PPUCTRL pattern-table split that gates
+            // `on_scanline_tick` above (that heuristic is the F2 freeze
+            // bug for MMC5: it goes silent when bg == sp tables or
+            // under 8x16 sprites). Mapper5's `on_scanline_tick`
+            // forwarder is deleted as of this change, so this is the
+            // counter's ONLY clock path -- no double-count. Batched-render
+            // exclusion: this emit lives on the per-dot body only; the
+            // `advance` batched classes never deliver it, which is
+            // sound because Mapper5 has no `chr_static_ptr` and is
+            // therefore never batch-skipped (see `mapper_batchable` in
+            // `advance`) -- if MMC5 ever gains a static CHR window, the
+            // batchable predicate must grow
+            // `!uses_rendered_scanline_signal` or the counter will
+            // freeze on batched lines. MMC5 lockstep
+            // validation pending (no MMC5 tape exists yet -- CPU-
+            // observable change for MMC5 games).
+            if scanline_cycle == 320 {
+                mapper.on_rendered_scanline();
             }
         }
 
@@ -2088,6 +2238,24 @@ impl Ppu {
                 }
 
                 if on_visible_scanline || on_prerender_scanline {
+                    // F1 (2026-12-18): OAMADDR decay during rendering --
+                    // nesdev PPU sprite evaluation: "OAMADDR is set to 0
+                    // during dots 257-320 of the visible and pre-render
+                    // scanlines" (rendering-enabled scans only; Mesen
+                    // validation pending). Applied on EVERY dot of the
+                    // window, not just the fetch dots, so a CPU
+                    // $2003/$2004 write landing mid-window is re-cleared
+                    // on the next dot exactly as on hardware. Exposure
+                    // change: $2004 reads in this window now return
+                    // OAM[0]-relative data -- previously the address
+                    // persisted through the window (and across the
+                    // scanline). Evaluation still starts at n = 0 (see
+                    // sprite_evaluation_init): eval-from-OAMADDR remains
+                    // an unimplemented, documented open item.
+                    if (257..=320).contains(&scanline_cycle) {
+                        self.regs.oam_addr = 0;
+                    }
+
                     // Fetch sprite tile data for the _next_ scanline.
                     if (257..=320).contains(&scanline_cycle) && scanline_cycle.is_multiple_of(8) {
                         self.fetch_sprite_tile(mapper, ((scanline_cycle - 264) / 8) as usize);
@@ -2219,6 +2387,32 @@ impl Ppu {
                     BatchedRenderMode::Replace,
                 ) && (self.scanline as usize) < self.clean_scanline_history.len()
                     && self.clean_scanline_history[self.scanline as usize];
+                // P7 FIX 2026-12-18: suppress sprite lanes when the
+                // snapshot targets scanline 0. This snapshot runs at
+                // every scanline boundary in batched mode, so at the
+                // 261→0 frame boundary its lanes describe the sprites
+                // FETCHED during the pre-render line -- including
+                // sprites with Y in [246,255] that the fetch-time row
+                // guard (update_sprite_rendering_registers'
+                // `scanline - sprite.y < height` early return) evaluated
+                // as in-range on scanline 261 (261-255=6 < 8 in 8x8
+                // mode; 261-246=15 < 16 in 8x16). The per-pixel path
+                // never paints those: `sprite_pixel_and_index` bails on
+                // scanline 0 (ppu.rs:~1739, the `self.scanline == 0`
+                // early return -- intended hardware behavior: the
+                // pre-render line's sprite fetch results are not
+                // rendered). The batched kernel (ppu_neon::render_
+                // scanline) is scanline-agnostic and reads these lanes
+                // with no scanline-0 suppression, so without this it
+                // painted sprites on scanline 0 where the scalar path
+                // shows backdrop. Scanline-0 pixel-only divergence,
+                // batched path only: the kernel never touches
+                // ppu_status, and sprite-0 hit detection stays scalar
+                // (ppu_neon.rs:~114-118). Mirroring the scalar bail
+                // here -- in the snapshot builder, not inside the
+                // kernel -- keeps the kernel pure and fixes both the
+                // scalar and NEON specializations at once.
+                let snapshot_targets_scanline_0 = self.scanline == 0;
                 for i in 0..8 {
                     let attr = self.sprite_attribute_latches[i];
                     let in_front = matches!(
@@ -2232,7 +2426,7 @@ impl Ppu {
                         palette: attr.palette(),
                         in_front,
                         oam_index: i as u8,
-                        active: attr.0 != 0xFF,
+                        active: attr.0 != 0xFF && !snapshot_targets_scanline_0,
                     };
                 }
             }
@@ -2451,6 +2645,15 @@ impl Ppu {
         self.inc_coarse_x_with_wrap();
         self.inc_coarse_x_with_wrap();
 
+        // F1 (2026-12-18) mirror: this closed form only runs for
+        // RENDERING-ENABLED visible lines (the `advance` Class-2
+        // precondition), and the per-dot body zeroes OAMADDR on every
+        // dot 257-320 of such lines -- so the line must end with
+        // oam_addr == 0 here too, or `regs` (which `observable`
+        // serializes, oam_addr included) diverges between the batched
+        // and per-dot paths. Mesen validation pending.
+        self.regs.oam_addr = 0;
+
         // --- counters + boundary (visible lines are always 341 dots;
         // the odd-frame skip applies only to pre-render 261) ---
         self.cycles += CYCLES_PER_SCANLINE;
@@ -2654,9 +2857,35 @@ impl Ppu {
         let address = address & 0x2007;
 
         let val = match address {
-            PPUSTATUS_ADDRESS => self.regs.ppu_status.bits(),
+            // Status peek: same value a real read would return, WITHOUT
+            // the side effects (read_ppu_status clears vblank and the
+            // w-toggle). The vblank bit lives only in `nmi_occurred` --
+            // `regs.ppu_status.bits()` never carries it, so the old
+            // peek here always showed vblank clear, wrong on every
+            // in-vblank sample.
+            PPUSTATUS_ADDRESS => {
+                let mut v = self.regs.ppu_status.bits();
+                if self.nmi_occurred {
+                    v |= 0x80;
+                }
+                v
+            }
             OAMDATA_ADDRESS => self.read_oam_byte(),
-            PPUDATA_ADDRESS => self.mem.vram.read_byte(address),
+            // KNOWN LIMITATION (documented, not silent): a $2007 peek
+            // cannot be answered correctly without the buffered-read
+            // decode -- regs.v selects VRAM vs CHR vs palette with
+            // mirroring, and non-palette reads return the DELAYED
+            // buffer, all of which needs mapper access this &self
+            // method does not have. It used to read VRAM[0x0007]
+            // unconditionally (the address was pre-masked to 0x2007),
+            // which was worse than honest: it returned a plausible
+            // byte from an unrelated location. Returning the stale
+            // read buffer at least matches what a real $2007 read
+            // returns for non-palette addresses when no refresh write
+            // intervened; palette addresses still misreport. Current
+            // callers peek only PRG operand addresses; debugger use
+            // of $2007 peeks needs a mapper-aware variant.
+            PPUDATA_ADDRESS => self.ppu_data_read_buffer,
             _ => self.ppu_gen_latch,
         };
 
@@ -2757,6 +2986,53 @@ impl Ppu {
                     }
                 }
             }
+        }
+
+        // P8 FIX 2026-12-18: stale bg_tile_buffer[0..2] after a
+        // mid/late-line render re-enable. The prefetch rollover into
+        // buffer indices 0/1 (end-of-scanline batched block,
+        // `bg_tile_buffer[0] = bg_tile_buffer[34]` under
+        // `bg_tile_load_count >= 36`) only fires when the PREVIOUS
+        // scanline completed a full 34-fetch line. When rendering is
+        // disabled for part or all of a line, the count falls short, so
+        // the rollover is skipped and indices 0/1 keep whatever the
+        // last fully-rendered line left there. The existing mid-line
+        // $2001 invalidation above covers only writes at dots <= 256 --
+        // those set `batched_scanline_invalid`, which falls the CURRENT
+        // scanline back to per-pixel output but is cleared at the next
+        // scanline boundary (the same block that resets the load
+        // count), so it cannot protect the NEXT line. A re-enabling
+        // write at dots 257-340 therefore leaves the batched kernel
+        // reading stale tiles 0/1 with no fallback on the next rendered
+        // line (the kernel's left-edge columns, `tiles[(x + fine_x)/8]`
+        // for small x). Fix: on the disabled→enabled transition during
+        // dots 257-340, zero indices 0/1 directly. Granularity matches
+        // the rollover's per-index buffer writes (zeroing whole-scanline
+        // fallback here is impossible -- `batched_scanline_invalid` is
+        // already consumed by dot 256 of the current line); zeroed
+        // columns read as pattern 0, i.e. transparent/universal -- the
+        // same value an unrendered fetch would leave, not garbage.
+        // Guarded on the PRE-write mask state: `rendering_enabled()`
+        // still reflects the pre-write PPUMASK here (the register match
+        // that applies the write is below; see the note_ppu_reg_access
+        // comment above for the same ordering). A normal mid-frame
+        // $2001 write with rendering ALREADY enabled does NOT newly
+        // invalidate -- that case keeps today's semantics. Covered
+        // windows, then: dots <= 256 (existing flag, current line) and
+        // dots 257-340 (this block, next rendered line's left edge).
+        // No scanline restriction: a vblank/pre-render re-enable lands
+        // here too, where zeroing is harmless -- if the pre-render line
+        // then fetches fully, the boundary rollover overwrites 0/1 with
+        // correct prefetch tiles anyway.
+        if self.batched_render_mode != BatchedRenderMode::Off
+            && address == PPUMASK_ADDRESS
+            && !self.rendering_enabled()
+            && value & 0x18 != 0 // SHOW_BACKGROUND (1<<3) | SHOW_SPRITES (1<<4)
+            && (257..=340).contains(&self.scanline_cycle())
+        {
+            self.bg_tile_buffer[0] = crate::ppu_neon::BgTile::default();
+            self.bg_tile_buffer[1] = crate::ppu_neon::BgTile::default();
+            self.note_invalidation_source(2);
         }
 
         match address {
@@ -3800,6 +4076,7 @@ mod advance_equivalence_tests {
 
     fn nrom() -> MapperEnum { synth_mapper(0x00, 1) } // mapper 0, batchable
     fn mmc3() -> MapperEnum { synth_mapper(0x40, 2) } // mapper 4, scanline IRQ
+    fn mmc5() -> MapperEnum { synth_mapper(0x50, 1) } // mapper 5, rendered-scanline signal
 
     /// Everything the CPU can observe, EXCLUDING the render pipeline that
     /// `advance` intentionally leaves stale under skip_render.
@@ -4241,6 +4518,194 @@ mod advance_equivalence_tests {
         let (n_off, pred_off) = line_len(1, false);
         assert_eq!(n_off, 341, "no skip when rendering is disabled");
         assert_eq!(pred_off, None);
+    }
+
+    // ---- F1 (2026-12-18): OAMADDR decay during rendering ------------
+
+    /// nesdev PPU sprite evaluation: "OAMADDR is set to 0 during dots
+    /// 257-320 of the visible and pre-render scanlines" (rendering-
+    /// enabled scans). Mesen validation pending.
+    #[test]
+    fn oamaddr_decays_through_sprite_fetch_window_when_rendering() {
+        let mut m = nrom();
+        let mut sink = Discard;
+
+        // Rendering on: 64 ticks from dot 257 span the whole window;
+        // the address must end at 0.
+        let mut p = restore(&seed(5, 257, true));
+        p.regs.oam_addr = 0x42;
+        for _ in 0..64 {
+            p.tick(&mut m, &mut sink); // dots 257..=320
+        }
+        assert_eq!(p.scanline_cycle(), 321, "window fully covered");
+        assert_eq!(p.regs.oam_addr, 0, "OAMADDR must decay to 0 across 257-320");
+
+        // Rendering off: no decay -- the address persists.
+        let mut q = restore(&seed(5, 257, false));
+        q.regs.oam_addr = 0x42;
+        for _ in 0..64 {
+            q.tick(&mut m, &mut sink);
+        }
+        assert_eq!(q.regs.oam_addr, 0x42, "decay must not run with rendering off");
+
+        // The refined skip-render fast path early-returns for most dots
+        // of the window; its F1 mirror must keep the decay exact, so a
+        // mid-window $2003-style write is re-cleared on the very next
+        // dot even when that dot is fast-path-skipped (dot 258 is:
+        // 258 % 8 != 0, != 260).
+        let mut r = restore(&seed(5, 257, true));
+        r.tick(&mut m, &mut sink); // dot 257: full body zeroes
+        r.regs.oam_addr = 0x42; // as if a $2003 write landed here
+        r.tick(&mut m, &mut sink); // dot 258: fast path -- mirror re-zeroes
+        assert_eq!(r.regs.oam_addr, 0, "fast-path dots must decay too");
+    }
+
+    // ---- F2 (2026-12-18): sprite-overflow m-quirk --------------------
+
+    /// After 8 sprites are found, the buggy scan latches
+    /// SPRITE_OVERFLOW on the 9th in-range Y but does NOT advance m, so
+    /// evaluation re-reads the same aliased byte for the rest of the
+    /// scan. Hand-computed: 12 sprites with Y=5 on scanline 5 (8x8) --
+    /// the 96 read/write pairs of dots 65..=256 copy sprites 0-7 in
+    /// pairs 1-32 (n=8, m=0, secondary full); pair 33 reads OAM[8][0]=5,
+    /// in range → flag set, m frozen at 0; pairs 34-96 re-read the same
+    /// byte and re-latch the same flag. Sprites 9-11 are never reached.
+    /// Mesen validation pending.
+    #[test]
+    fn sprite_overflow_quirk_freezes_m_on_in_range_after_eight() {
+        let mut p = restore(&seed(5, 0, true));
+        for i in 0..12usize {
+            p.oam.primary[i * 4] = 5; // Y = 5 → in range on scanline 5
+        }
+        p.sprite_evaluation_init();
+        for b in p.oam.secondary.iter_mut() {
+            *b = 0xFF; // the dots 2..=64 secondary-OAM clear
+        }
+        for _ in 0..96 {
+            p.sprite_evaluation_read_byte();
+            p.sprite_evaluation_write_byte();
+        }
+        assert!(
+            p.regs.ppu_status.contains(PpuStatus::SPRITE_OVERFLOW),
+            "genuine 9th detection must still latch the flag"
+        );
+        assert_eq!(p.oam.n, 8, "scan frozen on the 9th sprite (m-quirk)");
+        assert_eq!(p.oam.m, 0, "m never advanced past the aliased Y read");
+        assert_eq!(p.oam.last_read_byte, 5, "re-reads OAM[8][0]");
+    }
+
+    /// Hand-computed wrap: sprites 0-7 in range (fill secondary), 8-63
+    /// all out of range. Pairs 1-32 copy the 8; the 64 remaining pairs
+    /// walk n through 8..=63 (56 out-of-range advances), wrap 63→0, and
+    /// re-scan sprite 0 -- whose Y (=5) is in range, so the buggy re-scan
+    /// re-latches SPRITE_OVERFLOW on an already-copied sprite and
+    /// freezes (m=0) for the last 8 pairs. This is the documented
+    /// "evaluation can restart on the sprites it already saw" exposure.
+    /// Mesen validation pending.
+    #[test]
+    fn sprite_overflow_scan_wraps_63_to_0_and_rescans_sprite0() {
+        let mut p = restore(&seed(5, 0, true));
+        for i in 0..8usize {
+            p.oam.primary[i * 4] = 5; // in range: fill secondary OAM
+        }
+        for i in 8..64usize {
+            p.oam.primary[i * 4] = 250; // out of range for scanline 5
+        }
+        p.sprite_evaluation_init();
+        for b in p.oam.secondary.iter_mut() {
+            *b = 0xFF;
+        }
+        for _ in 0..96 {
+            p.sprite_evaluation_read_byte();
+            p.sprite_evaluation_write_byte();
+        }
+        assert!(
+            p.regs.ppu_status.contains(PpuStatus::SPRITE_OVERFLOW),
+            "the 63→0 wrap re-scan must re-latch on sprite 0's in-range Y"
+        );
+        assert_eq!(p.oam.n, 0, "frozen on the re-scanned sprite 0");
+        assert_eq!(p.oam.m, 0);
+    }
+
+    // ---- F3 (2026-12-18): MMC5 rendered-scanline emit ----------------
+
+    /// The PPU-side `on_rendered_scanline` emit at dot 320 must clock
+    /// the MMC5 scanline counter exactly once per rendered scanline --
+    /// including the F2 freeze case where bg == sp pattern tables (the
+    /// MMC3-shaped `on_scanline_tick` heuristic is silent there) -- and
+    /// must not double-count when the heuristic also fires (Mapper5's
+    /// forwarder is deleted, so `on_scanline_tick` is a no-op for MMC5).
+    /// Register state is hand-constructed through MMIO: $5203 = 1
+    /// (compare target 1), $5204 = 0x80 (enable). After one rendered
+    /// line's dot-320 emit the counter is 1, so $5204 reads
+    /// 0xC0 (pending | in-frame). Mesen lockstep validation pending
+    /// (no MMC5 tape exists yet).
+    #[test]
+    fn mmc5_counter_clocks_once_per_rendered_scanline_regardless_of_ppuctrl() {
+        let mut sink = Discard;
+        // (bg table bit, sp table bit): bg==sp is the F2 freeze case;
+        // (0x00, 0x08) makes the heuristic fire at dot 260 (a potential
+        // double-count source); (0x10, 0x00) fires at 324 (outside the
+        // ticked span).
+        for (bg, sp) in [(0x00u8, 0x08u8), (0x10, 0x08), (0x10, 0x00)] {
+            let mut m = mmc5();
+            m.prg_write_byte(0x5203, 1); // irq_compare = 1
+            m.prg_write_byte(0x5204, 0x80); // irq_enable = true
+            let mut p = restore(&seed(5, 250, true));
+            p.regs.ppu_ctrl.val = bg | sp;
+            for _ in 0..71 {
+                p.tick(&mut m, &mut sink); // dots 250..=320
+            }
+            assert_eq!(
+                m.prg_read_byte(0x5204),
+                0xC0,
+                "bg={bg:#02x} sp={sp:#02x}: counter must clock exactly once at dot 320"
+            );
+
+            // And once per line, not once per frame: 341 more dots land
+            // on line 6's dot 320 → counter = 2. The first read above
+            // ACKed line 5's latch, so re-arm the compare to 2 before
+            // the second line; its match re-latches pending.
+            m.prg_write_byte(0x5203, 2);
+            for _ in 0..341 {
+                p.tick(&mut m, &mut sink);
+            }
+            assert_eq!(
+                m.prg_read_byte(0x5204),
+                0xC0,
+                "bg={bg:#02x} sp={sp:#02x}: second line must clock the counter again"
+            );
+        }
+
+        // Rendering off: no rendered scanline → no clock, not even
+        // in-frame.
+        let mut m = mmc5();
+        m.prg_write_byte(0x5203, 1);
+        m.prg_write_byte(0x5204, 0x80);
+        let mut p = restore(&seed(5, 250, false));
+        for _ in 0..411 {
+            p.tick(&mut m, &mut sink);
+        }
+        assert_eq!(
+            m.prg_read_byte(0x5204),
+            0x00,
+            "no rendered scanline must leave the counter untouched"
+        );
+
+        // Pre-render scanline is a rendered scanline too: from counter 0
+        // on line 261, the dot-320 emit clocks once.
+        let mut m = mmc5();
+        m.prg_write_byte(0x5203, 1);
+        m.prg_write_byte(0x5204, 0x80);
+        let mut p = restore(&seed(261, 250, true));
+        for _ in 0..71 {
+            p.tick(&mut m, &mut sink);
+        }
+        assert_eq!(
+            m.prg_read_byte(0x5204),
+            0xC0,
+            "pre-render line must clock the counter once"
+        );
     }
 }
 

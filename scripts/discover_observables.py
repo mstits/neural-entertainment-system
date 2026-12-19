@@ -951,6 +951,16 @@ def _spatial(disc: Discoverer) -> dict:
                       if int(log[w + 1, F]) <= 24]        # a true wrap toward 0
                 inc = np.where((raw[:, pg] >= 1) & (raw[:, pg] <= 4))[0]
                 coupled += _coincide(fw, inc)
+            # OPEN ITEM (2026-12-18, calibration shape, unchanged): this
+            # accepts on `coupled >= 1` -- a SINGLE coincidence of a page
+            # increment with a wrap promotes the byte. The discipline for
+            # multi-rep agreement exists in this file and is applied
+            # unevenly: the lives gate requires DEATH_MIN_AGREE=3 of 5
+            # reps, the fight gates agree across FIGHT_REPS=5 seeded reps,
+            # and outcome_probe.py uses permutation nulls + BH-FDR. The
+            # page counter has no such rep structure yet; until it does, a
+            # find_page promotion is one-coincidence evidence and should
+            # be treated as shortlist entry, not a confirmed pair.
             if coupled >= 1 and (best is None or coupled > best[1]):
                 best = (pg, coupled)
         return best
@@ -1165,9 +1175,34 @@ def find_progress(rom: str, state: bytes, *, disc: Optional[Discoverer] = None,
 
         cands = []
 
+        # OPEN ITEM (2026-12-18, calibration shape, unchanged): Gate 1's
+        # two sides are measured with unequal strength. The NOOP side
+        # pools up to IDLE_REPS=4 shortened reps (disc.idle()); the
+        # forward side is ONE clean_forward() run of CLEAN_N=900 steps,
+        # truncated at the first mass reset -- so `gate1_rises_forward`
+        # below rests on a single pass and one lucky stretch promotes a
+        # byte. The multi-rep discipline exists in this file (lives gate:
+        # DEATH_MIN_AGREE=3 of 5; fight gates: FIGHT_REPS=5 seeded reps)
+        # and outcome_probe.py goes further (permutation nulls + BH-FDR);
+        # the spatial gate simply does not have it yet. Treat a Gate-1
+        # pass here as shortlist evidence, not confirmation.
         def add(lo, hi, coupled):
             netf = int(sf["net"][lo])
             monof = float(sf["mono"][lo])
+            # OPEN ITEM (2026-12-18, calibration shape, unchanged):
+            # `reversible_bonus` is NET-SIGN ONLY -- a negative net over the
+            # single reverse drive. It is supporting evidence, never a
+            # rejection, and no shipped tool implements a real
+            # reversibility check: find_wrap_pair.py's validate_pair()
+            # (lines 74-89) tests monotone-forward + NOOP-flat + richness
+            # only -- no reverse drive, no re-derivation. Consequence:
+            # configs/zelda.yaml's rediscovery_rule exit clause ("record
+            # wrap / reversibility / saturation-and-persistence evidence in
+            # a receipt") is UNSATISFIABLE by any tool in this repo -- the
+            # reversibility leg has no instrument. OPEN ITEM: the exit
+            # rule needs a reversibility instrument (a reverse-drive +
+            # re-derivation check on the quarantined byte) before the
+            # quarantine's exit clause is satisfiable.
             reversible = int(sr["net"][lo]) < 0 or (hi is not None and int(sr["net"][hi]) < 0)
             sat = _saturation_verdict(disc, lo, hi, room_addr)
             strength = (netf + (int(sa["net"][hi]) * 256 if hi is not None else 0))
@@ -1202,6 +1237,16 @@ def find_progress(rom: str, state: bytes, *, disc: Optional[Discoverer] = None,
         cands = cands[:top]
 
         recommended = None
+        # OPEN ITEM (2026-12-18, calibration shape, unchanged): a primary
+        # whose find_page() found no page partner is recommended with
+        # hi=None -- and emit_solve_yaml (~line 3260) writes it as a LIVE
+        # `progress:` line ("passes wrap + saturation"). The solver then
+        # reads the fine byte RAW, so everything past the first wrap is
+        # invisible; find_wrap_pair.py's docstring records what that cost
+        # (Rygar 73 min / 116 cells, Kung Fu, Ninja Gaiden). A hi=None
+        # recommendation is an unpaired wrap byte, not a verified
+        # counter -- it should carry the same confirm-before-trusting
+        # status the learnfun shortlist path already emits with.
         if primary is not None and not primary["saturates"]:
             recommended = {"lo": primary["lo"], "hi": primary["hi"],
                            "label": primary["label"], "kind": "spatial",
@@ -1334,6 +1379,9 @@ def gate_tape_candidates(ranked: list, *, probe_stats: dict, gate2,
             "wrap_coupled": 0,
             "gate1_rises_forward": rises_probe,
             "gate1_flat_under_noop": flat,
+            # Same net-sign-only shape as find_progress's reversible_bonus
+            # -- see the OPEN ITEM there (2026-12-18): supporting evidence
+            # only, never a rejection; no reversibility instrument exists.
             "reversible_bonus": bool(sr is not None
                                      and int(sr["net"][addr]) < 0),
             "net_forward": netf, "mono_forward": round(monof, 3),
@@ -3221,6 +3269,14 @@ def emit_solve_yaml(rom: str, findings: dict) -> str:
             lines.append(f"  progress: {{lo: 0x{lo:04X}, hi: 0x{hi:04X}}}   "
                          "# fine | page; passes wrap + saturation (keeps climbing)")
         else:
+            # OPEN ITEM (2026-12-18, calibration shape, unchanged): this
+            # emits an UNPAIRED wrap byte as a live `progress:` line. The
+            # solver reads it raw, so everything past the first wrap is
+            # invisible (see find_wrap_pair.py's docstring for the cost:
+            # Rygar, Kung Fu, Ninja Gaiden). Behavior left as-is per the
+            # open item at find_progress's `recommended` -- the exit rule
+            # needs a reversibility/pairing instrument before this line
+            # can claim "passes wrap + saturation" unqualified.
             lines.append(f"  progress: {{lo: 0x{lo:04X}}}   # passes wrap + saturation")
     elif findings.get("fight_health", {}).get("kind") == "foe_hp":
         # FIGHT-GATE (FIGHTGATE_MECHANISM_2026-08-25.md §3.5): only reached

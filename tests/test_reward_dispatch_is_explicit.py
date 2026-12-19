@@ -169,6 +169,73 @@ def test_unknown_reward_id_is_loud_not_a_silent_downgrade():
         assert valid in message, f"error must name the valid set; {valid!r} missing"
 
 
+# --------------------------------------------------------------------
+# reward_weights is fail-closed (2026-12-17, external audit item 6).
+#
+# Before this change an UNKNOWN key in `reward_weights` silently did
+# nothing (the arm's `w(weights, ...)` fell back to its built-in
+# default) and a NON-NUMERIC value was silently DROPPED to the same
+# effect -- a YAML-quoted `'3e-4'` was the usual cause. Both classes are
+# now `ValueError`s at the single dispatch boundary. These tests pin
+# the refusals and the load-bearing half of the contract: a key the
+# profile does NOT declare keeps its built-in default, because
+# profiles legitimately declare only a subset.
+# --------------------------------------------------------------------
+
+def test_unknown_reward_weights_key_is_refused_not_inert():
+    """A key the resolved arm's vocabulary does not read must raise
+    naming BOTH the key and the arm -- pre-change it sat in the YAML
+    inert while the arm ran on its default, indistinguishable from a
+    tuned run."""
+    with pytest.raises(
+        ValueError,
+        match=r'unknown reward_weights key "vibe_weight" for reward_id "mario"',
+    ):
+        build_reward_function({
+            "name": "n",
+            "reward_id": "mario",
+            "reward_weights": {"vibe_weight": 1.0},
+        })
+
+
+@pytest.mark.parametrize("bad_value", ["3e-4", "fast", None, [0.1]])
+def test_non_numeric_reward_weight_is_refused_not_dropped(bad_value):
+    """A declared weight that is not a number must raise naming the key
+    -- the string case is the YAML-quoted number, which used to be
+    silently dropped, leaving the built-in default in effect while the
+    profile believed it had tuned it."""
+    with pytest.raises(
+        ValueError,
+        match=r'reward_weights\["score_delta"\] must be a number',
+    ):
+        build_reward_function({
+            "name": "n",
+            "reward_id": "mario",
+            "reward_weights": {"score_delta": bad_value},
+        })
+
+
+def test_absent_weight_key_still_yields_the_built_in_default():
+    """The load-bearing contract the refusals must not break: a key the
+    profile does not declare keeps the arm's built-in default, so
+    partial `reward_weights` maps keep constructing. Pinned
+    behaviorally -- a profile declaring `time_penalty` at the generic
+    arm's documented default (rewards.rs `w(weights, "time_penalty",
+    -0.001)`) must be byte-identical in reward and breakdown to a
+    profile declaring nothing, since generic applies its time penalty
+    unconditionally every step."""
+    plain = build_reward_function({
+        "name": "n", "reward_id": "generic", "reward_weights": {},
+    })
+    at_default = build_reward_function({
+        "name": "n", "reward_id": "generic",
+        "reward_weights": {"time_penalty": -0.001},
+    })
+    ram = bytes(range(256)) * 8
+    assert plain.compute(ram) == at_default.compute(ram)
+    assert plain.breakdown.get("time") == at_default.breakdown.get("time")
+
+
 @pytest.mark.parametrize("declared", [None, "", "   "])
 def test_absent_or_empty_reward_id_resolves_to_generic(declared):
     profile = {"name": "The Legend of Zelda"}

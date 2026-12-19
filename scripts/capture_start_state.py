@@ -30,6 +30,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from train_game import DEFAULT_ROMS  # noqa: E402
+from src.training.tape_provenance import (  # noqa: E402
+    BACKEND_NES_CORE,
+    write_provenance,
+)
 
 # nes-py bit layout (matches frame_utils / pool).
 NOOP, A, B, SELECT, START = 0x00, 0x01, 0x02, 0x04, 0x08
@@ -142,6 +146,22 @@ def main() -> int:
                     continue  # settled back into a menu/transition; keep going
                 state = bytes(env.save_state())
                 out.write_bytes(state)
+                # 2026-12-17 audit (S8): stamp the same provenance
+                # sidecar the GUI's Save State writes
+                # (src/gui/play_window.py), so script-captured start
+                # states carry backend/ROM/boot provenance like
+                # GUI-captured ones. This script always cold-boots (the
+                # env.reset() above), so warm_start is None; the state
+                # is written after (frame + 1) loop steps plus the
+                # settle no-ops.
+                write_provenance(
+                    out,
+                    kind="start_state",
+                    backend=BACKEND_NES_CORE,
+                    rom_path=rom,
+                    warm_start=None,
+                    frame_count=frame + 1 + args.settle,
+                )
                 print(f"[capture] {args.game}: gameplay confirmed at frame "
                       f"{frame} (+{args.settle} settle); wrote {len(state)} "
                       f"bytes -> {out}")

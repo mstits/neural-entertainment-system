@@ -63,8 +63,17 @@ checked_by: tests/test_purity_engine_sweep.py
 # through a variable called `r`, walked straight through `make
 # purity-check` while reading the quarantined byte live. Seven sites were
 # invisible for exactly that reason and are disclosed below; every one
-# pre-dates this edit. The cap moves down from 24 as they are removed.
-max_enforced_sites: 24
+# pre-dates this edit.
+# RAISED 24 -> 31 on 2026-12-17, same shape of reason as 17 -> 24: NOT
+# because new breaches landed, but because the ENFORCEMENT SURFACE grew.
+# Seven Zelda live-shaping addresses ($0627/$0656/$0657/$0659/$0664/
+# $0667/$0668) had been live in rewards.rs all along but sat in NO
+# quarantine block, so the scan never counted them; the 2026-12-17 audit
+# appended them to the configs' quarantine lists (the Z1 fix), which is
+# the moment they became enforced sites. The cap must cover them or the
+# suite fails on honest disclosure. The cap moves down from 31 as the
+# seven are witnessed and removed.
+max_enforced_sites: 31
 
 # Second ratchet, on the BLIND SPOT rather than on the breaches.
 #
@@ -325,6 +334,112 @@ sites:
     cheap_to_delete: >-
       YES, on the same grounds as RAM_MATCH_ID — no Mega Man boss room has
       ever been reached, so no banked run depends on the term.
+
+  # ======================================================================
+  # ZeldaReward -- seven MORE live-shaping addresses, quarantined and
+  # disclosed 2026-12-17. The engine sweep that produced the twelve rows
+  # above left these unfired-but-live: they drive the reward's largest
+  # RECURRING weights (enemy_kill 75, new_item 80, map_compass 200,
+  # magic_key 500 in configs/zelda.yaml) but appeared in NO quarantine
+  # block and carried NO provenance annotation until the 2026-12-17
+  # audit tagged them in-code (rewards.rs, the zelda_live_shaping PURITY
+  # block) and appended them to the configs' quarantine lists -- which is
+  # the moment they became enforced sites. SHARED no-witness basis with
+  # the twelve: no in-repo measurement exists for ANY of these bytes.
+  # ======================================================================
+
+  - site: "nes_core/src/rewards.rs::RAM_KILL_COUNT::0x0627"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Monotonic enemy-kill counter; drives `enemy_kill` (75/event in
+      configs/zelda.yaml). If $0627 is transition-shaped rather than a
+      kill counter, every screen crossing pays as a kill.
+    no_witness: >-
+      No in-repo measurement. The counter semantics are external-map
+      reading, same provenance class the configs retracted.
+    earns_it: >-
+      Kill an enemy on this ROM from the verified start state and log
+      $0627 across the transition; characterise re-entry behaviour.
+    behaviour: UNCHANGED
+
+  - site: "nes_core/src/rewards.rs::RAM_B_ITEM::0x0656"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Selected secondary (B) item's index; the watched byte of the
+      item_cycle rate gate (2026-12-17 fix). If $0656 is not the
+      select-cycled item byte, the gate either never fires or fires on
+      the wrong event.
+    no_witness: >-
+      No in-repo measurement of the select-cycle behaviour of this byte.
+    earns_it: >-
+      Cycle the pause-menu item selection on this ROM and log $0656
+      across each step.
+    behaviour: UNCHANGED
+
+  - site: "nes_core/src/rewards.rs::RAM_INVENTORY_START::0x0657"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Base of the 16-byte inventory window ($0657..$0666) whose 0->nonzero
+      transitions pay `new_item` (80; 300 in the multidemo overrides) and
+      `item_tier_upgrade`. Renewable-ammo bytes $0658/$0659 are masked
+      out of new_item since 2026-12-17 for the farmable loop they made.
+    no_witness: >-
+      No in-repo measurement of the window's byte-by-byte semantics.
+    earns_it: >-
+      Collect each item class on this ROM and log the window across each
+      acquisition.
+    behaviour: >-
+      CHANGED 2026-12-17: new_item no longer pays on $0658/$0659
+      transitions (renewable ammo). All other window bytes unchanged.
+
+  - site: "nes_core/src/rewards.rs::RAM_ARROWS::0x0659"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Arrow ammunition count inside the inventory window; wired to the
+      `item_used` drain signal only (masked out of new_item).
+    no_witness: >-
+      No in-repo measurement: no receipt logs $0659 while arrows are fired or replenished.
+    earns_it: >-
+      Fire and replenish arrows on this ROM and log $0659 across both.
+    behaviour: UNCHANGED
+
+  - site: "nes_core/src/rewards.rs::RAM_MAGIC_KEY::0x0664"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      One-shot magic-key acquisition; pays `magic_key` at 500 -- the
+      largest recurring weight in the arm.
+    no_witness: >-
+      No in-repo measurement; acquisition semantics external.
+    earns_it: >-
+      Acquire the magic key on this ROM and log $0664 across the pickup.
+    behaviour: UNCHANGED
+
+  - site: "nes_core/src/rewards.rs::RAM_COMPASS_BITS::0x0667"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Compass bitfield (per-dungeon); pays `map_compass` 200 per newly
+      set bit -- the SECOND-LARGEST-RECURRING-WEIGHT RISK named in-code:
+      if $0667 is in fact the room/transition byte, every bit-gaining
+      screen transition pays as "compass", a transition-farming
+      attractor wearing a milestone's name.
+    no_witness: >-
+      No in-repo measurement. Zeroing or differentially verifying this
+      weight is an operator decision recorded nowhere yet.
+    earns_it: >-
+      Enter rooms / collect compasses on this ROM and log $0667 across
+      each transition until the bitfield-vs-room question is settled.
+    behaviour: UNCHANGED
+
+  - site: "nes_core/src/rewards.rs::RAM_MAP_BITS::0x0668"
+    disposition: LIVE_UNRETRACTED
+    asserts: >-
+      Dungeon-map bitfield (per-dungeon); shares `map_compass` 200 per
+      newly set bit.
+    no_witness: >-
+      No in-repo measurement: no receipt logs $0668 across a dungeon map pickup.
+    earns_it: >-
+      Collect dungeon map items on this ROM and log $0668 across each.
+    behaviour: UNCHANGED
 
   # ======================================================================
   # Sites that are not breaches. Recorded so the exemption is visible

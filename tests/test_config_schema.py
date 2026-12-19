@@ -24,6 +24,7 @@ from src.training.config_schema import (
     consumed_consolidate_level_keys_from_source,
     consumed_consolidate_probe_keys_from_source,
     consumed_reinforce_keys_from_source,
+    reward_rom_warnings,
     validate_profile,
 )
 
@@ -239,6 +240,78 @@ def test_solve_profile_known_keys():
 def test_solve_typo_is_flagged():
     prof = {"name": "x", "solve": {"rom": "x.nes", "no_clear_predicat": True}}
     assert any("no_clear_predicat" in w for w in validate_profile(prof))
+
+
+# --------------------------------------------------------------------------
+# 2026-12-17 (external audit, fail-open fix): the meta/document keys that
+# ARE consumed by their own readers are registered, so strict validation
+# refuses typo'd knobs while passing real documents -- and lenient keeps
+# warning exactly as before.
+# --------------------------------------------------------------------------
+
+def test_strict_refuses_a_known_dead_key():
+    """The strict default must actually refuse: before the fix every call
+    site passed strict=False, so the validator never refused anything."""
+    prof = {"name": "x", "curriculum": {"stages": []}, "rom_filenmae": "a.nes"}
+    with pytest.raises(ConfigSchemaError):
+        check_profile(prof, strict=True)
+
+
+def test_lenient_warns_and_does_not_raise():
+    prof = {"name": "x", "rom_filenmae": "a.nes"}
+    warnings = check_profile(prof, strict=False)
+    assert any("rom_filenmae" in w for w in warnings)
+
+
+def test_registered_meta_keys_pass_strict():
+    """Each registered meta key is consumed-or-documented; strict must not
+    refuse the real documents that carry them (15 campaign docs, the
+    engine queue, the 14 provenance-key profiles)."""
+    cases = [
+        # --campaign-config document shape (run_online_campaign.py).
+        {"config": {"run_dir": "r"}, "phases": [], "notes": "n"},
+        # engine_queue.yaml work list (scripts/engine_driver.py).
+        {"actions": [{"id": "a", "gate": "g"}]},
+        # provenance documentation keys (zelda/megaman/contra/... family).
+        {"rediscovered_addresses": []},
+    ]
+    for prof in cases:
+        assert validate_profile(prof) == [], prof
+        check_profile(prof, strict=True)
+
+
+def test_reward_rom_coherence_flags_wrong_installment():
+    """reward_id mega_man carries the MEGA MAN 2 address map; a franchise
+    ROM that is not MM2 must warn, naming the MM2-map fact."""
+    prof = {"reward_id": "mega_man", "rom_path": "roms/Mega Man (USA).nes"}
+    ws = reward_rom_warnings(prof)
+    assert ws and "Mega Man 2" in ws[0] and "mega man (usa).nes" in ws[0]
+
+
+def test_reward_rom_coherence_flags_a_different_game():
+    prof = {"reward_id": "zelda", "rom_path": "roms/Contra (USA).nes"}
+    ws = reward_rom_warnings(prof)
+    assert ws and "Contra" in ws[0]
+
+
+def test_reward_rom_coherence_passes_the_canonical_rom():
+    prof = {"reward_id": "mega_man", "rom_path": "roms/Mega Man 2 (USA).nes"}
+    assert reward_rom_warnings(prof) == []
+
+
+def test_reward_rom_coherence_is_silent_without_a_rom_path():
+    """No rom_path/rom to read -> nothing to cross-check (zelda.yaml relies
+    on the launcher's DEFAULT_ROMS; no invented inference)."""
+    assert reward_rom_warnings({"reward_id": "mega_man"}) == []
+
+
+def test_reward_rom_warnings_never_enter_the_strict_refusal_set():
+    """The coherence note is a WARNING by audit ruling, not a refusal --
+    so it must stay OUT of validate_profile's list, which strict raises
+    on."""
+    prof = {"reward_id": "mega_man", "rom_path": "roms/Mega Man (USA).nes"}
+    assert not any("reward_rom" in w for w in validate_profile(prof))
+    check_profile(prof, strict=True)  # does not raise
 
 
 def test_a_quarantine_block_is_reported_under_strict_but_not_refused():

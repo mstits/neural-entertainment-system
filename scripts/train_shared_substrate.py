@@ -88,6 +88,7 @@ below is real and unconditional at the call site, not a stub:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -322,6 +323,18 @@ def warm_start_head(net, level: str, ckpt_path) -> list[str]:
     return list(_HEAD_KEYS)
 
 
+# 2026-12-18 (MS2): provenance hashing. Training data and warm-start
+# checkpoints are the two inputs that can silently change a result, so
+# every exported checkpoint now carries their sha256 digests. Stream-read
+# in chunks -- success-trajectory npz files can be hundreds of MB.
+def sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # Training — joint BC with per-sample head routing
 # ---------------------------------------------------------------------------
@@ -331,6 +344,22 @@ def _split_train_val(L: "torch.Tensor", levels: list[str], val_frac: float,
                       gen: "torch.Generator") -> tuple["torch.Tensor", "torch.Tensor"]:
     """Per-level train/val index split, so the held-out set stays
     balanced across levels the same way the training set is.
+
+    KNOWN LEAKAGE (2026-12-18, MS1): the pairs within one level are
+    CONSECUTIVE FRAMES of the same success trajectories, and this split
+    permutes them at random -- so nearly every val pair has its temporal
+    neighbors sitting in train. `per_level_val_acc` is therefore a
+    NEAR-DUPLICATE holdout: it measures interpolation (can the net
+    re-label frames it has effectively seen, +/- one step of drift), not
+    generalization, and is systematically inflated relative to any
+    honest held-out trajectory. Treat it strictly as the cheap
+    divergence diagnostic described in train_joint_bc's docstring --
+    never as a generalization number. A trajectory-level split (whole
+    episodes held out) is impossible with the current data convention:
+    the npz files preserve no trajectory/episode id per pair, only
+    (obs, act). OPEN ITEM: add a traj id column to the collection
+    convention (scripts/interference_falsifier.py's writer) before any
+    claim that val accuracy says anything about unseen trajectories.
 
     A level too small to spare at least one pair for validation (and
     still leave at least one for training) keeps ALL its pairs in
@@ -407,7 +436,11 @@ def train_joint_bc(net, pooled: dict, *, epochs: int, lr: float,
         SAME collection-produced pair distribution as training — not a
         sticky/jitter rollout, so it is a strictly weaker signal than
         the honest-eval clear rate and can look fine while the rolled-
-        out policy still collapses.
+        out policy still collapses. AND (2026-12-18, MS1) the split is
+        per-PAIR, not per-trajectory: consecutive frames of the same
+        episode land on both sides, so this is a near-duplicate
+        holdout measuring interpolation, not generalization -- see the
+        leakage note in _split_train_val's docstring.
     Neither number is validated in this repo to predict, or even
     correlate with, honest sticky-eval collapse (scripts/eval_shared_
     substrate.py is the only harness that measures that). Both are
@@ -653,17 +686,26 @@ def main(argv: Optional[list[str]] = None) -> int:
     torch.manual_seed(int(args.seed))
 
     try:
+        warm_heads_applied: dict[str, str] = {}
+        warm_heads_skipped: list[str] = []
         if args.warm_trunk:
             loaded = warm_start_trunk(net, args.warm_trunk)
             print(f"[train_shared_substrate] warm-started trunk from "
                   f"{args.warm_trunk}: {loaded}")
         for level, ckpt in warm_head_paths.items():
             if level not in levels:
+                # 2026-12-18 (MS2): this skip previously left the export
+                # self-undermining -- a requested warm head was dropped
+                # with only a stderr note while that level's head went
+                # out random-init unflagged. The skipped level is now
+                # recorded in the exported provenance (below).
+                warm_heads_skipped.append(level)
                 print(f"[train_shared_substrate] --warm-heads {level}="
                       f"{ckpt} ignored: {level!r} not among --data levels "
                       f"{levels}", file=sys.stderr)
                 continue
             loaded = warm_start_head(net, level, ckpt)
+            warm_heads_applied[level] = str(ckpt)
             print(f"[train_shared_substrate] warm-started head {level} "
                   f"from {ckpt}: {loaded}")
     except (RuntimeError, ValueError, KeyError) as e:
@@ -674,10 +716,25 @@ def main(argv: Optional[list[str]] = None) -> int:
                               batch_size=args.batch, seed=args.seed,
                               val_frac=args.val_frac)
 
+    # 2026-12-18 (MS2): warm-start paths and data digests added to the
+    # provenance -- the dict previously omitted the two inputs most able
+    # to silently change the trained result (which warm checkpoints were
+    # applied, and exactly which npz bytes the pairs came from).
+    try:
+        data_sha256 = {lvl: sha256_file(path)
+                       for lvl, path in data_paths.items()}
+    except OSError as e:
+        print(f"[train_shared_substrate] could not hash --data files "
+              f"for provenance: {e}", file=sys.stderr)
+        data_sha256 = {}
     provenance = {
         "epochs": args.epochs, "lr": args.lr, "batch": args.batch,
         "seed": args.seed, "hidden_dim": args.hidden_dim,
         "trunk_dim": args.trunk_dim, "val_frac": args.val_frac,
+        "data_sha256": data_sha256,
+        "warm_trunk": (str(args.warm_trunk) if args.warm_trunk else None),
+        "warm_heads": {lvl: warm_heads_applied.get(lvl) for lvl in levels},
+        "warm_heads_skipped": warm_heads_skipped,
         "counts": pooled["counts"],
         "counts_before_balance": pooled["counts_before_balance"],
         "final_per_level_train_acc": (history[-1]["per_level_train_acc"]

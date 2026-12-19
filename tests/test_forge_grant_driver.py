@@ -234,6 +234,9 @@ def make_driver(tmp_path, *, arms=K3_ARMS, run_block=None, cycle=None,
     The clock advances a minute per reading, which is what makes the
     quiet gate's own 30 minute wait terminate in a test: with a real
     clock and a stubbed sleep it would probe a busy box forever."""
+    # A ledger row has to name a commit, so the tmp tree has one.
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    (tmp_path / ".git" / "HEAD").write_text("c" * 40 + "\n")
     sleeps = []
     ticks = itertools.count(0.0, 60.0)
     return driver_mod.GrantDriver(
@@ -1945,3 +1948,26 @@ def test_a_receipt_the_driver_cannot_rewrite_halts_before_any_cycle_receipt(
     src = DRIVER_PATH.read_text()
     assert "receipt_rewrite_error" not in src
     assert "except block_mod.ReceiptFieldError" not in src
+
+
+def test_head_commit_reads_a_linked_worktree(tmp_path):
+    """In a linked worktree ``.git`` is a file and the branch ref lives in
+    the main repository. Reading only ``<repo>/.git/HEAD`` finds nothing
+    there, and the run then has no commit to put in its ledger row.
+
+    Revert-verify: drop the ``is_file`` branch of ``head_commit`` and this
+    returns None.
+    """
+    sha = "d" * 40
+    main = tmp_path / "main" / ".git"
+    linked = main / "worktrees" / "lane"
+    linked.mkdir(parents=True)
+    (main / "refs" / "heads").mkdir(parents=True)
+    (main / "refs" / "heads" / "lane").write_text(sha + "\n")
+    (linked / "HEAD").write_text("ref: refs/heads/lane\n")
+    (linked / "commondir").write_text("../..\n")
+    tree = tmp_path / "lane"
+    tree.mkdir()
+    (tree / ".git").write_text(f"gitdir: {linked}\n")
+
+    assert driver_mod.head_commit(tree) == sha

@@ -1180,9 +1180,10 @@ def test_a_long_fade_keeps_the_whole_churn_not_just_its_last_32_steps():
 
     s._room_transit(c)
     e = s.room_index.adj[0][1]
-    # record_edge's own length grounds in `frames` too, so the commit
-    # never re-truncates a churn this long back down to 32.
-    assert e["exemplar_actions"] == expected
+    # The commit keeps the churn from the action that started it. Only
+    # the step before that, taken while still in room A, is trimmed.
+    assert e["exemplar_actions"] == expected[1:]
+    assert e["exemplar_actions"][0] == 0
 
 
 def test_the_restore_transit_tripwire_counts_only_first_step_transits():

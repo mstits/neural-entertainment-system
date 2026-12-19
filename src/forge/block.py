@@ -10,9 +10,11 @@ fixed order between consecutive progress-file reads or lock reads:
   1. ``cells`` went down since the previous read.
   2. ``solutions`` went down since the previous read.
   3. the child's root-state hash differs from the granted ``root_state_sha``.
-  4. the child's own run-lock (``<out>/.run.lock``, written by the solver
-     itself -- ``scripts/go_explore_solve.py:3646-3671``) is held by a pid
-     other than the child's.
+  4. the child's own run-lock (``<out>/.run.lock``, written by the
+     solver itself -- the ``solver_lock_path`` helper,
+     ``scripts/go_explore_solve.py:4081``, with the acquire/release
+     logic in ``src/utils/run_lock.py``) is held by a pid other than
+     the child's.
 
 Each comparison is strict ``<``, never ``<=``: two consecutive polls that
 land on the SAME unwritten row (the runner polls faster than the child's
@@ -179,6 +181,7 @@ import os
 import re
 import shutil
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -794,6 +797,32 @@ def _full_sha_of_file(path: Optional[Path]) -> Optional[str]:
         return None
 
 
+def _bank_rom_sha256(cmd: list, repo: Path) -> Optional[str]:
+    """The full sha256 of the ROM the child solved against, for the
+    parity gate's rom cross-check (``parity_gate.require_parity_receipt``
+    refuses a receipt recorded against a different ROM). Resolved from
+    the child's own config, in the order the solver itself resolves it:
+    an explicit ``--rom`` flag wins, else the ``rom:`` key of the
+    ``--profile`` file. ``None`` means this runner genuinely cannot know
+    the ROM (no flags naming one, or the profile does not pin one) --
+    the gate then records a DEGRADED verdict instead of skipping the
+    check silently, so never treat None as a verified pass."""
+    rom = _flag_value(cmd, "--rom")
+    if rom is None:
+        profile = _flag_value(cmd, "--profile")
+        if profile is None:
+            return None
+        try:
+            import yaml as _yaml
+            cfg = _yaml.safe_load(Path(profile).read_text()) or {}
+        except (OSError, ValueError):
+            return None
+        rom = cfg.get("rom")
+        if not rom:
+            return None
+    return _full_sha_of_file(_resolve(repo, str(rom)))
+
+
 def _corrupt_root_state(path: Path) -> bool:
     """Best-effort mid-block wrongful-reset injection: appends
     distinguishing bytes to whatever file `path` names so its sha256
@@ -1378,6 +1407,7 @@ def _quarantine_solutions(child_out: Path, stamp: str) -> Optional[str]:
 def _bank_solutions(child_out: Path, repo: Path,
                     since: Optional[float] = None,
                     frame_skip: int = 1,
+                    rom_sha256: Optional[str] = None,
                     parity_roots: Optional[list] = None) -> list:
     """Copies every file under ``<child_out>/solutions/`` that this block
     itself produced into ``<child_out>/sandbox/`` and returns the copies'
@@ -1401,7 +1431,13 @@ def _bank_solutions(child_out: Path, repo: Path,
     raises ``ParityReceiptError`` naming that hash and NOTHING is
     copied. Gating before the copy rather than after it matters: a
     half-filled ``sandbox/`` is itself a bank, and a later reader cannot
-    tell a refused block from a crashed one.
+    tell a refused block from a crashed one. ``rom_sha256`` further pins
+    WHICH cartridge the receipt must have run on -- the tape hash covers
+    the action array, not the replay, so a receipt recorded against a
+    different ROM must not bank a tape destined for this one. None here
+    means the runner could not resolve the ROM, and the gate then marks
+    the verdict DEGRADED on the returned receipt instead of passing
+    silently.
 
     ``frame_skip`` turns a solver tape's action count into real frames.
     It is a FLOOR, not an assertion: a caller that does not know its
@@ -1422,9 +1458,13 @@ def _bank_solutions(child_out: Path, repo: Path,
             except OSError:
                 continue
         eligible.append(f)
-    # Refuses by raising, before the first copy2 below.
+    # Refuses by raising, before the first copy2 below. `rom_sha256`
+    # pins WHICH cartridge the receipts must have run on; None (this
+    # runner could not resolve the child's ROM) degrades the verdict on
+    # each returned receipt rather than skipping the check silently.
     parity_gate.gate_bank_files(eligible, frame_skip=frame_skip,
                                 label="forge solution",
+                                rom_sha256=rom_sha256,
                                 extra_roots=parity_roots)
     dest_dir = Path(child_out) / "sandbox"
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1860,7 +1900,14 @@ def run_block(
             child_pid, term_grace_s=term_grace_s,
             kill_grace_s=kill_grace_s, sleep_fn=sleep_fn,
             wall_clock_fn=wall_clock_fn)
-        run_lock.release(lock_path)
+        # The lock was the child's and this watcher does not hold it, so
+        # release() leaves it alone while that PID still reads live. The
+        # next acquirer reclaims it once the holder is dead.
+        if not run_lock.release(lock_path):
+            print(f"[forge] {wall_id}/{cycle_id}: {lock_path} was left "
+                  "in place on abort (it names a live PID that is not "
+                  "this watcher); the next acquirer will reclaim it if "
+                  "the holder is dead.", file=sys.stderr)
         receipt["aborted"] = True
         receipt["banked"] = []
         receipt["abort_reason"] = tripped["reason"]
@@ -1885,10 +1932,19 @@ def run_block(
         # A parity refusal is a RESULT of the block, not a crash of it:
         # recorded in this block's own receipt, with the tape sha in the
         # message, so a reader can tell "refused for want of a
-        # full-length Mesen receipt" from "died before banking".
+        # full-length Mesen receipt" from "died before banking". The ROM
+        # sha is threaded from the child's own config (--rom flag, else
+        # the --profile file's rom: key) so the gate can cross-check the
+        # receipt's rom_sha256; recorded here either way, because a
+        # receipt banked WITHOUT a known ROM (None -> the gate's
+        # DEGRADED verdict) must stay distinguishable from a verified
+        # one.
+        rom_sha = _bank_rom_sha256(cmd, repo)
+        receipt["parity_rom_sha256"] = rom_sha
         try:
             receipt["banked"] = _bank_solutions(child_out, repo,
-                                                since=bank_floor)
+                                                since=bank_floor,
+                                                rom_sha256=rom_sha)
         except parity_gate.ParityReceiptError as exc:
             receipt["banked"] = []
             receipt["bank_refused"] = str(exc)

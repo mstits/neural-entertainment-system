@@ -35,6 +35,11 @@ from src.training.ppo import (
 
 log = logging.getLogger(__name__)
 
+# One-time-per-process flag: the KL-anchor loss coef is silently inert
+# under SHAPO (the `loss` assembled below is never backpropped on that
+# path) -- warn once when a config actually sets both (2026-12-17 audit).
+_warned_kl_anchor_shapo = False
+
 
 class PPOUpdater:
     """K-epoch PPO update owner for one vanilla-PPO run.
@@ -277,6 +282,7 @@ class PPOUpdater:
                 net, optimizer, obs_buf, action_buf, log_prob_buf,
                 advantages_norm, value_targets, done_buf,
                 num_envs, rollout_steps,
+                valid_buf=valid_buf,
             )
         # RND target-feature cache (behaviour-identical). The frozen
         # target's embedding target(normalize_obs(obs)) is a constant
@@ -375,8 +381,31 @@ class PPOUpdater:
         _kl_loss_active = (
             _kl_anchor is not None and _kl_loss_coef > 0.0 and sam_rho <= 0.0
         )
+        # 2026-12-17 audit: make the SHAPO exclusion loud. A config that
+        # sets `kl_anchor_loss_coef` together with `sam_rho > 0` gets a
+        # one-time warning naming both facts -- the coef is configured
+        # but unread on this path (the SHAPO passes reassemble the
+        # actor objective themselves and never backprop `loss`, where
+        # the anchor term lives). Without this the misconfiguration is
+        # invisible: training runs green with the tether silently off.
+        global _warned_kl_anchor_shapo
+        if sam_rho > 0.0 and _kl_loss_coef > 0.0 and not _warned_kl_anchor_shapo:
+            _warned_kl_anchor_shapo = True
+            log.warning(
+                "[vanilla_ppo] kl_anchor_loss_coef %.4g is configured but "
+                "INERT: sam_rho %.4g > 0 routes the update through the "
+                "SHAPO passes, which never backprop `loss` (where the "
+                "KL-anchor term is added). Either drop one of the two "
+                "settings or accept the anchor is not applied.",
+                _kl_loss_coef, sam_rho,
+            )
         _kl_loss_accum = 0.0
         _kl_loss_n = 0
+        # The RND predictor trains in the same Adam, so its gradient needs
+        # a bound too. It gets its own clip: in one shared norm a large
+        # predictor gradient would scale the policy's step down with it.
+        _pred_params = (list(t._rnd.predictor.parameters())
+                        if t._rnd is not None else [])
         for epoch in range(0 if t._recurrent else t.reinforce_steps):
             perm = np.random.permutation(valid_indices)
             n_valid = perm.shape[0]
@@ -541,8 +570,28 @@ class PPOUpdater:
                             if not n.startswith("critic")
                         ]
                     _actor_params = self._sam_actor_params
+                    # Entropy pressure must match the non-SHAPO path.
+                    # Under commitment options the optimizer's entropy
+                    # term is duration-scaled (ppo_losses' entropy_weights
+                    # branch: per-row entropy x k, v22), but pass A
+                    # reassembles the actor objective from the REPORTED
+                    # entropy element -- which ppo_losses keeps
+                    # duration-agnostic on purpose (entropy_floor /
+                    # collapse-detector calibration). Using it verbatim
+                    # let a k=4 commitment collect the bonus four times
+                    # as often under SHAPO, the exact k=1 pull v22 fixed.
+                    # 2026-12-17: recompute the scaled term from the same
+                    # forward's logits (bit-identical to ppo_losses'
+                    # internal `entropy_for_loss`); when entw is None the
+                    # legacy expression is used unchanged.
+                    if entw_all is not None:
+                        _logp_a = F.log_softmax(logits.float(), dim=-1)
+                        _ent_rows_a = -(_logp_a.exp() * _logp_a).sum(dim=-1)
+                        _ent_a = (_ent_rows_a * entw_all[mb_idx]).mean()
+                    else:
+                        _ent_a = entropy
                     _pol_obj = (policy_loss
-                                - t.entropy_coef * entropy)
+                                - t.entropy_coef * _ent_a)
                     if t._demo_bank is not None and _demo_coef > 0:
                         _pol_obj = _pol_obj + _demo_coef * _da_loss
                     _pol_obj.backward(retain_graph=False)
@@ -573,6 +622,16 @@ class PPOUpdater:
                         value_coef=0.0,
                         entropy_coef=t.entropy_coef,
                         value_loss_kind=t.value_loss_kind,
+                        # Pass B's backward is one of the two passes whose
+                        # grads actually reach optimizer.step() (pass A's
+                        # only shape the SAM epsilon, which zero_grad
+                        # clears before pass B), so its entropy term must
+                        # carry the same duration scaling as pass A / the
+                        # non-SHAPO path -- see the pass A comment above.
+                        entropy_weights=(
+                            entw_all[mb_idx]
+                            if entw_all is not None else None
+                        ),
                     )
                     if t._demo_bank is not None and _demo_coef > 0:
                         _dl2, _ = net.forward_ac(d_obs)
@@ -621,6 +680,10 @@ class PPOUpdater:
                     _last_grad_norm_t = torch.nn.utils.clip_grad_norm_(
                         net.parameters(), t.reinforce_grad_clip
                     )
+                    if _pred_params:
+                        torch.nn.utils.clip_grad_norm_(
+                            _pred_params, t.reinforce_grad_clip
+                        )
                     if _actor_frozen:
                         _kl_anchor.zero_actor_grads(net)
                     optimizer.step()
@@ -629,6 +692,10 @@ class PPOUpdater:
                     _last_grad_norm_t = torch.nn.utils.clip_grad_norm_(
                         net.parameters(), t.reinforce_grad_clip
                     )
+                    if _pred_params:
+                        torch.nn.utils.clip_grad_norm_(
+                            _pred_params, t.reinforce_grad_clip
+                        )
                     if _actor_frozen:
                         _kl_anchor.zero_actor_grads(net)
                     optimizer.step()

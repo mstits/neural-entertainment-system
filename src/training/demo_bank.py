@@ -51,6 +51,17 @@ class DemoBank:
                 j = k.split("_", 1)[1]
                 o, a = d[k], d[f"act_{j}"]
                 assert o.ndim == 2, f"{p}:{k} not 2D: {o.shape}"
+                # F9b (2026-12-17): the dtype the docstring contract
+                # states but never checked. int8 tile features are
+                # signed [-128, 127]; a uint8 (0..255) or float bank
+                # loaded without complaint shifts the whole input
+                # distribution the anchor loss trains on -- refusing
+                # loudly beats silently anchoring on the wrong scale.
+                if o.dtype != np.int8:
+                    raise ValueError(
+                        f"{p}:{k} obs dtype is {o.dtype}, expected int8 "
+                        "(demo-bank contract: signed int8 tile features)"
+                    )
                 widths.setdefault(o.shape[1], []).append(f"{p}:{k}")
                 assert int(a.max()) < num_actions, \
                     f"{p}:act_{j} max {a.max()} >= {num_actions}"

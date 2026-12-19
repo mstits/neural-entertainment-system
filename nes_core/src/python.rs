@@ -39,9 +39,10 @@ fn apply_state_guarded(
     state: &crate::nes::State,
     oam_dma: &crate::oam_dma::State,
     odo: &crate::ppu::OdoState,
+    filter: &crate::apu::FilterState,
 ) -> PyResult<()> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::serialize::apply_decoded(nes, state, oam_dma, odo);
+        crate::serialize::apply_decoded(nes, state, oam_dma, odo, filter);
     }))
     .map_err(|e| {
         let msg = if let Some(s) = e.downcast_ref::<&str>() {
@@ -259,14 +260,14 @@ impl NESEnvironment {
                     p.display(), raw.len() - NCST_MAGIC.len(),
                 );
                 let blob = &raw[NCST_MAGIC.len()..];
-                let (state, oam_dma, odo) = crate::serialize::decode_state(blob)
+                let (state, oam_dma, odo, filter) = crate::serialize::decode_state(blob)
                     .map_err(|e| {
                         PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                             "binary start state {} unreadable: {e}",
                             p.display()
                         ))
                     })?;
-                apply_state_guarded(&mut env.nes, &state, &oam_dma, &odo)?;
+                apply_state_guarded(&mut env.nes, &state, &oam_dma, &odo, &filter)?;
                 // Cache for fast resets.
                 env.start_state_snapshot = Some(blob.to_vec());
             } else {
@@ -349,8 +350,8 @@ impl NESEnvironment {
                 .as_ref()
                 .and_then(|snap| crate::serialize::decode_state(snap).ok());
             let applied = match restored {
-                Some((state, oam_dma, odo)) => {
-                    apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo).is_ok()
+                Some((state, oam_dma, odo, filter)) => {
+                    apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo, &filter).is_ok()
                 }
                 None => false,
             };
@@ -638,11 +639,15 @@ impl NESEnvironment {
 
     /// Save the current emulator state as an opaque `bytes` blob.
     /// Body is bincode-encoded `nes::State` — RAM, CPU, PPU, APU,
-    /// mapper, input registers — or, when `NES_STATE_V2` is set, the
-    /// `crate::serialize` versioned envelope whose version-2 payload
-    /// also carries the OAM-DMA engine snapshot (so a save at a
-    /// mid-DMA frame boundary restores byte-exact). The loader
-    /// accepts both formats unconditionally.
+    /// mapper, input registers -- or, by default (the versioned envelope
+    /// since 2026-12-17; version 6 as of 2026-12-18), the
+    /// `crate::serialize` envelope whose payload also carries the
+    /// OAM-DMA engine snapshot and, since v6, the APU filter-chain
+    /// accumulators (so a save at a mid-DMA frame boundary restores
+    /// byte-exact, and the restored mixer continues the source's
+    /// filter history; `NES_STATE_V2=0` opts back out to the legacy
+    /// untagged bytes). The loader accepts every format
+    /// unconditionally.
     fn save_state<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         // Snapshot + bincode serialize is pure-Rust; run it with the GIL
         // released so a concurrent Python thread isn't blocked while a
@@ -665,6 +670,42 @@ impl NESEnvironment {
             out.extend_from_slice(&body);
             Ok(out)
         })?;
+        // M3 (2026-12-17, determinism audit): a LEGACY write silently
+        // drops an in-flight OAM DMA snapshot -- the exact defect the
+        // version-2 envelope default fixed -- so a capture taken mid-DMA
+        // frame boundary restores byte-different. Decode is
+        // version-agnostic, so CONSUMPTION of these blobs is safe; the
+        // exposure is capture. Detect legacy by what the blob actually
+        // is (`has_envelope` on the body, after the STATE_MAGIC prefix):
+        // an odometer-enabled machine writes the envelope even under
+        // `NES_STATE_V2=0` (v5 until 2026-12-18, v6 since -- the v6
+        // default also carries the APU filter accumulators, ST1), so
+        // the env flag alone would warn on writes
+        // that did NOT drop the DMA. Absent an envelope, `NES_STATE_V2=0`
+        // is the only way the legacy writer was selected -- hence the env
+        // var named in the warning. One shot per process (the flag is
+        // read once per process upstream); the file's existing
+        // `[nes_core]` stderr pattern. serialize/mod.rs itself is
+        // upstream-frozen with golden fixtures, hence the seam lives
+        // here.
+        if out.len() > STATE_MAGIC.len()
+            && !crate::serialize::has_envelope(&out[STATE_MAGIC.len()..])
+        {
+            static M3_LEGACY_WARNED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !M3_LEGACY_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                eprintln!(
+                    "[nes_core] save_state: NES_STATE_V2=0 -- this process \
+                     writes LEGACY state blobs, which silently drop an \
+                     in-flight OAM DMA (the defect the v2 envelope default \
+                     fixed): a capture taken mid-DMA frame boundary \
+                     restores byte-different. Decode still accepts every \
+                     format, but captures from this process are degraded; \
+                     unset NES_STATE_V2 to write the current envelope \
+                     (v6 as of 2026-12-18)."
+                );
+            }
+        }
         Ok(PyBytes::new_bound(py, &out))
     }
 
@@ -714,12 +755,13 @@ impl NESEnvironment {
         // per-frame hot path.
         let body_owned: Vec<u8> = body.to_vec();
         py.allow_threads(|| -> PyResult<()> {
-            let (state, oam_dma, odo) = crate::serialize::decode_state(&body_owned).map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
-                    "load_state deserialize failed: {e}"
-                ))
-            })?;
-            apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo)?;
+            let (state, oam_dma, odo, filter) =
+                crate::serialize::decode_state(&body_owned).map_err(|e| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+                        "load_state deserialize failed: {e}"
+                    ))
+                })?;
+            apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo, &filter)?;
             // The cycle anchor was tied to the PREVIOUS Nes instance's
             // CPU clock. After a state load the CPU clock effectively
             // jumps; clear the anchor so the next advance_one_frame
@@ -1004,12 +1046,13 @@ impl NESEnvironment {
 
     fn restore_or_reset(&mut self) -> PyResult<()> {
         if let Some(snap) = &self.start_state_snapshot {
-            let (state, oam_dma, odo) = crate::serialize::decode_state(snap).map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "failed to restore start-state snapshot: {e}"
-                ))
-            })?;
-            if apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo).is_err() {
+            let (state, oam_dma, odo, filter) =
+                crate::serialize::decode_state(snap).map_err(|e| {
+                    PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
+                        "failed to restore start-state snapshot: {e}"
+                    ))
+                })?;
+            if apply_state_guarded(&mut self.nes, &state, &oam_dma, &odo, &filter).is_err() {
                 self.nes.reset();
             }
         } else {
@@ -1294,10 +1337,19 @@ impl RewardFunction {
     /// trainer reads this at episode end for the metrics / narrator
     /// path. Returns a fresh dict so Python-side mutations don't
     /// corrupt the Rust state.
+    // 2026-12-17 (L1a, determinism audit): the dict is built in SORTED
+    // key order. Every consumer is order-independent (verified), but the
+    // dict prints into metrics lines / narrator captions, and a
+    // HashMap's per-process (SipHash-seeded) iteration order made those
+    // receipts vary run-to-run for identical values. Sorting costs one
+    // small allocation per episode end -- not per step -- and makes the
+    // logs stable receipts.
     #[getter]
     fn breakdown<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
         let dict = pyo3::types::PyDict::new_bound(py);
-        for (k, v) in &self.breakdown {
+        let mut items: Vec<(&String, &f64)> = self.breakdown.iter().collect();
+        items.sort_by(|a, b| a.0.cmp(b.0));
+        for (k, v) in items {
             dict.set_item(k, v)?;
         }
         Ok(dict)
@@ -1410,6 +1462,107 @@ fn extract_smb_tiles_v2<'py>(
 }
 
 
+/// 2026-12-17 (external audit item 6): the weight vocabulary per reward
+/// arm -- every key the arm's `w(weights, "key", default)` constructor
+/// call sites in `rewards.rs::build_reward` actually read, enumerated
+/// statically. Before this table an UNKNOWN key in `reward_weights`
+/// silently did nothing (`w()` falls back to the built-in default) and
+/// a NON-NUMERIC value was silently DROPPED -- both the parsed-but-inert
+/// bug class, at the one boundary every profile passes through.
+///
+/// THIS TABLE MUST BE KEPT IN SYNC with the `w(weights, ...)` call
+/// sites in `rewards.rs::build_reward` (one row per `REWARD_IDS` arm;
+/// total over the roster). Derivation 2026-12-17: grep of every
+/// `w(weights, "…", …)` site per match arm. A new weight key or arm
+/// that is not added here will make profiles carrying it REFUSE with
+/// an unknown-key error -- loud by design; extend the row when you
+/// extend the arm.
+const REWARD_WEIGHT_VOCABULARY: &[(&str, &[&str])] = &[
+    ("generic", &[
+        "motion_weight", "survival_weight", "time_penalty", "score_weight",
+        "stuck_steps", "warmup_steps",
+    ]),
+    ("mario", &[
+        "forward_progress", "score_delta", "death_penalty", "completion_bonus",
+        "time_penalty", "checkpoint_scale", "air_bonus", "pit_fall_extra",
+        "enemy_death_extra", "survival_bonus", "survival_block_steps",
+        "jump_clear_bonus", "jump_clear_min_dx",
+    ]),
+    ("zelda", &[
+        "exploration_bonus", "rupee_collected", "heart_container",
+        "heart_recovery", "triforce_piece", "damage_taken", "death_penalty",
+        "time_penalty", "motion", "stagnation", "stagnation_window",
+        "wall_bump", "enemy_kill", "dungeon_enter", "new_item",
+        "item_tier_upgrade", "first_sword", "key_collected", "magic_key",
+        "map_compass", "item_used", "item_cycle", "activity_timeout_steps",
+        "all_fragments", "level9_enter", "ganon_reached", "win_bonus",
+    ]),
+    ("contra", &[
+        "forward_progress", "score_delta", "weapon_upgrade", "death_penalty",
+        "time_penalty", "screen_progress_bonus", "completion_bonus",
+        "clear_screen",
+    ]),
+    ("mega_man", &[
+        "forward_progress", "health_delta", "boss_damage", "boss_killed",
+        "death_penalty", "time_penalty",
+    ]),
+    ("castlevania", &[
+        "forward_progress", "health_delta", "heart_collected", "boss_damage",
+        "boss_killed", "stage_cleared", "death_penalty", "time_penalty",
+    ]),
+    ("metroid", &[
+        "exploration_bonus", "missile_collected", "energy_tank", "new_item",
+        "boss_damage", "boss_killed", "health_delta", "death_penalty",
+        "time_penalty",
+    ]),
+    ("tetris", &[
+        "line_clear_bonus", "score_delta", "top_out_penalty", "height_penalty",
+        "hole_penalty", "survival_weight", "time_penalty", "line_goal",
+        "board_shaping",
+    ]),
+    ("bubble_bobble", &[
+        "round_clear_bonus", "score_delta", "enemy_defeat", "death_penalty",
+        "survival_weight", "time_penalty", "round_goal", "enemy_count_addr",
+    ]),
+    ("punch_out", &[
+        "opp_damage", "knockdown_bonus", "star_bonus", "mac_damage",
+        "mac_knockdown", "win_bonus", "loss_penalty", "time_penalty",
+    ]),
+    ("kung_fu", &[
+        "forward_progress", "score_delta", "floor_clear_bonus",
+        "game_clear_bonus", "boss_damage", "health_penalty", "death_penalty",
+        "time_penalty", "survival_weight", "floor_goal", "game_clear_floor",
+    ]),
+    ("gradius", &[
+        "survival_weight", "powerup_bonus", "capsule_bonus",
+        "stage_clear_bonus", "death_penalty", "time_penalty", "stage_addr",
+    ]),
+    ("excitebike", &[
+        "forward_progress", "section_bonus", "speed_bonus", "crash_penalty",
+        "overheat_penalty", "completion_bonus", "time_penalty",
+    ]),
+    ("ghosts", &[
+        "forward_progress", "kill_weight", "armor_hit_penalty",
+        "death_penalty", "stage_cleared", "survival_weight", "time_penalty",
+        "clear_min_progress", "reset_threshold", "stage_addr", "score_addr",
+    ]),
+    ("ducktales", &[
+        "forward_progress", "treasure_weight", "level_clear_bonus",
+        "damage_penalty", "death_penalty", "survival_weight", "time_penalty",
+        "win_treasure_value", "level_goal",
+    ]),
+    ("kid_icarus", &[
+        "score_delta", "health_delta", "stage_cleared", "boss_damage",
+        "boss_killed", "death_penalty", "time_penalty", "altitude_weight",
+        "altitude_addr",
+    ]),
+    ("double_dragon", &[
+        "forward_progress", "enemy_defeat", "heart_earned", "score_delta",
+        "health_penalty", "death_penalty", "mission_clear", "time_penalty",
+        "mission_addr", "section_scale",
+    ]),
+];
+
 /// Factory — mirrors `src/utils/reward_functions/__init__.py::build_reward_function`.
 /// Accepts a game profile dict and returns a ready-to-use RewardFunction.
 ///
@@ -1425,6 +1578,18 @@ fn extract_smb_tiles_v2<'py>(
 /// the silent-downgrade class this change exists to remove.
 ///
 /// `profile["name"]` is not read here at all. It is a display label.
+///
+/// 2026-12-17 (external audit item 6) -- the weight map is now
+/// fail-closed at this boundary:
+///   * a key PRESENT in `reward_weights` but absent from the resolved
+///     arm's vocabulary (`REWARD_WEIGHT_VOCABULARY` below) raises
+///     `ValueError` naming the key and the valid vocabulary -- it used
+///     to silently do nothing;
+///   * a NON-NUMERIC value raises `ValueError` naming the key -- it
+///     used to be silently dropped;
+///   * keys ABSENT from the map keep their built-in defaults. That
+///     contract is load-bearing (profiles legitimately declare only a
+///     subset) and is deliberately unchanged.
 #[pyfunction]
 fn build_reward_function(profile: &Bound<'_, pyo3::types::PyDict>) -> PyResult<RewardFunction> {
     let reward_id: String = match profile.get_item("reward_id")? {
@@ -1444,20 +1609,51 @@ fn build_reward_function(profile: &Bound<'_, pyo3::types::PyDict>) -> PyResult<R
         }
     };
 
+    // Resolve the arm's weight vocabulary. Normalised exactly as
+    // `rewards::build_reward` normalises (trim + lowercase + '-'/' ' ->
+    // '_'), so a declared "Kung Fu" is checked against the kung_fu row.
+    // An id outside the table is rejected by build_reward below with
+    // the valid-id set -- no vocabulary row is needed for it here.
+    let canonical_id = crate::rewards::normalise_reward_id(&reward_id);
+    let vocabulary: Option<&[&str]> = REWARD_WEIGHT_VOCABULARY
+        .iter()
+        .find(|(id, _)| *id == canonical_id.as_str())
+        .map(|(_, keys)| *keys);
+
     // Extract reward_weights as HashMap<String, f64>. Python-side YAML
     // loads yield dict[str, float | int], so we coerce numeric types
-    // flexibly.
+    // flexibly -- but no longer SILENTLY: 2026-12-17 (external audit
+    // item 6) an unknown key or a non-numeric value is a loud error.
     let weights_py = profile.get_item("reward_weights")?;
     let mut weights: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
     if let Some(w) = weights_py {
         let d: Bound<'_, pyo3::types::PyDict> = w.extract()?;
         for (k, v) in d.iter() {
             let key: String = k.extract()?;
-            // Try float, fall back to int, fall back to drop silently.
+            if let Some(keys) = vocabulary {
+                if !keys.contains(&key.as_str()) {
+                    return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+                        "unknown reward_weights key {key:?} for reward_id \
+                         {reward_id:?} -- the {canonical_id:?} arm does not \
+                         read it, so it would silently do nothing. Valid \
+                         keys for this arm: {}",
+                        keys.join(", ")
+                    )));
+                }
+            }
+            // Try float, fall back to int, else fail LOUDLY (the old
+            // code's third arm was a silent drop).
             if let Ok(f) = v.extract::<f64>() {
                 weights.insert(key, f);
             } else if let Ok(i) = v.extract::<i64>() {
                 weights.insert(key, i as f64);
+            } else {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+                    "reward_weights[{key:?}] must be a number (int or float) -- \
+                     a non-numeric weight used to be SILENTLY DROPPED here, \
+                     leaving the built-in default in effect. A YAML-quoted \
+                     number ('3e-4' vs 3e-4) is the usual cause."
+                )));
             }
         }
     }
@@ -1721,6 +1917,18 @@ fn reward_ids() -> Vec<&'static str> {
     crate::rewards::REWARD_IDS.to_vec()
 }
 
+/// The `reward_weights` keys one reward arm reads, or None for an id with
+/// no arm. A caller that offers one setting for every game uses this to
+/// leave it out where `build_reward_function` would refuse it.
+#[pyfunction]
+fn reward_weight_keys(reward_id: &str) -> Option<Vec<&'static str>> {
+    let canonical = crate::rewards::normalise_reward_id(reward_id);
+    REWARD_WEIGHT_VOCABULARY
+        .iter()
+        .find(|(id, _)| *id == canonical.as_str())
+        .map(|(_, keys)| keys.to_vec())
+}
+
 /// The win-witness ledger: for every reward arm, whether the event its
 /// `episode_success()` reports has ever been WITNESSED in this repository.
 ///
@@ -1762,6 +1970,7 @@ fn nes_core(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compute_rewards_batch, m)?)?;
     m.add_function(wrap_pyfunction!(extract_smb_tiles, m)?)?;
     m.add_function(wrap_pyfunction!(extract_smb_tiles_v2, m)?)?;
+    m.add_function(wrap_pyfunction!(reward_weight_keys, m)?)?;
     m.add_function(wrap_pyfunction!(rom_info, m)?)?;
     m.add_function(wrap_pyfunction!(supported_mappers, m)?)?;
     m.add_function(wrap_pyfunction!(reward_ids, m)?)?;

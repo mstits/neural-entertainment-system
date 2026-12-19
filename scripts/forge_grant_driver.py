@@ -396,20 +396,25 @@ def head_commit(repo: Path) -> str | None:
     could be asked about the tree, and a ledger entry still has to name
     the commit it was written at. Returns None when the layout is not
     one of the two plain cases, and the caller records that rather than
-    guessing."""
+    guessing. In a linked worktree ``.git`` is a file naming the
+    worktree's own git dir, and the refs live in the common dir."""
+    git_dir = common = Path(repo) / ".git"
     try:
-        head = (Path(repo) / ".git" / "HEAD").read_text().strip()
-    except OSError:
+        if git_dir.is_file():
+            git_dir = Path(repo) / git_dir.read_text().split(":", 1)[1].strip()
+            common = git_dir / (git_dir / "commondir").read_text().strip()
+        head = (git_dir / "HEAD").read_text().strip()
+    except (OSError, IndexError):
         return None
     if not head.startswith("ref:"):
         return head or None
     ref = head.split(":", 1)[1].strip()
     try:
-        return (Path(repo) / ".git" / ref).read_text().strip() or None
+        return (common / ref).read_text().strip() or None
     except OSError:
         pass
     try:
-        packed = (Path(repo) / ".git" / "packed-refs").read_text()
+        packed = (common / "packed-refs").read_text()
     except OSError:
         return None
     for line in packed.splitlines():

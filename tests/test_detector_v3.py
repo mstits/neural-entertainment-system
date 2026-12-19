@@ -422,6 +422,9 @@ def _game(**clear) -> GenericGame:
             "progress": {"lo": A_GX_LO, "hi": A_GX_HI},
             "y": A_Y, "area": A_ROOM, "level_key": [], "lives": A_LIVES,
             "clear": dict({"mode": "confluence"}, **clear),
+            # An unmeasured signal casts no vote; these tests are about
+            # the hook's arithmetic, so every vote rides measured.
+            "null_rates": {"tally": 0.0, "coord": 0.0, "apu": 0.0},
         }
     })
 
@@ -458,37 +461,6 @@ def test_every_game_adapter_defines_needs_apu() -> None:
     assert len(adapters) >= 2, adapters
     for cls in adapters:
         assert callable(getattr(cls, "needs_apu", None)), cls.__name__
-
-
-def test_the_shipped_confluence_profiles_stay_on_the_default_path() -> None:
-    # DISCOVERED, NOT HARDCODED (2026-08-26) — see the twin of this test in
-    # tests/test_confluence_v2.py for why. Naming contra.yaml and
-    # gradius.yaml literally made this assert that a hook was DECLARED,
-    # never that it could FIRE, so it stayed green throughout the eighteen
-    # days Gradius's hook was inert.
-    import pathlib
-
-    import yaml
-
-    from scripts.clear_reachability import clear_reachability
-
-    repo = pathlib.Path(__file__).resolve().parent.parent
-    found = {}
-    for path in sorted((repo / "configs").glob("*.yaml")):
-        prof = yaml.safe_load(path.read_text())
-        if not isinstance(prof, dict):
-            continue
-        cl = (prof.get("solve") or {}).get("clear") or {}
-        if cl.get("mode") == "confluence":
-            found[path.name] = (prof, cl)
-
-    assert found, ("no profile ships clear: {mode: confluence} — retire this "
-                   "test with the hook rather than let it pass vacuously")
-    for name, (prof, cl) in found.items():
-        for knob in ("apu_weight", "apu"):
-            assert knob not in cl, f"{name} silently opted into {knob}"
-        r = clear_reachability(prof)
-        assert r.ok, f"{name} declares a hook that cannot fire: {r.reason}"
 
 
 class _PoolWithApu:
@@ -1360,35 +1332,6 @@ def test_the_recommended_configuration_reports_its_real_cost() -> None:
     assert _game(min_signals=3, apu_weight=1.0,
                  apu={"min_baseline": 10,
                       "short_window": 10}).clear_observation_budget() == 40
-
-
-def test_the_shipped_profiles_warm_up_inside_a_single_burst() -> None:
-    # Every shipped confluence profile runs the default knobs: 20
-    # observations of warm-up against a 64-action burst, so nothing about
-    # them changes and nothing warns.
-    #
-    # DISCOVERED, NOT HARDCODED (2026-08-26): the literal ("contra.yaml",
-    # "gradius.yaml") pair went red when Gradius's provably-inert hook was
-    # correctly withdrawn — the test was pinned to the roster rather than
-    # to the property.
-    import pathlib
-
-    import yaml
-    repo = pathlib.Path(__file__).resolve().parent.parent
-    checked = 0
-    for path in sorted((repo / "configs").glob("*.yaml")):
-        prof = yaml.safe_load(path.read_text())
-        if not isinstance(prof, dict):
-            continue
-        if ((prof.get("solve") or {}).get("clear") or {}).get("mode") \
-                != "confluence":
-            continue
-        g = GenericGame(prof)
-        assert g.clear_observation_budget() == g.clear_verify_margin() == 20, \
-            path.name
-        assert g.clear_observation_budget() < 64, path.name   # --burst default
-        checked += 1
-    assert checked, "no shipped confluence profile to check"
 
 
 # ---- the live-burst diagnostic -------------------------------------------

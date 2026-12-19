@@ -53,6 +53,7 @@ runs/consol2/manifest.json at start.
 from __future__ import annotations
 
 import argparse
+import atexit
 import copy
 import hashlib
 import json
@@ -74,6 +75,35 @@ from scripts.run_online_campaign import (  # noqa: E402
     latest_checkpoint, load_checkpoint_payload, probe_summary,
     steps_per_iter,
 )
+
+# 2026-12-18 (external audit F1): consol2 was the one writer in its
+# family with neither the disk floor nor the run lock -- the floor's own
+# docstring names the family it wired and still missed this file, whose
+# trainer subprocess writes checkpoints for hours on a shared volume.
+from src.utils import disk_floor as _disk_floor  # noqa: E402
+from src.utils.disk_floor import DISK_FLOOR_GB  # noqa: E402
+from src.utils.run_lock import acquire as _acquire_run_lock  # noqa: E402
+from src.utils.run_lock import release as _release_run_lock  # noqa: E402
+
+
+def consol2_lock_path(run_dir) -> Path:
+    """Run-lock path for a consol2 run_dir (see src/utils/run_lock.py)."""
+    return Path(run_dir) / ".run.lock"
+
+
+def disk_free_gb(path: Path = REPO) -> float:
+    return _disk_floor.disk_free_gb(path)
+
+
+def disk_floor_breach() -> str | None:
+    """A reason string when free disk is below the floor, else None.
+
+    Fails open on a stat error -- the guard must never kill a healthy run
+    by itself. Same call shape as run_online_campaign.disk_floor_breach.
+    """
+    return _disk_floor.disk_floor_breach(
+        REPO, floor_gb=DISK_FLOOR_GB, free_gb_fn=disk_free_gb)
+
 
 # ---------------------------------------------------------------------------
 # CONFIG — every threshold round 2 runs on. Mirrored verbatim into
@@ -561,6 +591,35 @@ def run() -> int:
     spi = steps_per_iter(base)
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    # Run-lock (wired 2026-12-18, external audit F1): same defect class
+    # as the campaign controller's -- two consol2 controllers racing one
+    # run_dir both relaunch train_game.py against
+    # checkpoints/mario_1_2_consol2/ and both append to campaign.jsonl.
+    # Acquired before the seed copy (the first long write this process
+    # makes into the shared checkpoint dir). A stale lock from a dead
+    # process is reclaimed; a live one refuses. See src/utils/run_lock.py.
+    _lock = consol2_lock_path(run_dir)
+    _holder = _acquire_run_lock(_lock, extra="smb_1_2_consol2")
+    if _holder is not None:
+        sys.stderr.write(
+            f"[consol2] {run_dir} is locked by live PID {_holder.pid} "
+            f"({_lock}). Refusing to run two consol2 controllers on one "
+            "run_dir.\n")
+        return 2
+    # Ownership-checked release (2026-12-18, external audit F4): never a
+    # raw atexit unlink -- release() refuses to delete a live holder's
+    # lock and never raises.
+    atexit.register(lambda: _release_run_lock(_lock))
+
+    # 2026-12-18 (external audit F1): floor check before the long writes
+    # -- the seed copy moves a full checkpoint payload, and the trainer
+    # subprocess then writes for hours. Failure behavior mirrors the
+    # family's launch refusal (run_online_campaign.main).
+    _disk_reason = disk_floor_breach()
+    if _disk_reason:
+        sys.stderr.write(f"[consol2] REFUSING to start: {_disk_reason}\n")
+        return 2
+
     seed_note = seed_checkpoint_dir(base)
 
     manifest = build_manifest(base)
@@ -650,6 +709,15 @@ def run() -> int:
                     f"trainer subprocess exited {proc.returncode}")
             break
 
+        # Per-poll floor check (2026-12-18, external audit F1), the same
+        # cadence run_online_campaign uses: the trainer subprocess
+        # writes checkpoints for hours between controller decisions, and
+        # a volume that fills mid-run must abort loudly instead of
+        # degrading into swallowed checkpoint-save warnings.
+        _disk_reason = disk_floor_breach()
+        if _disk_reason:
+            return _abort(_disk_reason)
+
         time.sleep(CONFIG["poll_secs"])
 
     # Final dual-protocol probe for the record (also covers the 30M
@@ -681,6 +749,12 @@ def main() -> int:
     args = ap.parse_args()
     if args.dry_run:
         return dry_run()
+    # 2026-12-18 (external audit F1): same launch refusal as
+    # run_online_campaign.main -- a run whose checkpoint saves are about
+    # to hit ENOSPC must not start.
+    _disk_reason = disk_floor_breach()
+    if _disk_reason:
+        raise SystemExit(f"[consol2] REFUSING to start: {_disk_reason}")
     return run()
 
 

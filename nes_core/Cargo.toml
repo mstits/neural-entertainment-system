@@ -182,7 +182,11 @@ codegen-units = 1
 # FFI boundary and catch_unwind inside pool.rs can isolate bad
 # workers without killing the entire training subprocess.
 panic = "unwind"
-strip = "symbols"
+# No strip: the bundled rust-objcopy leaves the symbol string pool
+# mis-aligned, and macOS 27.3 refuses to load the result ("mis-aligned
+# LINKEDIT string pool"). Measured 2026-12-19 on rustc 1.95.0:
+# "symbols" and "debuginfo" both fail to import, "none" loads.
+strip = "none"
 overflow-checks = false
 
 [profile.release-with-debug]

@@ -67,6 +67,15 @@ impl VrcBoard {
                 (hi << 1) | lo
             }
             VrcBoard::M25 => {
+                // 2026-12-17 audit (M3, annotate-only): this lo/hi union
+                // covers VRC2c and VRC4d but NOT VRC4b, whose select pins
+                // are wired A0 -> reg A2, A1 -> reg A3 (the opposite swap
+                // of VRC4d). With this decode a VRC4b cart's
+                // register-select 1 decodes as 2 and 2 as 3, garbling the
+                // CHR nibble selects and the IRQ latch high nibble.
+                // Resolving it needs either a board-id source (NES 2.0
+                // submapper) or a pin-table cross-check; no behavior
+                // change made here.
                 let lo = bit(1) | bit(3) | bit(5) | bit(7);
                 let hi = bit(0) | bit(2) | bit(4) | bit(6);
                 (hi << 1) | lo
@@ -224,10 +233,14 @@ impl Vrc24 {
     // NOTE: per-CPU-cycle VRC prescaler tick lives in `on_scanline_tick`
     // (scanline-granularity approximation). A future `on_cpu_cycle` hook
     // would replace it with the canonical 3-PPU-cycles-per-CPU-cycle
-    // decrement. Keeping this out of the hot mapper trait for now — the
+    // decrement. Keeping this out of the hot mapper trait for now: the
     // scanline approximation is accurate enough for every VRC4 game
     // tested so far.
 
+    // VRC IRQ counter: counts UP. A clock at $FF reloads from the latch
+    // and trips the IRQ, so the period is 256 - latch clocks. Cycle mode
+    // bypasses the prescaler (one clock per CPU cycle).
+    // https://www.nesdev.org/wiki/VRC_IRQ
     fn tick_counter(&mut self) {
         if self.irq_counter == 0xFF {
             self.irq_counter = self.irq_latch;
@@ -369,7 +382,7 @@ impl Mapper for Vrc24 {
 
     fn on_scanline_tick(&mut self) {
         // Scanline-approx IRQ: decrement prescaler by 113 (CPU cycles
-        // per scanline) — good enough for the majority of VRC4 games.
+        // per scanline), good enough for the majority of VRC4 games.
         if !self.irq_enabled {
             return;
         }
@@ -527,6 +540,7 @@ mod tests {
             prg_rom: vec![0u8; 32 * 1024],
             chr_num_banks: 4,
             chr,
+            chr_is_ram: false,
             prg_ram: Vec::new(),
             is_battery_backed: false,
             is_nes20: false,
@@ -555,5 +569,50 @@ mod tests {
                 "non-VRC2a boards must not shift the CHR bank"
             );
         }
+    }
+
+    // $FD -> $FE -> $FF -> trip: period = 256 - latch = 3 clocks. The
+    // first scanline call only warms the prescaler (341 - 339 = 2).
+    #[test]
+    fn irq_counter_counts_up_and_trips_past_ff() {
+        let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
+        m.write_register(0xF000, 0x0D);
+        m.write_register(0xF001, 0x0F);
+        m.write_register(0xF002, 0x02);
+        for call in 1..=3 {
+            m.on_scanline_tick();
+            assert!(!m.irq_pending(), "call {call} tripped early");
+        }
+        assert_eq!(m.irq_counter, 0xFF);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
+        assert_eq!(m.irq_counter, 0xFD, "trip must reload from the latch");
+    }
+
+    // Cycle mode has no divide-by-3. 113 clocks per scanline call against
+    // a period of 256 - 0x90 = 112 trips inside the first call; a /3
+    // divider would deliver only 37 clocks.
+    #[test]
+    fn irq_cycle_mode_clocks_every_cpu_cycle() {
+        let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
+        m.write_register(0xF000, 0x00);
+        m.write_register(0xF001, 0x09);
+        m.write_register(0xF002, 0x06);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
+    }
+
+    #[test]
+    fn irq_enable_write_reloads_counter_from_latch() {
+        let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
+        m.write_register(0xF000, 0x05);
+        m.write_register(0xF001, 0x00);
+        m.write_register(0xF002, 0x02);
+        for _ in 0..3 {
+            m.on_scanline_tick();
+        }
+        assert_eq!(m.irq_counter, 7);
+        m.write_register(0xF002, 0x02);
+        assert_eq!(m.irq_counter, 5);
     }
 }

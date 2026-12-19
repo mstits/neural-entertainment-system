@@ -161,6 +161,12 @@ def _axis_profile(cells: Mapping[Any, Any], *, band: int = 24,
         "live_state_axes": live_state, "live_bookkeeping_axes": live_book,
         "distinct_positions": distinct_positions,
         "alias_ratio": round(len(profiled) / max(1, distinct_positions), 3),
+        # On legacy arities (modal < 5) the spatial/live-state split is
+        # not determined: SPATIAL_KEY_POSITIONS' -5 falls outside a
+        # 4-tuple, so the fallback "area" at position 0 profiles as a
+        # live state axis and interaction_blind reads UNKNOWN, not
+        # measured. Read key_arity alongside this flag (same limit
+        # documented on wall_taxonomy.BoundaryAxisProfile.interaction_blind).
         "interaction_blind": len(live_state) < _BOUNDARY_STATE_AXES_MIN,
         "calibration": _CALIBRATION_TAG,
     }
@@ -260,13 +266,61 @@ def _cell_rate_history(manifest: dict, repo: Path) -> tuple[dict, Optional[str]]
     return {"certainty": "confirmed_by_receipt", "data": rows[-CELL_RATE_ROWS_MAX:]}, None
 
 
+#: The smallest spatial resolution the interaction-blind reading stands
+#: on. The receipt's archive resolves 308 distinct (area, y-band, gx)
+#: positions inside the pinned band; an archive whose spatial projection
+#: has collapsed reads 1. Two is the floor of "positions are
+#: distinguishable at all" -- not SPATIAL_SPAN_MIN, which is the
+#: taxonomy's own gate on a different question (is the span big enough
+#: to trust a coverage statistic over), and not 1-vs-more calibration:
+#: this is the premise check, not a coverage gate.
+#:
+#: UNMEASURED-CALIBRATION (2026-12-17, F13): no receipt pins the 2.
+#: CONSTANT_AXES_MIN above is CALIBRATED-OFFLINE (six is the measured
+#: value on the gate-opener receipt) and the stall floors are
+#: re-derived from named receipts; this constant is not -- it is
+#: justified by the prose argument that 1 position cannot distinguish
+#: positions at all, and nothing on disk would catch a drift to 3 or 5.
+#: If this floor is ever raised it needs its own measured receipt the
+#: way CONSTANT_AXES_MIN has one; until then, treat 2 as argued, not
+#: measured. Consumed in `_classify_key_blind` and in `build_bundle`'s
+#: withheld-KEY_BLIND check -- both sites restate the premise, neither
+#: re-measures it.
+KEY_BLIND_MIN_DISTINCT_POSITIONS = 2
+
+
 def _classify_key_blind(frontier_shape: dict) -> Optional[dict]:
+    """FORGE's KEY_BLIND, and only FORGE's.
+
+    The name is shared with ``wall_taxonomy.py``'s class of the same
+    spelling, and the two are different diseases. The taxonomy's is the
+    key's SPATIAL projection degenerate -- ``spatial_span`` under its
+    floor, no coverage statistic over the key means anything. This
+    class is the gate-opener receipt's: the spatial projection LIVE
+    (308 distinct positions in the receipted archive) while the
+    non-spatial axes are constant -- "the search has tried every
+    position, ~135 times over, and has no memory in which an
+    interaction could have been recorded". The registered arm for this
+    class (``ortho``, discovery of the missing interaction axes)
+    presupposes positions are distinguishable at all, so the class must
+    not fire when the spatial projection itself has collapsed: that
+    wall has the taxonomy's disease, no registered arm treats it, and
+    routing it here would pilot an arm whose premise is false. When
+    ``distinct_positions`` is under the floor the class is withheld and
+    the bundle's ``missing`` list carries the reason (see
+    ``build_bundle``) -- named, never silently omitted.
+    """
     if frontier_shape["certainty"] != "confirmed_by_receipt":
         return None
     data = frontier_shape["data"]
     constant_axes = data.get("constant_axes") or []
     interaction_blind = bool(data.get("interaction_blind"))
-    if len(constant_axes) >= CONSTANT_AXES_MIN and interaction_blind:
+    distinct = data.get("distinct_positions") or 0
+    # KEY_BLIND_MIN_DISTINCT_POSITIONS is UNMEASURED-CALIBRATION (see
+    # its definition; 2026-12-17, F13) -- a prose-argued floor with no
+    # receipt behind it, unlike CONSTANT_AXES_MIN on this same line.
+    if (len(constant_axes) >= CONSTANT_AXES_MIN and interaction_blind
+            and distinct >= KEY_BLIND_MIN_DISTINCT_POSITIONS):
         return {"class": "KEY_BLIND", "certainty": "confirmed_by_receipt",
                 "receipt": GATE_OPENER_KEY_BLIND_RECEIPT}
     return None
@@ -451,6 +505,30 @@ def build_bundle(wall_id: str, verdict: dict, *, repo: Path = REPO) -> dict:
         missing.append(frontier_gap)
     if cell_rate_gap:
         missing.append(cell_rate_gap)
+    # Name the withheld KEY_BLIND classification when it was withheld
+    # for the spatial disease rather than never earned: a KEY_BLIND-
+    # shaped profile (constant axes, interaction-blind) over a spatial
+    # projection that cannot distinguish positions is
+    # wall_taxonomy.py's KEY_BLIND, which no registered arm treats --
+    # and a class list that simply lacks the entry reads as "not
+    # interaction-blind", which is the opposite of the truth.
+    fs_data = frontier_shape.get("data") or {}
+    # Same UNMEASURED floor as _classify_key_blind (2026-12-17, F13):
+    # this comparison decides whether the missing-list NAMES a withheld
+    # classification, so it must move with that constant, never
+    # silently diverge from it.
+    if (frontier_shape.get("certainty") == "confirmed_by_receipt"
+            and len(fs_data.get("constant_axes") or []) >= CONSTANT_AXES_MIN
+            and bool(fs_data.get("interaction_blind"))
+            and (fs_data.get("distinct_positions") or 0)
+            < KEY_BLIND_MIN_DISTINCT_POSITIONS):
+        missing.append(
+            "mechanism_class: KEY_BLIND withheld -- the profile is "
+            "interaction-blind but its spatial projection resolves "
+            f"{fs_data.get('distinct_positions')} distinct position(s), "
+            "under the floor the interaction arm's premise needs; this "
+            "is the taxonomy's spatially-degenerate key, which no "
+            "registered arm treats")
     if arms_tried_gap:
         missing.append(arms_tried_gap)
     missing.append(

@@ -8,6 +8,10 @@
 # `*_bonus` suffixes (dungeon_enter_bonus, map_compass_bonus, etc.) on
 # keys the trainer reads without that suffix, so those lines were
 # silently inert for ~1000 generations. Corrected below.
+# 2026-12-18 (config-sweep audit): pins reward_id so a standalone load of
+# this override passes the fail-closed generic-row gate; post-merge
+# behavior is unchanged since the base profile carries the same id.
+reward_id: zelda
 reward_weights:
   first_sword: 0            # saturated (sword always present); was 100, no effect
   exploration_bonus: 100    # was 30 — 2× zelda.yaml default; bigger pull toward

@@ -555,3 +555,120 @@ def test_solver_solutions_dirs_are_documented_as_ungated():
     doc = parity_gate.__doc__ or ""
     assert "go_explore_solve.py" in doc and "go_explore_2_1.py" in doc
     assert "NOT gated" in doc
+
+
+# --------------------------------------------------------------------
+# 4. The receipt must be for the ROM being banked for.
+# --------------------------------------------------------------------
+
+ROM_A = "a" * 64
+ROM_B = "b" * 64
+
+
+def test_a_receipt_for_a_different_rom_refuses(tmp_path):
+    """`tape_sha256` is over the action ARRAY, not the replay, so a
+    receipt on its own says nothing about which cartridge it ran
+    against: one produced against ROM B would otherwise satisfy the
+    gate for a tape being banked to run on ROM A.
+
+    Revert-verify: deleting the `ROM MISMATCH` clause from
+    `require_parity_receipt` makes this test fail with "DID NOT RAISE";
+    restored, it passes.
+    """
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"tape-rom-check").hexdigest()
+    write_receipt(receipts, "wrong_rom", sha, frames=500, rom_sha256=ROM_B)
+    with pytest.raises(ParityReceiptError) as exc:
+        require_parity_receipt(sha, 500, extra_roots=[receipts],
+                               rom_sha256=ROM_A)
+    assert "ROM MISMATCH" in str(exc.value), str(exc.value)
+
+
+def test_a_receipt_for_the_matching_rom_passes_and_is_marked_verified(
+        tmp_path):
+    """The positive control for the ROM clause: the right ROM passes,
+    and the returned receipt says so, so a reader of the verdict can
+    tell a ROM-verified bank from an unchecked one."""
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"tape-rom-ok").hexdigest()
+    write_receipt(receipts, "right_rom", sha, frames=500, rom_sha256=ROM_A)
+    rec = require_parity_receipt(sha, 500, extra_roots=[receipts],
+                                 rom_sha256=ROM_A.upper())
+    assert rec["gate_rom_check"] == "verified"
+
+
+def test_no_rom_sha256_marks_the_verdict_degraded_instead_of_passing(
+        tmp_path):
+    """A caller that genuinely cannot know the ROM passes
+    `rom_sha256=None`, and that must stay VISIBLE: the returned receipt
+    records a degraded verdict naming the gap, so an unchecked ROM can
+    never be mistaken for a verified one.
+
+    Revert-verify: returning `rec` unmarked when `rom_sha256` is None
+    makes this test fail on the `degraded` assertion; restored, it
+    passes.
+    """
+    receipts = tmp_path / "receipts"
+    sha = hashlib.sha256(b"tape-no-rom").hexdigest()
+    write_receipt(receipts, "unknown_rom", sha, frames=500)
+    rec = require_parity_receipt(sha, 500, extra_roots=[receipts],
+                                 rom_sha256=None)
+    assert "degraded" in rec["gate_rom_check"], rec["gate_rom_check"]
+    assert "NOT" in rec["gate_rom_check"] and "cross-checked" in rec[
+        "gate_rom_check"], rec["gate_rom_check"]
+
+
+def test_a_corrupt_npy_refuses_loudly_instead_of_passing_as_a_sidecar(
+        tmp_path):
+    """A truncated .npy fails np.load, and the old `except Exception:
+    return None` folded that into "not a tape" -- silently banking a
+    truncated tape with zero parity evidence. It must refuse loudly
+    instead.
+
+    Revert-verify: restoring `except Exception: return None` in
+    `tape_identity` makes this test fail with "DID NOT RAISE"; restored,
+    it passes.
+    """
+    child = tmp_path / "out"
+    (child / "solutions").mkdir(parents=True)
+    tape = child / "solutions" / "sol_0.actions.npy"
+    write_tape(tape)
+    data = tape.read_bytes()
+    tape.write_bytes(data[: len(data) // 2])  # truncated mid-write
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    with pytest.raises(ParityReceiptError) as exc:
+        _bank_solutions(child, tmp_path, parity_roots=[receipts])
+    assert "cannot be read" in str(exc.value), str(exc.value)
+
+
+def test_a_float_npy_refuses_loudly_instead_of_passing_as_a_sidecar(
+        tmp_path):
+    """A 1-D float array is never a legal action tape. Skipping it as
+    'metadata' would let a corrupted or mislabeled tape through the
+    gate; refusing loudly cannot be confused with a pass."""
+    child = tmp_path / "out"
+    (child / "solutions").mkdir(parents=True)
+    np.save(child / "solutions" / "sol_0.actions.npy",
+            np.arange(64, dtype=np.float64))
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    with pytest.raises(ParityReceiptError) as exc:
+        _bank_solutions(child, tmp_path, parity_roots=[receipts])
+    assert "float" in str(exc.value), str(exc.value)
+
+
+def test_a_multi_dimensional_npy_state_blob_still_passes_as_a_non_tape(
+        tmp_path):
+    """The boundary the two refusals above must not over-run: a .npy
+    that plainly is not an action tape (2-D, like a saved state blob)
+    still passes through untouched. A load FAILURE or a 1-D float array
+    is refused; wrong SHAPE is 'not a tape'."""
+    child = tmp_path / "out"
+    (child / "solutions").mkdir(parents=True)
+    np.save(child / "solutions" / "state_blob.npy",
+            np.zeros((4, 4), dtype=np.float64))
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    banked = _bank_solutions(child, tmp_path, parity_roots=[receipts])
+    assert banked and banked[0].endswith("sandbox/state_blob.npy")

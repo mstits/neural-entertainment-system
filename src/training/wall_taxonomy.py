@@ -509,13 +509,19 @@ class ProgressRecord:
     elapsed_s: int
     cells: int
     steps: int
-    solutions: int = 0
+    # `solutions` and `stall_flat_windows` are None when the source line
+    # simply lacked the field (pre-2026-08-06 runs) -- absent is NOT the
+    # same as measured zero (repairs 2026-12-17). A fabricated 0 used to
+    # silently disarm the FROZEN_WINDOWS_MAX gate and make a solved run
+    # unresolvable from its own telemetry; now the absence is visible and
+    # the gates that depend on the field name it in `missing`.
+    solutions: Optional[int] = None
     max_area: int = 0
     max_sect: int = 0
     max_gx: int = 0
     max_room: int = 0
     doors: int = 0
-    stall_flat_windows: int = 0
+    stall_flat_windows: Optional[int] = None
     c_local: Optional[int] = None
 
 
@@ -675,13 +681,26 @@ def record_from_json(obj: Mapping[str, Any]) -> ProgressRecord:
         elapsed_s=int(obj.get("elapsed_s", 0)),
         cells=int(obj.get("cells", 0)),
         steps=int(obj.get("steps", 0)),
-        solutions=int(obj.get("solutions") or 0),
+        # Absent field -> None, genuine "solutions": 0 -> 0. The old
+        # `or 0` erased the distinction (repairs 2026-12-17).
+        solutions=(int(obj["solutions"])
+                   if obj.get("solutions") is not None else None),
         max_area=int(obj.get("max_area", 0)),
         max_sect=int(obj.get("max_sect", 0)),
         max_gx=int(obj.get("max_gx_in_max_area", 0)),
         max_room=int(obj.get("max_room", 0)),
         doors=int(obj.get("doors", 0)),
-        stall_flat_windows=int(obj.get("stall_flat_windows", 0)),
+        stall_flat_windows=(int(obj["stall_flat_windows"])
+                            if obj.get("stall_flat_windows") is not None
+                            else None),
+        # KNOWN PROVENANCE GAP on the backfill: `distinct_spatial` is a
+        # cross-sectional count (distinct triples in the flush snapshot
+        # at that line), while a runtime `c_local` is meant to be the
+        # same key-space read cumulatively. The backfill keeps old runs
+        # classifiable, but a saturation/peak-yield read over the
+        # backfilled series is an approximation, not the measurement the
+        # runtime field would give. A future runtime emitting both must
+        # not have the backfill fire.
         c_local=(int(obj["c_local"]) if obj.get("c_local") is not None
                  else (int(obj["distinct_spatial"])
                        if obj.get("distinct_spatial") is not None else None)),
@@ -749,7 +768,11 @@ def summarize_archive_cells(cells: Mapping[Any, Any]) -> ArchiveSummary:
 
     boundary = [c for k, c in cells.items()
                 if _spatial_key(k)[0] == max_area and _spatial_key(k)[2] == frontier_gx]
-    visits = [max(1, int(getattr(c, "visits", 1) or 1)) for c in boundary]
+    # Sorted before the float sum so the entropy is canonical: the sum's
+    # low-order bits otherwise depend on the pickle's key order, which is
+    # an artifact of whichever process wrote the archive (repairs
+    # 2026-12-17). Boundary CELL count is unaffected either way.
+    visits = sorted(max(1, int(getattr(c, "visits", 1) or 1)) for c in boundary)
     entropy = _normalized_entropy(visits)
     explored = sum(1 for c in cells.values() if getattr(c, "explored", False))
 
@@ -938,6 +961,15 @@ class BoundaryAxisProfile:
         interaction anyway", which is a different remedy: give the key an
         axis a state change can land on BEFORE spending an orthogonal
         campaign on it.
+
+        KNOWN LIMIT on legacy arities (key_arity < 5, archives banked
+        before the sect/psig prefix landed): `SPATIAL_KEY_POSITIONS`
+        names (-5, -2, -1) and -5 falls outside a 4-tuple, so position 0
+        -- which `_spatial_key` reads as `area` only by fallback -- is
+        profiled as a LIVE STATE axis. The interaction-blind reading for
+        such an archive is therefore UNKNOWN, not measured: the
+        spatial/live-state split itself is what the legacy layout does
+        not determine. Read `key_arity` alongside this flag.
         """
         return self.live_state_axis_count < BOUNDARY_STATE_AXES_MIN
 
@@ -1303,6 +1335,11 @@ def gated_wall_verdict(telemetry: WallTelemetry,
                    miss=miss, descriptor=desc)
 
     if len(recs) < max(MIN_RECORDS, window + 1):
+        # Same completeness rule as abstain(): frontier_bucket_cells can
+        # only come from an archive snapshot, so with no archive on the
+        # wire it belongs on the shopping list, not silently absent.
+        if telemetry.archive is None:
+            missing = missing + ("frontier_bucket_cells",)
         return out(WallClass.INSUFFICIENT,
                    [f"{len(recs)} progress records < MIN_RECORDS={MIN_RECORDS}"],
                    {"records": len(recs)}, degraded=True, miss=missing)
@@ -1313,7 +1350,12 @@ def gated_wall_verdict(telemetry: WallTelemetry,
     if ev["c_local_peak_yield"] is not None:
         missing = ("boundary_action_entropy",)
 
-    if ev["solutions"] > 0:
+    if ev["solutions"] is None:
+        # Pre-2026-08-06 telemetry: the field does not exist on these
+        # lines, so the RESOLVED test cannot run. Named, not silently
+        # treated as a measured zero (repairs 2026-12-17).
+        missing = missing + ("solutions",)
+    elif ev["solutions"] > 0:
         return out(WallClass.RESOLVED,
                    [f"{ev['solutions']} solution(s) banked"], ev,
                    degraded=False)
@@ -1324,6 +1366,8 @@ def gated_wall_verdict(telemetry: WallTelemetry,
                     f"over the trailing {window} records"], ev, degraded=False)
 
     if ev["window_steps"] < EFFORT_MIN_STEPS:
+        if telemetry.archive is None:
+            missing = missing + ("frontier_bucket_cells",)
         return out(WallClass.INSUFFICIENT,
                    [f"window_steps={ev['window_steps']} < "
                     f"EFFORT_MIN_STEPS={EFFORT_MIN_STEPS}"], ev,
@@ -1337,30 +1381,61 @@ def gated_wall_verdict(telemetry: WallTelemetry,
     c_local = ev["c_local"]
 
     # ---- 4. the cell key cannot see the axis the problem lives on ----
-    # Both branches are the same test on the same quantity: `c_local`
-    # counts (area, y_band, gx_bucket) triples and `spatial_span` counts
-    # gx buckets inside the deepest area, so spatial_span <= c_local
-    # always. Applying it to the series as well as to the archive is what
-    # keeps a run's verdict from flipping when `c_local` starts being
-    # emitted.
+    # Both guards test the same PROPERTY (the key's spatial projection is
+    # degenerate) on two DIFFERENT quantities measured at two DIFFERENT
+    # times: `spatial_span` is the flush-time archive cross-section (gx
+    # buckets inside the deepest area), `c_local` the last progress
+    # line's cumulative (area, y_band, gx_bucket) triple count. The two
+    # floors are calibrated on their own quantities (8 on the archive
+    # quantity, 64 on the series quantity); the region between them is
+    # UNMEASURED.
     if arc is not None and arc.spatial_span < SPATIAL_SPAN_MIN:
         reasons.append(f"spatial_span={arc.spatial_span} < "
                        f"SPATIAL_SPAN_MIN={SPATIAL_SPAN_MIN}: the cell key's "
                        f"spatial projection is degenerate")
         return out(WallClass.KEY_BLIND, reasons, ev, degraded=False)
     if c_local is not None and c_local < C_LOCAL_FLOOR_BUCKETS:
-        proof = (f"; c_local < SPATIAL_SPAN_MIN={SPATIAL_SPAN_MIN} also "
-                 f"PROVES spatial_span is degenerate, since "
-                 f"spatial_span <= c_local by construction"
-                 if c_local < SPATIAL_SPAN_MIN else "")
+        if arc is not None and arc.spatial_span >= SPATIAL_SPAN_MIN:
+            # THE GUARDS DISAGREE (repair 2026-12-17): the archive's own
+            # calibrated test says the spatial projection resolves, and
+            # the series floor -- calibrated on a different quantity,
+            # whose 33..63 region was never measured -- would now call
+            # the same run key-blind NON-degraded by fiat. The old
+            # sequential-alternatives shape let the series branch
+            # override an archive that had just passed its own test.
+            # A disagreement between two floors with an unmeasured gap
+            # is not a confident diagnosis: it is a degraded one that
+            # names the conflict, with the archive's vote recorded.
+            reasons.append(
+                f"c_local={c_local} < C_LOCAL_FLOOR_BUCKETS="
+                f"{C_LOCAL_FLOOR_BUCKETS}, BUT the archive's own spatial "
+                f"test PASSES (spatial_span={arc.spatial_span} >= "
+                f"SPATIAL_SPAN_MIN={SPATIAL_SPAN_MIN}): the two floors "
+                f"are calibrated on different quantities measured at "
+                f"different times and the gap between them is unmeasured, "
+                f"so the classification is degraded, not confident")
+            reasons.append(
+                "spatial_span <= c_local holds only when both are read "
+                "from the same state; here the archive is a flush-time "
+                "cross-section and the series is the last progress line, "
+                "so neither quantity can adjudicate the other")
+            return out(WallClass.KEY_BLIND, reasons, ev, degraded=True)
+        # No archive to disagree with: the series is the only spatial
+        # witness, so its floor decides (unchanged semantics).
         reasons.append(f"c_local={c_local} < "
                        f"C_LOCAL_FLOOR_BUCKETS={C_LOCAL_FLOOR_BUCKETS}: the "
                        f"cell key's spatial projection is degenerate, so no "
-                       f"C_local statistic over it means anything{proof}")
+                       f"C_local statistic over it means anything")
         return out(WallClass.KEY_BLIND, reasons, ev, degraded=False)
 
     # ---- 5. coverage never accumulated -------------------------------
-    if ev["frozen_windows"] >= FROZEN_WINDOWS_MAX:
+    if ev["frozen_windows"] is None:
+        # The solver's stall watchdog postdates this telemetry, so the
+        # frozen test cannot run -- the absence is named in `missing`
+        # rather than parsed as a measured zero that silently disarms
+        # the gate (repairs 2026-12-17).
+        missing = missing + ("stall_flat_windows",)
+    elif ev["frozen_windows"] >= FROZEN_WINDOWS_MAX:
         reasons.append(f"frozen_windows={ev['frozen_windows']} >= "
                        f"FROZEN_WINDOWS_MAX={FROZEN_WINDOWS_MAX}")
         return out(WallClass.BARREN, reasons, ev, degraded=False)

@@ -21,7 +21,7 @@
 #![cfg(all(target_arch = "aarch64", feature = "asm_cpu"))]
 
 use nes_core::cartridge::Cartridge;
-use nes_core::cpu_asm::{install_opcode_table, nes_cpu_run_block, AsmCpuState};
+use nes_core::cpu_asm::{install_opcode_table_once, nes_cpu_run_block, AsmCpuState};
 use nes_core::nes::Nes;
 use nes_core::sink::{AudioSink, VideoSink};
 
@@ -176,7 +176,7 @@ fn run_rust_one(init: &Init) -> Snap {
 /// opcode's cost (min 2), so the `NEXT` tail exits after a single
 /// instruction and `cpu.cycles` holds the real cycle charge.
 fn run_asm_one(init: &Init) -> Snap {
-    install_opcode_table();
+    install_opcode_table_once();
     let prg = build_prg(&init.code);
     let mut ram = init.ram;
     let mut cpu = AsmCpuState {

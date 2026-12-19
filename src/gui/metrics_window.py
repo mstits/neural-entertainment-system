@@ -7,7 +7,6 @@ per-signal reward breakdown so the user can see WHICH rewards are firing.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Optional
 
@@ -22,6 +21,10 @@ from PyQt6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
 # palette in the main dashboard. Pulling the function avoids drifting
 # two parallel dicts.
 from src.gui.training_dashboard import _color_for_signal as _color_for_signal
+# M2 (2026-12-17): shared defensive row parser -- a non-numeric value in
+# metrics.jsonl used to raise out of this window's QTimer slot and kill
+# the whole app. Same mechanism as the dashboard, one implementation.
+from src.gui.training_dashboard import parse_metric_row as parse_metric_row
 
 
 class MetricsWindow(QMainWindow):
@@ -111,25 +114,29 @@ class MetricsWindow(QMainWindow):
 
         with open(self.metrics_path, "r") as f:
             for line in f:
-                try:
-                    m = json.loads(line)
-                except json.JSONDecodeError:
+                # M2 (2026-12-17): parse_metric_row never raises; a
+                # malformed row (bad JSON or a non-numeric
+                # generation/best_fitness/reward_* value) is skipped
+                # with a one-time warning instead of aborting the app.
+                # All-or-nothing per row, so these parallel lists can't
+                # go misaligned on a half-parsed row.
+                parsed = parse_metric_row(line)
+                if parsed is None:
                     continue
-                gen = int(m.get("generation", 0))
+                row, _raw = parsed
+                gen = row["generation"]
                 self._generations.append(gen)
-                self._best.append(m.get("best_fitness", 0.0))
-                self._avg.append(m.get("avg_fitness", 0.0))
-                self._success.append(m.get("success_rate", 0.0))
+                self._best.append(row["best_fitness"])
+                self._avg.append(row["avg_fitness"])
+                self._success.append(row["success_rate"])
                 # Collect every reward_* key so new signals added to
                 # the reward function surface automatically. Track gen
                 # alongside each value so the plot uses the actual
                 # generation number for x even when the signal is
                 # missing on some gens.
-                for k, v in m.items():
-                    if isinstance(k, str) and k.startswith("reward_"):
-                        signal = k[len("reward_"):]
-                        self._reward_signals.setdefault(signal, []).append(float(v))
-                        signal_gens.setdefault(signal, []).append(gen)
+                for signal, val in row["reward_signals"].items():
+                    self._reward_signals.setdefault(signal, []).append(val)
+                    signal_gens.setdefault(signal, []).append(gen)
         # Stash for the per-signal plot below; same indexing as
         # `_reward_signals` so the loop pairs (xs, ys) correctly.
         self._signal_gens = signal_gens

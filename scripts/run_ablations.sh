@@ -30,6 +30,25 @@ if [[ -z "${VIRTUAL_ENV:-}" ]]; then
     exit 1
 fi
 
+# 2026-12-18 (external audit F7): this script invokes
+# src.training.trainer directly, bypassing train_game.py's disk-floor
+# guard (_check_disk_floor, scripts/train_game.py) -- and it launches
+# five back-to-back full runs whose checkpoint saves all land on one
+# volume. Same floor, same fails-open-on-stat-error semantics, via the
+# shared src.utils.disk_floor check train_game.py itself wraps.
+FLOOR_MSG="$(python -c '
+from pathlib import Path
+from src.utils.disk_floor import disk_floor_breach
+reason = disk_floor_breach(Path("."))
+print(reason or "")
+')" || FLOOR_MSG=""
+if [[ -n "$FLOOR_MSG" ]]; then
+    echo "ERROR: REFUSING to launch ablations: $FLOOR_MSG" >&2
+    echo "       A run whose checkpoint saves hit ENOSPC burns compute" >&2
+    echo "       for output that won't survive a crash. Free space first." >&2
+    exit 1
+fi
+
 OUT=./checkpoints_ablation_$(date +%Y%m%d_%H%M%S)
 mkdir -p "$OUT"
 echo "==> Ablations → $OUT  (gens=$GENS, instances=$INSTANCES, pop=$POP, max_steps=$MAX_STEPS)"

@@ -432,6 +432,40 @@ Llda_abs_mmio:
     SET_NZ  w20
     NEXT    3
 
+// ============================================================================
+// INDEXED_SPEC_READ -- speculative indexed-read bus access, result
+// discarded.
+//
+// 2026-12-18 (A-3): the scalar's indexed reads (indexed_optimistic_fetch,
+// cpu.rs:1743, used by every abs,X / abs,Y / (zp),Y read opcode) read the
+// BASE-PAGE address speculatively BEFORE the final read at the crossed
+// effective address. The ASM handlers previously issued only the final
+// read, so on a page cross the scalar's two bus accesses collapsed into
+// one -- observable whenever the speculative address lands in MMIO (a
+// $2002 speculative read clears vblank; $2007 accesses have their own
+// side effects). Classification mirrors the load handlers: RAM direct,
+// PRG direct when the NROM pointer is live, everything else through the
+// Lmmio_read callback (result discarded -- IGN/read-twice semantics).
+//
+// In:  w9 = speculative address. Clobbers w0-w3, w9, NZCV; preserves
+//      x19-x28. On the direct RAM/PRG arms only w1 is touched.
+// ============================================================================
+.macro INDEXED_SPEC_READ
+    cmp     w9, #0x2000
+    b.lo    940f
+    cmp     w9, #0x8000
+    b.lo    942f
+    cbz     x28, 942f
+    and     w1, w9, #0x7FFF
+    ldrb    w1, [x28, w1, uxtw]             // PRG direct -- discarded
+    b       943f
+940: and    w1, w9, #0x07FF
+    ldrb    w1, [x27, w1, uxtw]             // RAM direct -- discarded
+    b       943f
+942: bl     Lmmio_read                      // MMIO via callback -- discarded
+943:
+.endm
+
 // ----- LDX abs (0xAE, 4 cycles) — RAM/PRG direct, MMIO via callback -----
 
 _op_lda_abs_x:
@@ -444,6 +478,24 @@ _op_lda_abs_x:
     and     w6, w0, #0xFF00
     cmp     w5, w6
     cset    w7, ne                          // w7 = extra cycle
+    // 2026-12-18 (A-3): on a page cross the scalar performs TWO reads --
+    // the speculative read at the base-page address (indexed_optimistic_
+    // fetch, cpu.rs:1743, CPU cycle 4) and the final read at the crossed
+    // address (lda_addr_abs_finish, CPU cycle 5). ASM previously issued
+    // only the final read. The x25 pre-charge positions each MMIO
+    // callback's consumed-cycles value (initial_budget - x25) at the
+    // scalar's intra-instruction tick: read point = prior cycles + 4
+    // (cross adds +1 for the cycle-5 final read). All tails are NEXT 0
+    // because the instruction's cycles are booked by the pre-charges.
+    sub     x25, x25, #4                    // read point = CPU cycle 4
+    cbz     w7, Llda_abs_x_read
+    str     w4, [sp, #-16]!                 // final addr must survive the spec callback
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6                      // spec addr = base page | low(effective)
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // final read = CPU cycle 5
+    ldr     w4, [sp], #16
+Llda_abs_x_read:
     cmp     w4, #0x2000
     b.lo    Llda_abs_x_ram
     cmp     w4, #0x8000
@@ -458,19 +510,15 @@ Llda_abs_x_ram:
 Llda_abs_x_done:
     SET_NZ  w20
     cbnz    w7, Llda_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Llda_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Llda_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
-    bl      Lmmio_read
-    ldr     w7, [sp], #16
+    bl      Lmmio_read                      // w2 recomputed inside (see Lmmio_read note)
     and     w20, w0, #0xFF
     SET_NZ  w20
-    cbnz    w7, Llda_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- LDA abs,Y (0xB9, 4/5 cycles) -----
 
@@ -484,6 +532,20 @@ _op_lda_abs_y:
     and     w6, w0, #0xFF00
     cmp     w5, w6
     cset    w7, ne
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x for the full note; indexed_optimistic_fetch,
+    // cpu.rs:1743). Speculative base-page read at CPU cycle 4, final
+    // read at the crossed address at cycle 5; x25 pre-charge positions
+    // the callbacks, tails book no further cycles.
+    sub     x25, x25, #4
+    cbz     w7, Llda_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Llda_abs_y_read:
     cmp     w4, #0x2000
     b.lo    Llda_abs_y_ram
     cmp     w4, #0x8000
@@ -498,19 +560,15 @@ Llda_abs_y_ram:
 Llda_abs_y_done:
     SET_NZ  w20
     cbnz    w7, Llda_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Llda_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Llda_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w20, w0, #0xFF
     SET_NZ  w20
-    cbnz    w7, Llda_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- LDX abs,Y (0xBE, 4/5 cycles) -----
 
@@ -527,6 +585,19 @@ _op_lda_ind_y:
     and     w6, w8, #0xFF00
     cmp     w5, w6
     cset    w7, ne
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x for the full note). For (zp),Y the optimistic read
+    // is CPU cycle 5 and the crossed final read cycle 6, so the
+    // pre-charge base is 5 (+1 on cross).
+    sub     x25, x25, #5
+    cbz     w7, Llda_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Llda_ind_y_read:
     cmp     w4, #0x2000
     b.lo    Llda_ind_y_ram
     cmp     w4, #0x8000
@@ -541,19 +612,15 @@ Llda_ind_y_ram:
 Llda_ind_y_done:
     SET_NZ  w20
     cbnz    w7, Llda_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Llda_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Llda_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w20, w0, #0xFF
     SET_NZ  w20
-    cbnz    w7, Llda_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- AND abs (0x2D, 4 cycles) — RAM/PRG direct, MMIO via callback -----
 
@@ -685,19 +752,39 @@ Lsta_abs_mmio:
     mov     w9, w0
     mov     w10, w20
     mov     w3, #4
-    // APU registers ($4000-$4017 minus $4014): pre-charge ONE cycle so
-    // Lmmio_write's cumulative tick lands the write after the fetch
-    // cycle's APU tick — where the Rust core's early-commit stores
-    // land it (Nes::tick runs APU before CPU each cycle). This seeds
-    // the DMC timer phase at a $4015 enable; one tick early and every
-    // later DMC sample-fetch stall fires ahead of the slow core
-    // (Kirby lockstep, tests/asm_vs_slow_mmc3.rs). Non-APU addresses
-    // keep the batch-cumulative baseline; $4014 keeps the OAM-DMA
-    // convention (the slow core defers that write to the last cycle,
-    // see sta_abs_4014_late_write).
+    // Commit-position map for plain absolute stores, i.e. where the
+    // write lands relative to the scalar's cycle_zero_early_commit
+    // (cpu.rs). The scalar commits EVERY plain-abs store at cycle 0 --
+    // the opcode-fetch tick, which Nes::tick runs AFTER that cycle's
+    // APU tick + 3 PPU dots -- except $4014 (deferred to the last
+    // cycle, sta_abs_4014_late_write). The pre-charge adds one cycle
+    // to Lmmio_write's cumulative tick so the callback's PPU/APU
+    // catch-up includes the fetch cycle; without it the write lands
+    // 3 PPU dots before the scalar's commit position.
+    //   * Reads $2002 etc. (Lmmio_read callers): +1 -- see
+    //     Llda_abs_mmio (Gradius sprite-0 poll receipt, 2026-04-26).
+    //   * APU writes $4000-$4017 minus $4014: +1. Seeds the DMC timer
+    //     phase at a $4015 enable; one tick early and every later DMC
+    //     sample-fetch stall fires ahead of the slow core (Kirby
+    //     lockstep, tests/asm_vs_slow_mmc3.rs).
+    //   * PPU writes $2000-$3FFF: +1 (2026-12-17, A -- ASM fast-path
+    //     audit). These used to ride the unprecharged branch below and
+    //     landed 3 dots early vs the scalar's cycle-0 commit -- e.g. a
+    //     mid-frame $2000/$2001 store observed by the PPU before the
+    //     fetch cycle's dots. Same one-tick hole the APU arm closed;
+    //     the indexed store handlers (sta_abs_x/y, sta_ind_y) already
+    //     pre-charge to their last-cycle commit and were correct.
+    //   * $4018+ (APU/DEBUG regs) and mapper registers $4020-$FFFF:
+    //     +1 too (2026-12-17, A). The scalar early-commits them at
+    //     cycle 0 like any other non-$4014 store, so the old split
+    //     that left everything ≥ $4018 unprecharged was also 3 dots
+    //     early against the scalar.
+    //   * $4014: NO pre-charge -- OAM-DMA convention. The slow core
+    //     defers that write to the instruction's last cycle
+    //     (sta_abs_4014_late_write) and ASM's DMA-start parity is
+    //     anchored at the batch boundary; deliberately not touched by
+    //     the 2026-12-17 fix.
     sub     w1, w9, #0x4000
-    cmp     w1, #0x18
-    b.hs    Lsta_abs_mmio_nonapu
     cmp     w1, #0x14
     b.eq    Lsta_abs_mmio_nonapu
     sub     x25, x25, #1
@@ -733,10 +820,10 @@ Lstx_abs_mmio:
     mov     w9, w0
     mov     w10, w21
     mov     w3, #4
-    // APU-register pre-charge — see Lsta_abs_mmio.
+    // Commit-position map -- see Lsta_abs_mmio (2026-12-17, A: PPU
+    // writes and $4018+ now pre-charge +1 like the APU range; only
+    // $4014 keeps the unprecharged OAM-DMA path).
     sub     w1, w9, #0x4000
-    cmp     w1, #0x18
-    b.hs    Lstx_abs_mmio_nonapu
     cmp     w1, #0x14
     b.eq    Lstx_abs_mmio_nonapu
     sub     x25, x25, #1
@@ -768,10 +855,10 @@ Lsty_abs_mmio:
     mov     w9, w0
     mov     w10, w22
     mov     w3, #4
-    // APU-register pre-charge — see Lsta_abs_mmio.
+    // Commit-position map -- see Lsta_abs_mmio (2026-12-17, A: PPU
+    // writes and $4018+ now pre-charge +1 like the APU range; only
+    // $4014 keeps the unprecharged OAM-DMA path).
     sub     w1, w9, #0x4000
-    cmp     w1, #0x18
-    b.hs    Lsty_abs_mmio_nonapu
     cmp     w1, #0x14
     b.eq    Lsty_abs_mmio_nonapu
     sub     x25, x25, #1
@@ -1900,8 +1987,6 @@ _op_sta_abs_x:
     strb    w20, [x27, x0]
     NEXT    5
 Lsta_abs_x_mmio:
-    mov     w9, w0
-    mov     w10, w20
     // Commit at the instruction's LAST cycle like the Rust core
     // (sta_write_byte_abs is the final entry in 0x9D's cycles array;
     // the non-indexed abs stores early-commit at cycle 0 in BOTH
@@ -1911,7 +1996,37 @@ Lsta_abs_x_mmio:
     // this, APU register writes via STA $400x,X land 5 cycles early
     // and pulse phase diverges from the slow core (found via Gradius
     // asm-vs-slow lockstep; its sound engine uses indexed stores).
-    sub     x25, x25, #5
+    //
+    // 2026-12-18 (A-3 store sibling): the scalar's indexed STORES also
+    // perform a real dummy READ before the write --
+    // st_abs_indexed_x_dummy_read (cpu.rs:2113-2125) sits in 0x9D's
+    // cycles array unconditionally (cpu.rs:3501), reading
+    // (base & 0xFF00) | (eff & 0x00FF) at CPU cycle 4 of 5, with the
+    // write at cycle 5. On no-cross the speculative address IS the
+    // effective address, so a STA abs,X hitting $2002/$4015/$4016-class
+    // registers reads the register first (e.g. clearing vblank) even
+    // with no page cross. ASM previously issued only the write -- a
+    // CPU-observable divergence, the store-side sibling of the A-3
+    // indexed-READ fix (see _op_lda_abs_x). Classification mirrors the
+    // read handlers via INDEXED_SPEC_READ: RAM direct, PRG direct when
+    // the NROM pointer is live, otherwise the Lmmio_read callback
+    // (result discarded). w20 (the store value) survives the callback
+    // (x19-x28 preserved); the effective address is stacked around the
+    // spec read like the read handlers stack w4.
+    //
+    // x25 arithmetic: -4 puts the dummy read's consumed-cycles value
+    // (initial_budget - x25) at CPU cycle 4; -1 more returns the write
+    // to cycle 5 -- exactly where the old single -5 pre-charge placed
+    // it, so the verified commit position and the NEXT 0 tail are
+    // unchanged.
+    sub     x25, x25, #4                    // dummy read = CPU cycle 4
+    and     w9, w0, #0xFF
+    orr     w9, w9, w3, lsl #8              // spec addr = base page | low(eff)
+    str     w0, [sp, #-16]!                 // eff addr must survive the spec callback
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // write commit = CPU cycle 5 -- unchanged
+    ldr     w9, [sp], #16
+    mov     w10, w20                        // w20 survives callbacks (x19-x28)
     bl      Lmmio_write
     NEXT    0
 
@@ -1929,10 +2044,24 @@ _op_sta_abs_y:
     strb    w20, [x27, x0]
     NEXT    5
 Lsta_abs_y_mmio:
-    mov     w9, w0
-    mov     w10, w20
     // Last-cycle commit — see Lsta_abs_x_mmio rationale.
-    sub     x25, x25, #5
+    //
+    // 2026-12-18 (A-3 store sibling): same unconditional scalar dummy
+    // read as 0x9D -- st_abs_indexed_y_dummy_read (cpu.rs:2127-2136) at
+    // CPU cycle 4 of 5, write at cycle 5 (cpu.rs:3514). See
+    // _op_sta_abs_x for the full note; spec addr = base page |
+    // low(eff), classification + discarded result via INDEXED_SPEC_READ.
+    // x25: -4 at the dummy read (cycle 4), -1 more puts the write back
+    // at cycle 5 -- the old single -5 pre-charge's commit position,
+    // unchanged; tail stays NEXT 0.
+    sub     x25, x25, #4                    // dummy read = CPU cycle 4
+    and     w9, w0, #0xFF
+    orr     w9, w9, w3, lsl #8              // spec addr = base page | low(eff)
+    str     w0, [sp, #-16]!                 // eff addr must survive the spec callback
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // write commit = CPU cycle 5 -- unchanged
+    ldr     w9, [sp], #16
+    mov     w10, w20                        // w20 survives callbacks (x19-x28)
     bl      Lmmio_write
     NEXT    0
 
@@ -1953,10 +2082,28 @@ _op_sta_ind_y:
     strb    w20, [x27, x1]
     NEXT    6
 Lsta_ind_y_mmio:
-    mov     w9, w1
-    mov     w10, w20
     // Last-cycle commit — see Lsta_abs_x_mmio rationale.
-    sub     x25, x25, #6
+    //
+    // 2026-12-18 (A-3 store sibling): 0x91's cycles array
+    // (cpu.rs:3538-3544) runs st_abs_indexed_y_dummy_read
+    // (cpu.rs:2127-2136) at CPU cycle 5 of 6 -- a real read of
+    // (ptr-target & 0xFF00) | (eff & 0x00FF), which on no-cross is the
+    // effective address itself -- then the write at cycle 6. ASM
+    // previously issued only the write. Same store-side A-3 sibling as
+    // _op_sta_abs_x (see there for the full note); here w3 holds the
+    // zero-page pointer's high byte, so the spec page is the pointer
+    // TARGET's page. Classification + discarded result via
+    // INDEXED_SPEC_READ. x25: -5 at the dummy read (cycle 5), -1 more
+    // returns the write to cycle 6 -- the old single -6 pre-charge's
+    // commit position, unchanged; tail stays NEXT 0.
+    sub     x25, x25, #5                    // dummy read = CPU cycle 5
+    and     w9, w1, #0xFF
+    orr     w9, w9, w3, lsl #8              // spec addr = ptr page | low(eff)
+    str     w1, [sp, #-16]!                 // eff addr must survive the spec callback
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // write commit = CPU cycle 6 -- unchanged
+    ldr     w9, [sp], #16
+    mov     w10, w20                        // w20 survives callbacks (x19-x28)
     bl      Lmmio_write
     NEXT    0
 
@@ -1972,6 +2119,17 @@ _op_ldx_abs_y:
     and     w6, w0, #0xFF00
     cmp     w5, w6
     cset    w7, ne
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x for the full note).
+    sub     x25, x25, #4
+    cbz     w7, Lldx_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lldx_abs_y_read:
     cmp     w4, #0x2000
     b.lo    Lldx_abs_y_ram
     cmp     w4, #0x8000
@@ -1986,19 +2144,15 @@ Lldx_abs_y_ram:
 Lldx_abs_y_done:
     SET_NZ  w21
     cbnz    w7, Lldx_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lldx_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lldx_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w21, w0, #0xFF
     SET_NZ  w21
-    cbnz    w7, Lldx_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- LDY abs,X (0xBC, 4/5 cycles) -----
 
@@ -2012,6 +2166,17 @@ _op_ldy_abs_x:
     and     w6, w0, #0xFF00
     cmp     w5, w6
     cset    w7, ne
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x for the full note).
+    sub     x25, x25, #4
+    cbz     w7, Lldy_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lldy_abs_x_read:
     cmp     w4, #0x2000
     b.lo    Lldy_abs_x_ram
     cmp     w4, #0x8000
@@ -2026,19 +2191,15 @@ Lldy_abs_x_ram:
 Lldy_abs_x_done:
     SET_NZ  w22
     cbnz    w7, Lldy_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lldy_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lldy_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w22, w0, #0xFF
     SET_NZ  w22
-    cbnz    w7, Lldy_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- LDA (zp),Y (0xB1, 5/6 cycles) -----
 // base16 = read16(zp_operand, zp wraps); effective = base + Y.
@@ -2534,122 +2695,168 @@ Lbrk_bail:
 
 _op_ora_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x; (zp),Y optimistic read = CPU cycle 5, final = 6).
+    sub     x25, x25, #5
+    cbz     w7, Lora_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lora_ind_y_read:
     IND_Y_LOAD_MEM w1, Lora_ind_y_mmio
     orr     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Lora_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Lora_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Lora_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     orr     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Lora_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- AND (zp),Y (0x31) -----
 
 _op_and_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #5
+    cbz     w7, Land_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Land_ind_y_read:
     IND_Y_LOAD_MEM w1, Land_ind_y_mmio
     and     w20, w20, w1
     SET_NZ  w20
     cbnz    w7, Land_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Land_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Land_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Land_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- EOR (zp),Y (0x51) -----
 
 _op_eor_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #5
+    cbz     w7, Leor_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Leor_ind_y_read:
     IND_Y_LOAD_MEM w1, Leor_ind_y_mmio
     eor     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Leor_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Leor_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Leor_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Leor_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- ADC (zp),Y (0x71) -----
 
 _op_adc_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #5
+    cbz     w7, Ladc_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Ladc_ind_y_read:
     IND_Y_LOAD_MEM w1, Ladc_ind_y_mmio
     ADC_CORE w1
     cbnz    w7, Ladc_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Ladc_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Ladc_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
     ADC_CORE w1
-    cbnz    w7, Ladc_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- SBC (zp),Y (0xF1) -----
 
 _op_sbc_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #5
+    cbz     w7, Lsbc_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lsbc_ind_y_read:
     IND_Y_LOAD_MEM w1, Lsbc_ind_y_mmio
     eor     w1, w1, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
     cbnz    w7, Lsbc_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Lsbc_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Lsbc_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w1, w0, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
-    cbnz    w7, Lsbc_ind_y_cross
-    NEXT    5
+    NEXT    0                               // cycles pre-charged above
 
 // ----- CMP (zp),Y (0xD1) -----
 
 _op_cmp_ind_y:
     IND_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #5
+    cbz     w7, Lcmp_ind_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lcmp_ind_y_read:
     IND_Y_LOAD_MEM w1, Lcmp_ind_y_mmio
 Lcmp_ind_y_do:
     and     w3, w20, #0xFF
@@ -2661,17 +2868,25 @@ Lcmp_ind_y_do:
     cset    w5, hs
     orr     w24, w24, w5, lsl #P_BIT_C
     cbnz    w7, Lcmp_ind_y_cross
-    NEXT    5
+    NEXT    0                               // was 5 -- cycles pre-charged above
 Lcmp_ind_y_cross:
-    NEXT    6
+    NEXT    0                               // was 6 -- 5 + 1 pre-charged above
 Lcmp_ind_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #5
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
-    b       Lcmp_ind_y_do
+    // 2026-12-18 (A-3): tail straight to NEXT 0 instead of rejoining
+    // Lcmp_ind_y_do -- its `cbnz w7` cross-check is stale after the
+    // callback clobbered w7, and the cycles are already pre-charged.
+    and     w3, w20, #0xFF
+    sub     w2, w3, w1
+    SET_NZ  w2
+    mov     w10, #(1 << P_BIT_C)
+    bic     w24, w24, w10
+    cmp     w3, w1
+    cset    w5, hs
+    orr     w24, w24, w5, lsl #P_BIT_C
+    NEXT    0                               // cycles pre-charged above
 
 // ============================================================================
 // Phase 2j — abs,X/Y non-store variants (AND/ORA/EOR/ADC/SBC/CMP).
@@ -2719,122 +2934,168 @@ Lcmp_ind_y_mmio:
 
 _op_and_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x for the full note).
+    sub     x25, x25, #4
+    cbz     w7, Land_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Land_abs_x_read:
     ABS_X_LOAD_MEM w1, Land_abs_x_mmio
     and     w20, w20, w1
     SET_NZ  w20
     cbnz    w7, Land_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Land_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Land_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Land_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- ORA abs,X (0x1D) -----
 
 _op_ora_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lora_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lora_abs_x_read:
     ABS_X_LOAD_MEM w1, Lora_abs_x_mmio
     orr     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Lora_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lora_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lora_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     orr     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Lora_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- EOR abs,X (0x5D) -----
 
 _op_eor_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Leor_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Leor_abs_x_read:
     ABS_X_LOAD_MEM w1, Leor_abs_x_mmio
     eor     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Leor_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Leor_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Leor_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Leor_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- ADC abs,X (0x7D) -----
 
 _op_adc_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Ladc_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Ladc_abs_x_read:
     ABS_X_LOAD_MEM w1, Ladc_abs_x_mmio
     ADC_CORE w1
     cbnz    w7, Ladc_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Ladc_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Ladc_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
     ADC_CORE w1
-    cbnz    w7, Ladc_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- SBC abs,X (0xFD) -----
 
 _op_sbc_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lsbc_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lsbc_abs_x_read:
     ABS_X_LOAD_MEM w1, Lsbc_abs_x_mmio
     eor     w1, w1, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
     cbnz    w7, Lsbc_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lsbc_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lsbc_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w1, w0, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
-    cbnz    w7, Lsbc_abs_x_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- CMP abs,X (0xDD) -----
 
 _op_cmp_abs_x:
     ABS_X_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lcmp_abs_x_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lcmp_abs_x_read:
     ABS_X_LOAD_MEM w1, Lcmp_abs_x_mmio
 Lcmp_abs_x_do:
     and     w3, w20, #0xFF
@@ -2846,138 +3107,192 @@ Lcmp_abs_x_do:
     cset    w5, hs
     orr     w24, w24, w5, lsl #P_BIT_C
     cbnz    w7, Lcmp_abs_x_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lcmp_abs_x_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lcmp_abs_x_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
-    b       Lcmp_abs_x_do
+    // 2026-12-18 (A-3): tail straight to NEXT 0 instead of rejoining
+    // Lcmp_abs_x_do -- its `cbnz w7` cross-check is stale after the
+    // callback clobbered w7, and the cycles are already pre-charged.
+    and     w3, w20, #0xFF
+    sub     w2, w3, w1
+    SET_NZ  w2
+    mov     w10, #(1 << P_BIT_C)
+    bic     w24, w24, w10
+    cmp     w3, w1
+    cset    w5, hs
+    orr     w24, w24, w5, lsl #P_BIT_C
+    NEXT    0                               // cycles pre-charged above
 
 // ----- AND abs,Y (0x39) -----
 
 _op_and_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Land_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Land_abs_y_read:
     ABS_X_LOAD_MEM w1, Land_abs_y_mmio
     and     w20, w20, w1
     SET_NZ  w20
     cbnz    w7, Land_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Land_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Land_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Land_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- ORA abs,Y (0x19) -----
 
 _op_ora_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lora_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lora_abs_y_read:
     ABS_X_LOAD_MEM w1, Lora_abs_y_mmio
     orr     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Lora_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lora_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lora_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     orr     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Lora_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- EOR abs,Y (0x59) -----
 
 _op_eor_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Leor_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Leor_abs_y_read:
     ABS_X_LOAD_MEM w1, Leor_abs_y_mmio
     eor     w20, w20, w1
     and     w20, w20, #0xFF
     SET_NZ  w20
     cbnz    w7, Leor_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Leor_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Leor_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w20, w20, w0
     and     w20, w20, #0xFF
     SET_NZ  w20
-    cbnz    w7, Leor_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- ADC abs,Y (0x79) -----
 
 _op_adc_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Ladc_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Ladc_abs_y_read:
     ABS_X_LOAD_MEM w1, Ladc_abs_y_mmio
     ADC_CORE w1
     cbnz    w7, Ladc_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Ladc_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Ladc_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
     ADC_CORE w1
-    cbnz    w7, Ladc_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- SBC abs,Y (0xF9) -----
 
 _op_sbc_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lsbc_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lsbc_abs_y_read:
     ABS_X_LOAD_MEM w1, Lsbc_abs_y_mmio
     eor     w1, w1, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
     cbnz    w7, Lsbc_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lsbc_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lsbc_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     eor     w1, w0, #0xFF
     and     w1, w1, #0xFF
     ADC_CORE w1
-    cbnz    w7, Lsbc_abs_y_cross
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ----- CMP abs,Y (0xD9) -----
 
 _op_cmp_abs_y:
     ABS_Y_FETCH_VALUE
+    // 2026-12-18 (A-3): two-read-on-cross parity with the scalar (see
+    // _op_lda_abs_x).
+    sub     x25, x25, #4
+    cbz     w7, Lcmp_abs_y_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1
+    ldr     w4, [sp], #16
+Lcmp_abs_y_read:
     ABS_X_LOAD_MEM w1, Lcmp_abs_y_mmio
 Lcmp_abs_y_do:
     and     w3, w20, #0xFF
@@ -2989,17 +3304,25 @@ Lcmp_abs_y_do:
     cset    w5, hs
     orr     w24, w24, w5, lsl #P_BIT_C
     cbnz    w7, Lcmp_abs_y_cross
-    NEXT    4
+    NEXT    0                               // was 4 -- cycles pre-charged above
 Lcmp_abs_y_cross:
-    NEXT    5
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Lcmp_abs_y_mmio:
-    str     w7, [sp, #-16]!
     mov     w9, w4
-    add     w2, w7, #4
     bl      Lmmio_read
-    ldr     w7, [sp], #16
     and     w1, w0, #0xFF
-    b       Lcmp_abs_y_do
+    // 2026-12-18 (A-3): tail straight to NEXT 0 instead of rejoining
+    // Lcmp_abs_y_do -- its `cbnz w7` cross-check is stale after the
+    // callback clobbered w7, and the cycles are already pre-charged.
+    and     w3, w20, #0xFF
+    sub     w2, w3, w1
+    SET_NZ  w2
+    mov     w10, #(1 << P_BIT_C)
+    bic     w24, w24, w10
+    cmp     w3, w1
+    cset    w5, hs
+    orr     w24, w24, w5, lsl #P_BIT_C
+    NEXT    0                               // cycles pre-charged above
 
 // ============================================================================
 // Phase 2k — memory shifts (ASL/LSR/ROL/ROR abs, zp,X, abs,X).
@@ -3486,20 +3809,71 @@ _op_nop_abs:
     FETCH_PC_BYTE w0
     NEXT    4
 
-// NOP abs,X (0x1C 0x3C 0x5C 0x7C 0xDC 0xFC) — 4 or 5 cycles. Take the
-// 4-cycle lower bound — mixing per-execution page-cross cycles here
-// requires tracking the cross, which isn't worth the complexity for
-// an instruction whose only observable side effect is the skip.
+// NOP abs,X (0x1C 0x3C 0x5C 0x7C 0xDC 0xFC) -- 4 or 5 cycles.
+// 2026-12-18 (A-2, the deferred dedicated pass): previously a flat
+// 4-cycle operand skip with NO bus reads (the old comment here admitted
+// it). The scalar ign_abs_x (cpu.rs:5797-5814) runs
+// indexed_optimistic_fetch + ign_finish: 4 cycles with a single dummy
+// read at the effective address on no page cross; 5 cycles with a
+// speculative dummy read at the base-page address (CPU cycle 4) AND a
+// final dummy read at the crossed address (cycle 5) on a cross.
+// Structure mirrors _op_lda_abs_x exactly, with the loaded value
+// discarded (IGN semantics) and no flag updates.
 
 _op_nop_abs_x:
-    FETCH_PC_BYTE w0
-    FETCH_PC_BYTE w0
-    NEXT    4
+    FETCH_PC_BYTE w2
+    FETCH_PC_BYTE w3
+    orr     w0, w2, w3, lsl #8              // base
+    add     w4, w0, w21                     // +X (unmasked to detect cross)
+    and     w4, w4, #0xFFFF
+    and     w5, w4, #0xFF00
+    and     w6, w0, #0xFF00
+    cmp     w5, w6
+    cset    w7, ne                          // w7 = extra cycle on cross
+    // 2026-12-18 (A-2/A-3): dummy reads + cross penalty now implemented
+    // to match ign_abs_x (cpu.rs:5796-5814). The x25 pre-charge
+    // positions the MMIO callback's consumed-cycles value at the
+    // scalar's intra-instruction tick (read point = prior cycles + 4;
+    // cross adds +1 for the cycle-5 final read); tails book no further
+    // cycles.
+    sub     x25, x25, #4                    // dummy read = CPU cycle 4
+    cbz     w7, Lnop_abs_x_read
+    str     w4, [sp, #-16]!                 // final addr must survive the spec callback
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6                      // spec addr = base page | low(effective)
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // final dummy read = CPU cycle 5
+    ldr     w4, [sp], #16
+Lnop_abs_x_read:
+    cmp     w4, #0x2000
+    b.lo    Lnop_abs_x_ram
+    cmp     w4, #0x8000
+    b.lo    Lnop_abs_x_mmio
+    cbz     x28, Lnop_abs_x_mmio
+    and     w4, w4, #0x7FFF
+    ldrb    w1, [x28, x4]                   // dummy PRG read -- discarded
+    b       Lnop_abs_x_done
+Lnop_abs_x_ram:
+    and     w4, w4, #0x07FF
+    ldrb    w1, [x27, x4]                   // dummy RAM read -- discarded
+Lnop_abs_x_done:
+    cbnz    w7, Lnop_abs_x_cross
+    NEXT    0                               // cycles pre-charged above
+Lnop_abs_x_cross:
+    NEXT    0                               // 4 + 1 pre-charged above
+Lnop_abs_x_mmio:
+    mov     w9, w4
+    bl      Lmmio_read                      // dummy MMIO read -- result discarded
+    NEXT    0                               // cycles pre-charged above
 
 // ============================================================================
 // Phase 3b: LAX — LDA + LDX combined. Sets A = X = mem, updates N/Z.
 // Used by a few commercial titles (Battletoads etc.). All addressing
 // modes except imm (which is unstable on some CPUs) route to this.
+// 2026-12-18 (A-2): the "out of scope" note about _op_nop_abs_x below
+// is resolved -- NOP abs,X now performs the scalar's dummy reads and
+// cross penalty (see its handler). LAX abs,Y itself gets the same
+// two-read-on-cross treatment as every other indexed read (A-3).
 // ============================================================================
 
 // LAX zp (0xA7, 3 cy)
@@ -3552,37 +3926,70 @@ Llax_abs_mmio:
     SET_NZ  w20
     NEXT    4
 
-// LAX abs,Y (0xBF, 4-5 cy; we use 4 plus ignore page-cross penalty)
+// LAX abs,Y (0xBF, 4-5 cy)
+// 2026-12-17 (B, audit): was a flat `NEXT 4` with a comment admitting
+// it ignored the page-cross penalty. The scalar charges 5 on a cross
+// (0xBF dispatch: optimistic fetch at cycle 3 via
+// ld_abs_indexed_optimistic, which reports the carry into the high
+// byte, then lax_addr_abs_finish re-reads at the crossed address on
+// the extra cycle -- the real 6502 behavior for this unofficial
+// opcode). Structure mirrors the LDX abs,Y handler: detect the cross
+// from the effective-address high byte vs the base high byte, then
+// NEXT 5 on cross / NEXT 4 otherwise. Sibling check: LAX abs,Y is the
+// ONLY unofficial abs,Y handler in this file (LAS $BB / SHX $9E /
+// SHA $9F / TAS $9B have no ASM handlers -- they exit via Lunimpl and
+// fall back to the scalar, which handles their timing).
+// 2026-12-18 (A-3): adds the scalar's speculative base-page read on a
+// cross (indexed_optimistic_fetch, cpu.rs:1743) with the x25
+// pre-charge cycle positioning -- see _op_lda_abs_x for the full note.
 
 _op_lax_abs_y:
     FETCH_PC_BYTE w2
     FETCH_PC_BYTE w3
-    orr     w0, w2, w3, lsl #8
-    add     w0, w0, w22
-    and     w0, w0, #0xFFFF
-    cmp     w0, #0x2000
+    orr     w0, w2, w3, lsl #8              // base
+    add     w4, w0, w22                     // +Y (unmasked to detect cross)
+    and     w4, w4, #0xFFFF
+    and     w5, w4, #0xFF00
+    and     w6, w0, #0xFF00
+    cmp     w5, w6
+    cset    w7, ne                          // w7 = extra cycle on page cross
+    sub     x25, x25, #4                    // read point = CPU cycle 4
+    cbz     w7, Llax_aby_read
+    str     w4, [sp, #-16]!
+    and     w9, w4, #0xFF
+    orr     w9, w9, w6
+    INDEXED_SPEC_READ
+    sub     x25, x25, #1                    // final read = CPU cycle 5
+    ldr     w4, [sp], #16
+Llax_aby_read:
+    cmp     w4, #0x2000
     b.lo    Llax_aby_ram
-    cmp     w0, #0x8000
+    cmp     w4, #0x8000
     b.lo    Llax_aby_mmio
     cbz     x28, Llax_aby_mmio
-    and     w0, w0, #0x7FFF
-    ldrb    w20, [x28, x0]
+    and     w4, w4, #0x7FFF
+    // 2026-12-18: `w4` here lacked the `uxtw` extent the assembler
+    // requires for w-indexed loads (found by a static clang -c syntax
+    // check of this file; the handler did not assemble as written).
+    ldrb    w20, [x28, w4, uxtw]
     b       Llax_aby_done
 Llax_aby_ram:
-    and     w0, w0, #0x07FF
-    ldrb    w20, [x27, x0]
+    and     w4, w4, #0x07FF
+    ldrb    w20, [x27, w4, uxtw]
 Llax_aby_done:
     mov     w21, w20
     SET_NZ  w20
-    NEXT    4
+    cbnz    w7, Llax_aby_cross
+    NEXT    0                               // was 4 -- cycles pre-charged above
+Llax_aby_cross:
+    NEXT    0                               // was 5 -- 4 + 1 pre-charged above
 Llax_aby_mmio:
-    mov     w9, w0
-    mov     w2, #4
+    mov     w9, w4
     bl      Lmmio_read
     and     w20, w0, #0xFF
     mov     w21, w20
     SET_NZ  w20
-    NEXT    4
+    NEXT    0                               // cycles pre-charged above
 
 // ============================================================================
 // Phase 3c: SAX — store (A & X). Does not update any flags.
@@ -3903,13 +4310,29 @@ Lrra_abs_bail:
 // ============================================================================
 
 // Shared bail helper. On entry x10 holds the PC rewind distance (bytes
-// already fetched for this instruction — opcode + operands). Jumps to
-// the UNIMPL exit so Rust fallback re-executes the instruction.
+// already fetched for this instruction -- opcode + operands). Exits with
+// EXIT_UNIMPL so the Rust fallback re-executes the instruction.
+//
+// 2026-12-18 (A-1 fix): this helper is now self-contained and no longer
+// falls through to Lexit_unimpl_opcode. That label's trailing
+// `sub x19, x19, #1` is correct ONLY for the dispatch-table fallback
+// path (Lunimpl), where NEXT has already advanced PC past the fetched
+// opcode byte before the jump. Here PC has advanced by exactly x10
+// (opcode + operands fetched by the bailing handler), so the extra -1
+// rewound one byte too far: PC landed at opcode-1, try_step_asm's
+// partial-commit path (cpu_asm.rs, exit == Unimpl && cycles_consumed > 0)
+// wrote that into the live Cpu, and the scalar fallback then executed
+// the byte BEFORE the instruction as an opcode. Every branch into this
+// helper was re-audited 2026-12-18: each passes x10 = full opcode +
+// operand count, except Lbrk_bail which passes x10 = 0 after doing its
+// own `sub x19, x19, #2` (opcode + BRK signature byte) -- under the old
+// fall-through that site was ALSO over-rewound by one.
 Lasm_bail_rewind:
     sub     x19, x19, x10
     and     x19, x19, #0xFFFF
-    mov     w10, wzr                    // opcode byte unused by caller
-    b       Lexit_unimpl_opcode
+    strb    wzr, [x26, #CPU_UNIMPL_OP]  // bail sites carry no opcode byte
+    mov     w0, #EXIT_UNIMPL
+    b       Lexit_common
 
 // ============================================================================
 // Lmmio_read — Rust nes_asm_bus_read_byte(bus_ptr, addr, cycles_consumed, cpu).

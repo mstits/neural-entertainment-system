@@ -1,10 +1,10 @@
 {
-  "net_checksum": "182c90278782eaa0e14df033edcfd03e",
+  "net_checksum": "f2131795868c495c05e960b3c2d19653",
   "n_ppo_rows": 3,
   "seq": [
     {
       "generation": 0.0,
-      "ppo_loss": -0.15585623681545258,
+      "ppo_loss": -0.15599174797534943,
       "ppo_policy_loss": -0.14126995205879211,
       "ppo_value_loss": 0.004081240389496088,
       "ppo_entropy": 1.790091633796692,
@@ -16,10 +16,10 @@
     },
     {
       "generation": 1.0,
-      "ppo_loss": 0.07573652267456055,
-      "ppo_policy_loss": 0.09318427741527557,
-      "ppo_value_loss": 0.0010581508977338672,
-      "ppo_entropy": 1.7753384113311768,
+      "ppo_loss": 0.07566983252763748,
+      "ppo_policy_loss": 0.09313508868217468,
+      "ppo_value_loss": 0.0009946106001734734,
+      "ppo_entropy": 1.7753186225891113,
       "best_fitness": 0.0,
       "avg_fitness": 0.0,
       "go_explore_cells": 8.0,
@@ -28,10 +28,10 @@
     },
     {
       "generation": 2.0,
-      "ppo_loss": -0.21377608180046082,
-      "ppo_policy_loss": -0.196066752076149,
-      "ppo_value_loss": 1.4635544175689574e-05,
-      "ppo_entropy": 1.7723729610443115,
+      "ppo_loss": -0.21378818154335022,
+      "ppo_policy_loss": -0.19608142971992493,
+      "ppo_value_loss": 1.5311579772969708e-05,
+      "ppo_entropy": 1.7723584175109863,
       "best_fitness": 0.0,
       "avg_fitness": 0.0,
       "go_explore_cells": 8.0,

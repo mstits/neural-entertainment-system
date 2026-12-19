@@ -420,6 +420,13 @@ class ClipRecorder:
         except Exception as e:
             job.error = repr(e)
             job.encode_wall_s = time.perf_counter() - t0
+            # 2026-12-18 (CL1): job.error was set but NO caller ever read it
+            # -- an encode failure vanished while the highlight it was
+            # capturing never landed on disk. Announce it at the same
+            # prominence the trigger gets (stderr, named, with the path).
+            sys.stderr.write(
+                f"[clips] ENCODE FAILED -- {job.name} -> {job.out_path}: "
+                f"{e}\n")
         finally:
             job.done.set()
 

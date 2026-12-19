@@ -75,6 +75,7 @@ from clear_reachability import (  # noqa: E402
     SLOTS,
     shelf_specs,
     UNDER_WARMUP,
+    UNMEASURED,
     UNREACHABLE,
     clear_quorum,
     launch_banner,
@@ -87,8 +88,22 @@ UnfireableHook = clear_detect.UnfireableHook
 summarize_runs = clear_detect.summarize_runs
 
 
+#: The offline adjudicator weighs four signals, so a row it is to score has
+#: to carry all four rates.
+OFFLINE_RATES = {"tally": 0.0, "coord": 0.0, "audio": 0.0, "lock": 0.0}
+
+
 def _profile(**solve) -> dict:
-    """A solve block declaring the confluence hook, one knob overridable."""
+    """A solve block declaring the confluence hook, one knob overridable.
+
+    2026-12-17 (P1, Rule 2 fail-closed): the fixture carries MEASURED null
+    fire-rates for the two integer-path signals, because an unmeasured
+    modality no longer counts toward the bar. A profile with populated
+    null_rates adjudicates exactly as it did before the rule -- that is the
+    "measured lineages are untouched" contract -- so the tests that pin the
+    pre-existing rules (Rule 3 slots, Rule 5, the ceiling) run on the
+    measured shape, and the fail-closed behavior itself gets its own legs
+    in section 2b below."""
     base = {
         "rom": "roms/does-not-need-to-exist.nes",
         "progress": {"lo": 0x0040, "hi": 0x0041},
@@ -96,6 +111,7 @@ def _profile(**solve) -> dict:
         "level_key": [],
         "lives": 0x0032,
         "clear": {"mode": "confluence"},
+        "null_rates": {"tally": 0.0, "coord": 0.0},
     }
     base.update(solve)
     return {"solve": base}
@@ -178,17 +194,66 @@ def test_a_signal_that_fires_on_every_null_check_is_degenerate_not_a_vote() -> N
 
 
 def test_an_unmeasured_null_is_reported_as_unmeasured_not_guessed() -> None:
-    """The COORD_RESET_DROP_MIN lesson, applied to Rule 2. No profile
-    carries a measured null FIRE-RATE today: scripts/clear_calibrate.py
-    exists as of the wire-up but measures the scene_cut gate, not a
+    """The COORD_RESET_DROP_MIN lesson, applied to Rule 2 -- now FAIL-CLOSED
+    (2026-12-17, P1). No profile carries a measured null FIRE-RATE:
+    scripts/clear_calibrate.py measures the scene_cut gate, not a
     per-signal fire-rate. Inventing a plausible rate would be the same
-    defect that produced an SMB-shaped constant applied to 45 games.
-    Absent a measurement a signal is ALIVE-but-unseparated, and says so."""
-    q = clear_quorum(_profile())
-    assert q.verdict == FIREABLE
-    assert q.signal_state["tally"].state == ALIVE
+    defect that produced an SMB-shaped constant applied to 45 games, and
+    the OLD answer -- ALIVE-but-unseparated -- let an unmeasured `tally`
+    corroborate a live vote it had never been measured for: the live
+    confluence bar (min_signals 2) could be reached by tally+coord with
+    NEITHER ever having had its null measured. So unmeasured now means
+    UNMEASURED, and an unmeasured modality casts nothing."""
+    prof = _profile(null_rates=None)
+    prof["solve"].pop("null_rates")
+    q = clear_quorum(prof)
+    assert q.signal_state["tally"].state == UNMEASURED
     assert q.signal_state["tally"].null_rate is None
     assert "UNMEASURED" in q.signal_state["tally"].reason
+    assert q.signal_state["tally"].eligible is False
+    # ...and it really is OUT of the vote arithmetic, not just labeled.
+    assert q.signal_state["tally"].state not in (ALIVE, DEGENERATE)
+
+
+# ==========================================================================
+# 2b. Rule 2 fail-closed -- the unmeasured drop out, loudly.
+# ==========================================================================
+
+def test_an_unmeasured_modality_drops_out_and_can_change_the_verdict() -> None:
+    """The verdict-moving leg. With `input_lock` MEASURED the profile tops
+    out at 3.0 and is FIREABLE; with the same profile but the measurement
+    absent the same signal is UNMEASURED, casts nothing, the ceiling falls
+    to 2.0 against a bar of 3, and the verdict is UNREACHABLE. The bar was
+    never reachable on unmeasured backs; now the arithmetic says so."""
+    knobs = {"mode": "confluence", "min_signals": 3,
+             "signals": {"input_lock": {}}}
+    measured = clear_quorum(_profile(clear=dict(knobs)),
+                            null_rates={"input_lock": 0.0})
+    assert measured.ceiling == 3.0
+    assert measured.verdict == FIREABLE
+    unmeasured = clear_quorum(_profile(clear=dict(knobs)))
+    assert unmeasured.signal_state["input_lock"].state == UNMEASURED
+    assert unmeasured.ceiling == 2.0
+    assert unmeasured.verdict == UNREACHABLE
+
+
+def test_the_quorum_reason_names_every_unmeasured_modality_it_ignored() -> None:
+    """A ceiling that quietly shrank is the Gradius failure in miniature:
+    the number moved and nothing said why. Whatever the verdict, the
+    reason names every unmeasured modality that was ignored, and
+    `unmeasured` / the receipt dict carry the list mechanically."""
+    prof = _profile(null_rates=None)
+    prof["solve"].pop("null_rates")
+    q = clear_quorum(prof)
+    ignored = sorted(q.unmeasured)
+    assert "tally" in ignored and "coord" in ignored
+    assert "UNMEASURED, IGNORED" in q.reason
+    assert "tally" in q.reason and "coord" in q.reason
+    assert sorted(q.as_dict()["unmeasured"]) == ignored
+    # And a fully-measured quorum names nothing, because nothing was.
+    measured = clear_quorum(_profile())
+    assert measured.unmeasured == ()
+    assert "UNMEASURED, IGNORED" not in measured.reason
 
 
 def test_the_null_rate_threshold_is_a_real_boundary() -> None:
@@ -217,7 +282,8 @@ def test_corroborators_alone_cannot_reach_quorum() -> None:
     frames before the true clear at 2056. Under the required class the
     offline roster cannot reach its bar on that shape however many
     corroborators agree."""
-    q = clear_quorum(_profile(progress={"lo": 0x0401}), roster=OFFLINE)
+    q = clear_quorum(_profile(progress={"lo": 0x0401}),
+                     null_rates={"audio": 0.0, "lock": 0.0}, roster=OFFLINE)
     assert q.ceiling >= q.required, "the SUM still reaches the bar"
     assert q.verdict == UNREACHABLE, "and the required class still refuses it"
     assert "TRANSITION EVIDENCE" in q.reason
@@ -228,11 +294,42 @@ def test_the_input_lock_probe_is_never_transition_evidence() -> None:
     """Its own docstring: it "must never be the sole term in a clear vote".
     It is an arming condition and a corroborator, and counting it as a full
     quarter-vote is half of what carried frame 320."""
-    q = clear_quorum(_profile(), roster=OFFLINE)
+    q = clear_quorum(_profile(), null_rates={"audio": 0.0, "lock": 0.0},
+                     roster=OFFLINE)
     assert q.signal_state["lock"].state == ALIVE
     assert q.signal_state["lock"].transition_evidence is False
     assert q.signal_state["input_lock"].transition_evidence is False
     assert q.signal_state["coord"].transition_evidence is True
+
+
+def test_lock_class_evidence_alone_cannot_satisfy_the_required_class() -> None:
+    """Rule 5, tightened 2026-12-17 (P6). lock_release_novelty carries
+    transition_evidence in the roster, but its own docstring refuses the
+    sole-term role in so many words ("THIS SIGNAL CANNOT, BY ITSELF, TELL
+    A CLEAR FROM AN OTHERWISE-ORDINARY ONE-WAY DOOR ... progress_advance
+    remains a REQUIRED corroborator") -- its evidence is the SHAPE of a
+    lock window, not a scene commitment. The documented mitigation lived
+    one layer up and was not enforced; now it is: with lock-class evidence
+    the ONLY transition candidate, the quorum is UNREACHABLE on both
+    rosters even though the arithmetic reaches the bar. Deleting the
+    `_LOCK_VERDICT_SIGNALS` exclusion in clear_quorum's has_transition
+    turns both legs FIREABLE."""
+    prof = _profile(progress={"lo": 0x0401},   # coord DEAD: no progress pair
+                    clear={"mode": "confluence", "min_signals": 1,
+                           "signals": {"lock_release_novelty":
+                                       {"lock_max": 90, "m": 60}}})
+    rates = {"tally": 0.0, "lock_release_novelty": 0.0}
+    q = clear_quorum(prof, null_rates=rates)
+    assert q.signal_state["lock_release_novelty"].eligible
+    assert q.ceiling >= q.required, "the arithmetic reaches the bar"
+    assert q.verdict == UNREACHABLE, (
+        "and the required class still refuses it: lock-class evidence "
+        "alone is not a scene commitment")
+    assert "answered the class but is lock-class evidence" in q.reason
+    q_off = clear_quorum(prof, roster=OFFLINE,
+                         null_rates={"tally": 0.0, "audio": 0.0, "lock": 0.0,
+                                     "lock_release_novelty": 0.0})
+    assert q_off.verdict == UNREACHABLE
 
 
 def test_arming_another_corroborator_cannot_make_firing_easier() -> None:
@@ -377,7 +474,10 @@ def test_arming_one_signal_moves_that_signal_and_nothing_else(name, knobs) -> No
     tables. A `signal_config` hardcoded to None fails every row; one
     hardcoded to a dict fails the unarmed test above."""
     prof = _profile(clear={"mode": "confluence", "signals": {name: knobs}})
-    q = clear_quorum(prof)
+    # 2026-12-17 (P1): armed is not measured -- the signal's own null
+    # fire-rate rides in with the override so the arming rule is what this
+    # test isolates.
+    q = clear_quorum(prof, null_rates={name: 0.0})
     assert q.signal_state[name].state == ALIVE, q.signal_state[name].reason
     assert name in q.eligible
     for other in (s.name for s in shelf_specs(LIVE)):
@@ -424,9 +524,66 @@ def test_a_disarmed_apu_vote_is_dead_not_silently_counted() -> None:
     assert q.signal_state["apu"].state == DEAD
     assert "apu_weight is 0" in q.signal_state["apu"].reason
     armed = clear_quorum(_profile(
-        clear={"mode": "confluence", "apu_weight": 1.0}))
+        clear={"mode": "confluence", "apu_weight": 1.0},
+        null_rates={"tally": 0.0, "coord": 0.0, "apu": 0.0}))
     assert armed.signal_state["apu"].state == ALIVE
     assert armed.ceiling == 3.0
+
+
+@pytest.mark.parametrize("name,knobs", [
+    ("input_lock", {}),
+    ("lock_release_novelty", {"lock_max": 90, "m": 60}),
+])
+def test_lock_signals_without_a_verdict_producer_are_dead_however_well_armed(
+        name, knobs) -> None:
+    """The lock verdict is an INPUT, not a property of the signal.
+
+    input_lock holds a verdict a differential probe produced;
+    lock_release_novelty composes against it. When the caller's path
+    produces no probe verdict (`lock_producer=False` -- what
+    resolve_clear_modalities resolves for the live hot loop, which never
+    runs the tier-2 probe), arming either signal constructs an object
+    that votes 0 on every observation: configured, ceiling-counted,
+    silent. That is the constructed-but-silent shape the eligibility
+    mask exists to refuse, so the quorum refuses it -- with the reason
+    naming both the producer it did not find and the harness that does
+    produce verdicts.
+
+    Delete the _LOCK_VERDICT_SIGNALS branch in _shelf_state and both
+    rows read ALIVE again, and a profile relying on their ceiling to
+    reach `min_signals` launches a hook that can never fire."""
+    prof = _profile(clear={"mode": "confluence", "signals": {name: knobs}})
+    # 2026-12-17 (P1): the arming-alone leg needs the signal MEASURED, so
+    # the producer question is the only thing this test varies.
+    unknown = clear_quorum(prof, null_rates={name: 0.0})
+    assert unknown.signal_state[name].state == ALIVE
+    refused = clear_quorum(prof, lock_producer=False)
+    st = refused.signal_state[name]
+    assert st.state == DEAD
+    assert "no lock verdict" in st.reason
+    assert "clear.signals." + name in st.reason
+    assert "run_episode" in st.reason, (
+        "the refusal points at the path that DOES produce verdicts, "
+        "so the profile author has somewhere to go rather than a wall")
+
+
+def test_lock_producer_false_can_flip_a_profile_to_unreachable() -> None:
+    """The ceiling is what separates VOID from FAIL, so a signal that can
+    never vote must not hold the ceiling up. With the lock signals
+    counted, this profile tops out at 3.0 and looks fireable; with them
+    honestly dead the eligible ceiling is 2.0 against a bar of 3 and the
+    verdict is UNREACHABLE -- the launch-time refusal, instead of a search
+    that runs forever and writes hit_rate 0.0 over a hook that could not
+    have said yes."""
+    knobs = {"mode": "confluence", "min_signals": 3,
+             "signals": {"input_lock": {}}}
+    counted = clear_quorum(_profile(clear=dict(knobs)),
+                           null_rates={"input_lock": 0.0})
+    assert counted.ceiling == 3.0
+    assert counted.verdict == FIREABLE
+    refused = clear_quorum(_profile(clear=dict(knobs)), lock_producer=False)
+    assert refused.ceiling == 2.0
+    assert refused.verdict == UNREACHABLE
 
 
 # ==========================================================================
@@ -495,10 +652,12 @@ def test_correlated_evidence_in_one_slot_casts_one_vote_not_two() -> None:
     Revert slot_ceiling to a plain sum and `both` reads 4.0."""
     one = clear_quorum(_profile(clear={
         "mode": "confluence",
-        "signals": {"entity_wipe": {"min_bytes": 12}}}))
+        "signals": {"entity_wipe": {"min_bytes": 12}}}),
+        null_rates={"entity_wipe": 0.0})
     both = clear_quorum(_profile(clear={
         "mode": "confluence",
-        "signals": {"entity_wipe": {"min_bytes": 12}, "oam_quiesce": {}}}))
+        "signals": {"entity_wipe": {"min_bytes": 12}, "oam_quiesce": {}}}),
+        null_rates={"entity_wipe": 0.0, "oam_quiesce": 0.0})
     assert one.ceiling == 3.0            # coord + tally + S_DESPAWN
     assert both.ceiling == 3.0           # ...and the second member adds 0
     assert sorted(both.slots["S_DESPAWN"]) == ["entity_wipe", "oam_quiesce"]
@@ -512,7 +671,8 @@ def test_three_views_of_one_screen_wipe_cannot_be_a_three_signal_confluence() ->
     q = clear_quorum(_profile(clear={
         "mode": "confluence", "min_signals": 3,
         "signals": {"scene_cut": {"scene_min": 1, "blank_min": 1},
-                    "room_fp_transition": {"mask": [[0, 960]]}}}))
+                    "room_fp_transition": {"mask": [[0, 960]]}}}),
+        null_rates={"scene_cut": 0.0, "room_fp_transition": 0.0})
     assert sorted(q.slots["S_TRANSITION"]) == [
         "coord", "room_fp_transition", "scene_cut"]
     assert q.ceiling == 2.0, "S_TRANSITION casts one vote, tally the other"
@@ -529,7 +689,7 @@ def test_a_reachable_profile_still_produces_a_real_hit_rate() -> None:
     """THE OVER-CORRECTION GUARD, and the reason the refusal above is worth
     anything: a fold that returned None for everything would pass every
     denominator test on this page and measure nothing."""
-    prof = _profile()
+    prof = _profile(null_rates=OFFLINE_RATES)
     rep = summarize_runs([
         {"profile": prof, "within_tolerance": True,
          "false_positive_crossings": 0},
@@ -545,7 +705,7 @@ def test_a_reachable_profile_still_produces_a_real_hit_rate() -> None:
 
 
 def test_an_errored_row_is_not_a_miss_either() -> None:
-    prof = _profile()
+    prof = _profile(null_rates=OFFLINE_RATES)
     rep = summarize_runs([
         {"profile": prof, "error": "missing solution files"},
         {"profile": prof, "within_tolerance": True,
@@ -561,7 +721,7 @@ def test_a_replay_shorter_than_the_warmup_is_not_a_verdict() -> None:
     is a structural no-op — 52-observation branches against the 100 the
     `min_signals: 3, apu_weight: 1.0` configuration needs — but the number
     had no name in any output."""
-    prof = _profile()
+    prof = _profile(null_rates=OFFLINE_RATES)
     rep = summarize_runs([{"profile": prof, "within_tolerance": False,
                            "n_observations": 52,
                            "warmup_observations": 100}])
@@ -689,6 +849,16 @@ def test_the_cv_odometer_swap_control_now_reports_unreachable_not_a_miss() -> No
     that could. Now the arms produce different KINDS of answer."""
     rows = json.loads(CONTROL.read_text())
     prof = yaml.safe_load((REPO / "configs" / "castlevania.yaml").read_text())
+    # 2026-12-17 (P1, Rule 2 fail-closed): an unmeasured modality casts
+    # nothing toward the bar, and no shipped config carries measured null
+    # fire-rates yet. This control is about the PROGRESS SWAP, not about
+    # Rule 2, so the test declares the four offline signals measured
+    # (null rate 0.0 -- the control's own runs are the null source) and
+    # holds the receipt's other evidence fixed. Both arms inherit the
+    # rates; only the progress observable differs, which is the one-key
+    # point the control exists to keep.
+    prof = {**prof, "solve": {**prof["solve"],
+                              "null_rates": OFFLINE_RATES}}
 
     odo = dict(prof)
     odo["solve"] = dict(prof["solve"])
@@ -746,21 +916,44 @@ def _confluence_profiles() -> list[Path]:
 
 
 @pytest.mark.parametrize("path", _confluence_profiles(), ids=lambda p: p.name)
-def test_every_shipped_confluence_profile_can_reach_its_own_quorum(path) -> None:
-    """The regression bar. A profile may honestly have no clear predicate;
-    it may not ADVERTISE a confluence vote whose eligible signals cannot
-    reach the bar. Gradius shipped exactly that from 2026-08-24 to
-    2026-08-26 and nobody noticed for eighteen days."""
+def test_every_shipped_confluence_profile_is_measured_or_fails_closed(
+        path) -> None:
+    """The regression bar, updated 2026-12-17 (P1, Rule 2 fail-closed).
+
+    The predecessor asserted FIREABLE for every shipped confluence config,
+    which was writable only while unmeasured modalities counted toward the
+    bar -- exactly the leniency this campaign struck. The bar now is: a
+    profile may honestly have no clear predicate; it may not ADVERTISE a
+    confluence vote whose eligible signals cannot reach the bar; and it
+    may not adjudicate SILENTLY on modalities it never measured. So every
+    shipped confluence profile is one of:
+
+      * measured (populate solve.null_rates) and FIREABLE -- the detector
+        constructs; or
+      * fails CLOSED -- UNREACHABLE, the unmeasured modalities NAMED in the
+        quorum's reason, and the detector refuses to construct.
+        Gradius shipped the third state -- silent, unmeasured, "fireable" --
+        from 2026-08-24 to 2026-08-26 and nobody noticed for eighteen
+        days; this row is what makes that state unshippable again.
+
+    No profile ships the hook today, so this sweep is empty. The refusal it
+    applies is pinned on synthetic profiles in section 2b."""
     prof = yaml.safe_load(path.read_text())
     q = clear_quorum(prof)
-    assert q.verdict == FIREABLE, f"{path.name}: {q.reason}"
-    StreamingConfluenceDetector.from_profile(prof, lambda r: 0)
-
-
-def test_the_confluence_corpus_is_not_empty() -> None:
-    """Anti-vacuity on the sweep above: a parametrized test over zero
-    profiles passes and asserts nothing."""
-    assert len(_confluence_profiles()) >= 2
+    assert q.verdict in (FIREABLE, UNREACHABLE), f"{path.name}: {q.reason}"
+    rates = (prof.get("solve") or {}).get("null_rates")
+    if isinstance(rates, dict) and rates:
+        assert q.verdict == FIREABLE, (
+            f"{path.name}: carries measured null_rates and must reach its "
+            f"own bar -- {q.reason}")
+        StreamingConfluenceDetector.from_profile(prof, lambda r: 0)
+    else:
+        assert q.unmeasured, (
+            f"{path.name}: an unmeasured profile must NAME its gap")
+        assert "UNMEASURED, IGNORED" in q.reason, (
+            f"{path.name}: the refusal must say what was ignored")
+        with pytest.raises(UnfireableHook):
+            StreamingConfluenceDetector.from_profile(prof, lambda r: 0)
 
 
 # ==========================================================================

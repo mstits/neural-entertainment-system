@@ -152,8 +152,15 @@ def test_confluence_on_a_sixteen_bit_pair_is_allowed_through() -> None:
     has any referent in that game is a fact about the game, obtainable
     only by measuring it — asserting it from memory is the authored-
     semantics class CLAIMS.md Tier 3 forbids. So this profile passes, and
-    the reason string says plainly that passing is not evidence it works."""
-    r = clear_reachability(_profile(clear={"mode": "confluence"}))
+    the reason string says plainly that passing is not evidence it works.
+
+    2026-12-17 (P1, Rule 2 fail-closed): passing now also REQUIRES the
+    measured null fire-rates -- an unmeasured modality casts nothing, so
+    the fixture declares them measured rather than relying on the old
+    unmeasured-tally-counts leniency this campaign struck."""
+    r = clear_reachability(_profile(
+        clear={"mode": "confluence"},
+        null_rates={"tally": 0.0, "coord": 0.0}))
     assert r.verdict == REACHABLE
     assert "not evidence that it works" in r.reason
 
@@ -175,10 +182,14 @@ def test_arming_the_apu_vote_no_longer_rescues_a_dead_coord() -> None:
     six shelf signals unwired, `coord` is the only one there is.
 
     No shipped profile is affected: contra and contra_blank are the only
-    two declaring confluence and neither arms apu_weight."""
+    two declaring confluence and neither arms apu_weight.
+
+    2026-12-17 (P1): the corroborators ride in MEASURED (null_rates), so
+    the veto is the required class and not the unmeasured-dropout."""
     r = clear_reachability(_profile(
         progress={"source": "odometer", "axis": "x"},
-        clear={"mode": "confluence", "apu_weight": 1.0}))
+        clear={"mode": "confluence", "apu_weight": 1.0},
+        null_rates={"tally": 0.0, "apu": 0.0}))
     assert r.verdict == UNFIREABLE
     assert "TRANSITION EVIDENCE" in r.reason
 
@@ -194,8 +205,11 @@ def test_min_signals_above_the_ceiling_is_refused() -> None:
 
 
 def test_min_signals_at_the_ceiling_is_allowed() -> None:
+    # 2026-12-17 (P1): measured null rates, so the ceiling arithmetic --
+    # not the unmeasured dropout -- is what this test pins.
     r = clear_reachability(_profile(
-        clear={"mode": "confluence", "min_signals": 3, "apu_weight": 1.0}))
+        clear={"mode": "confluence", "min_signals": 3, "apu_weight": 1.0},
+        null_rates={"tally": 0.0, "coord": 0.0, "apu": 0.0}))
     assert r.verdict == REACHABLE
 
 
@@ -387,12 +401,27 @@ def _solve_profiles() -> list[Path]:
 
 @pytest.mark.parametrize("path", _solve_profiles(), ids=lambda p: p.name)
 def test_no_shipped_profile_declares_a_hook_it_cannot_fire(path: Path) -> None:
-    """The regression bar. A profile may honestly have NO clear predicate
-    (36 do); it may not ADVERTISE one that is provably inert. Gradius
-    failed this from 2026-08-24, when the League onboarding wave swapped
-    its progress to the odometer, until 2026-08-26."""
-    r = clear_reachability(yaml.safe_load(path.read_text()))
-    assert r.ok, f"{path.name}: {r.verdict} — {r.reason}"
+    """The regression bar, updated 2026-12-17 (P1, Rule 2 fail-closed).
+
+    A profile may honestly have NO clear predicate (36 do); it may not
+    ADVERTISE one that is provably inert. Gradius failed this from
+    2026-08-24, when the League onboarding wave swapped its progress to
+    the odometer, until 2026-08-26. And since the same date, a confluence
+    profile whose null fire-rates are unmeasured fails CLOSED -- UNFIREABLE
+    with the unmeasured modalities NAMED -- rather than adjudicating on
+    signals it never measured. The UNFIREABLE-by-design rows are exactly
+    the confluence profiles still awaiting their measured nulls; every
+    other verdict must stay ok."""
+    prof = yaml.safe_load(path.read_text())
+    r = clear_reachability(prof)
+    if r.ok:
+        return
+    clear = (prof.get("solve") or {}).get("clear") or {}
+    assert (r.verdict == UNFIREABLE and clear.get("mode") == "confluence"
+            and not ((prof.get("solve") or {}).get("null_rates"))), (
+        f"{path.name}: {r.verdict} -- {r.reason}")
+    assert "UNMEASURED, IGNORED" in r.reason, (
+        f"{path.name}: a fail-closed refusal must name what was ignored")
 
 
 def test_the_corpus_is_not_uniform() -> None:

@@ -68,6 +68,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as _dt
+import hashlib
 import importlib
 import json
 import math
@@ -154,6 +155,14 @@ KNOWN_PROFILE_KEYS = frozenset({
     "name", "start_state_path", "rom_hashes", "frame_skip",
     "max_episode_steps", "description", "cartridge", "provenance",
     "action_space", "solve",
+    # 2026-12-17 (P3c): `reward_id` is a legit top-level key
+    # (src/training/config_schema.py KNOWN_TOP_KEYS, and the config schema
+    # the solver loads with) that banked onboarded drafts already carry --
+    # configs/onboard/*.yaml render `reward_id: <slug>` at top level. It
+    # was missing here, so the tool's own lint rejected the tool's own
+    # banked artifact. The allow/reject rule must name the same key set on
+    # both sides of the write/read.
+    "reward_id",
 })
 
 #: Generic controller coverage. This is the PAD, not the game — every
@@ -206,9 +215,26 @@ def _rel(path: str | Path) -> str:
         return str(p)
 
 
-def slug_for(rom: str | Path) -> str:
-    """Filename slug for a ROM, using the same rule as `configs/auto/`."""
-    return _gen_auto_configs().slugify(Path(rom).name)
+def slug_for(rom: str | Path, *, version: int = 1) -> str:
+    """Filename slug for a ROM, using the same rule as `configs/auto/`.
+
+    2026-12-17 (P4): keyed on the FILENAME alone, two same-named dumps in
+    different directories (`roms/dump/Super Mario Bros.nes` vs
+    `roms/bank/Super Mario Bros.nes`) hash to the same slug and the second
+    onboarding session reads the first game's start state, profile and run
+    directory as its own. `version=2` appends an 8-hex sha1 of the
+    repo-relative ROM path, so the two stay distinct; `version=1` (the
+    default) is the shipped rule, kept so every banked artifact -- profile
+    paths, start-state sidecars, run dirs already on disk -- keeps its
+    name. `onboard()` resolves v1 first and only adopts it when its ROM
+    hash matches, so a collision falls through to v2 instead of silently
+    inheriting the other dump's artifacts."""
+    base = _gen_auto_configs().slugify(Path(rom).name)
+    if version <= 1:
+        return base
+    rel = _rel(rom)
+    tag = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
+    return f"{base}-{tag}"
 
 
 def default_start_state_path(rom: str | Path) -> Path:
@@ -240,6 +266,29 @@ def _json_default(obj: Any) -> Any:
 # Start state.
 # --------------------------------------------------------------------------
 
+def _rom_md5(path: str | Path) -> str:
+    """Full-file md5 hex digest of a ROM.
+
+    The same identity convention `gen_auto_configs.parse_header`'s `md5`
+    field mints and profile `rom_hashes:` carries."""
+    h = hashlib.md5()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def start_state_rom_sidecar(state_path: str | Path) -> Path:
+    """`<state>.romhash.json` -- the ROM-identity sidecar a banked start
+    state is bound to (2026-12-17, P2a).
+
+    A start state is a snapshot of ONE game at ONE position; keyed by
+    filename stem alone, a second dump with the same name silently
+    inherited the first game's snapshot and every probe run on top of it
+    measured the wrong cartridge."""
+    return Path(str(state_path) + ".romhash.json")
+
+
 def ensure_start_state(rom: str | Path, *, out: Optional[str | Path] = None,
                        force: bool = False, max_frames: int = 2000
                        ) -> tuple[Path, str]:
@@ -254,11 +303,47 @@ def ensure_start_state(rom: str | Path, *, out: Optional[str | Path] = None,
     first moment RIGHT-vs-LEFT divergence proves the player is
     controllable. Cold-booting without this lands in the attract-mode
     demo, which ignores input.
+
+    ROM BINDING (2026-12-17, P2a). A fresh capture writes
+    `<dest>.romhash.json` recording the ROM it was captured from
+    (repo-relative path + full-file md5). At reuse the sidecar's md5 is
+    verified against the CURRENT ROM: on a mismatch the state is NOT
+    reused -- the capture runs again, loudly, because a start state from a
+    different dump would ground every probe and every drafted address in
+    the wrong cartridge. A state with no (or an unreadable) sidecar is a
+    legacy artifact from before this binding existed; it is still reused
+    so existing lineages keep working, with the UNVERIFIED status said
+    out loud rather than passed over in silence.
     """
     rom = Path(rom)
     dest = Path(out) if out is not None else default_start_state_path(rom)
+    sidecar = start_state_rom_sidecar(dest)
     if dest.exists() and not force:
-        return dest, "existing"
+        expected = None
+        sidecar_readable = False
+        if sidecar.exists():
+            try:
+                expected = json.loads(sidecar.read_text()).get("md5")
+                sidecar_readable = bool(expected)
+            except (OSError, ValueError):
+                expected = None
+        actual = _rom_md5(rom)
+        if sidecar_readable and expected != actual:
+            print(
+                f"[onboard] ROM/STATE MISMATCH: {dest.name} was captured "
+                f"from a different ROM (sidecar md5 {expected} != current "
+                f"{actual} for {_rel(rom)}). NOT reusing it -- recapturing "
+                "a start state from the current ROM.",
+                file=sys.stderr)
+        else:
+            if not sidecar_readable:
+                print(
+                    f"[onboard] NOTE: start state {dest.name} carries no "
+                    f"readable ROM-binding sidecar ({sidecar.name}) -- it "
+                    "predates the binding and is reused UNVERIFIED. "
+                    "Re-onboard with --force to recapture and bind it.",
+                    file=sys.stderr)
+            return dest, "existing"
 
     cap = _capture_start_state()
     argv = ["capture_start_state.py", "--game", slug_for(rom),
@@ -275,6 +360,15 @@ def ensure_start_state(rom: str | Path, *, out: Optional[str | Path] = None,
             f"(capture_start_state rc={rc}). The game likely needs manual "
             f"menu navigation (a save-file registration screen, say); "
             f"capture one by hand and pass it with --start-state.")
+    try:
+        sidecar.write_text(json.dumps(
+            {"rom": _rel(rom), "md5": _rom_md5(rom),
+             "recorded": _dt.date.today().isoformat()}, indent=2) + "\n")
+    except OSError as e:
+        print(f"[onboard] WARNING: could not write the ROM-binding sidecar "
+              f"{sidecar}: {e} -- the start state is banked but UNBOUND and "
+              "will be reused unverified next time.",
+              file=sys.stderr)
     return dest, "generated"
 
 
@@ -506,6 +600,54 @@ def lint_profile_text(text: str) -> tuple[str, ...]:
                             "protocol (scripts/discover_observables.py)")
         if not prov.get("evidence"):
             problems.append("provenance.evidence is empty")
+    return tuple(problems)
+
+
+#: Keys `GenericGame.__init__` dereferences unconditionally that a
+#: SOLVER-loaded profile must carry. `lives` is deliberately absent:
+#: REQUIRED_SOLVE_KEYS (above) demands it of a DRAFT, but the loader
+#: treats lives as optional by design (the Zelda L1 exhibition profile
+#: runs without it), so a solve-time re-lint that demanded it would
+#: refuse a profile the solver itself accepts.
+SOLVE_LOAD_KEYS = ("rom", "progress", "y", "level_key")
+
+
+def lint_profile_dict(prof: Any) -> tuple[str, ...]:
+    """The solver-load invariants of a profile DICT (2026-12-17, P3a).
+
+    `ready` certifies the DRAFT TEXT; nothing re-checked the profile the
+    solver actually loads, and a hand edit between onboard and solve
+    changed exactly one artifact. This is the lightweight half that runs
+    on the loaded dict at solve launch:
+
+      * `solve:` is a mapping, and every key `GenericGame.__init__`
+        hard-dereferences is present (missing `lives` is NOT a defect --
+        see SOLVE_LOAD_KEYS above);
+      * no negative integer under `solve:`.
+
+    Deliberately NOT checked here, because the shipped corpus fails them
+    for legitimate reasons: the top-level key allowlist (hand-authored
+    profiles carry `rom_path`, `reinforce`, `curriculum`, ...) and the
+    0x07FF address ceiling (room-fingerprint profiles pin room indices,
+    not RAM addresses, in `addr`-named keys). Both stay draft-only rules
+    in `lint_profile_text`. A profile stamped as this tool's output gets
+    the full text lint too -- the caller decides that, holding the text
+    this function cannot see."""
+    problems: list[str] = []
+    if not isinstance(prof, dict):
+        return ("profile is not a mapping",)
+    solve = prof.get("solve")
+    if not isinstance(solve, dict):
+        problems.append("solve: block missing or not a mapping")
+    else:
+        for key in SOLVE_LOAD_KEYS:
+            if key not in solve:
+                problems.append(
+                    f"solve.{key} missing -- GenericGame dereferences it "
+                    f"unconditionally, so the solver would fail at startup")
+        for where, _key, value in _walk_ints(solve):
+            if value < 0:
+                problems.append(f"{where} = {value} is negative")
     return tuple(problems)
 
 
@@ -1163,10 +1305,12 @@ def refine_from_tapes(profile_path: str | Path, chain: Any, *,
     invisible on one tape and obvious across thirty.
 
     The result is written as a SIBLING (`<slug>.refined.yaml`), never
-    over the draft. The learnfun path emits its progress line marked
-    "confirm before trusting" for a reason: the ranking is a shortlist,
-    it cannot tell a timer from progress on its own, and nothing it
-    produces may become a reward term.
+    over the draft -- and ONLY when it is clean (2026-12-17, P5): a
+    refinement with blockers is refused loudly, nothing is written, and
+    the draft stands unchanged. The learnfun path emits its progress line
+    marked "confirm before trusting" for a reason: the ranking is a
+    shortlist, it cannot tell a timer from progress on its own, and
+    nothing it produces may become a reward term.
     """
     profile_path = Path(profile_path)
     yaml = _yaml()
@@ -1201,6 +1345,25 @@ def refine_from_tapes(profile_path: str | Path, chain: Any, *,
     }
     block = emit(rom_rel, findings)
 
+    # 2026-12-17 (P5): the emitter rebuilds the solve block from the tape
+    # findings and has no key for the draft's `hw_flags`, so rendering it
+    # verbatim SILENTLY STRIPPED them -- a lineage probed under those timing
+    # flags would be re-solved without them and drift. Carried through in
+    # render_profile_yaml's own inline format unless the emitter wrote the
+    # key itself (checked on the parsed block, not the raw text, so a
+    # comment mentioning the word cannot satisfy the check).
+    draft_flags = solve.get("hw_flags")
+    if draft_flags:
+        emitted = _yaml().safe_load(block) or {}
+        if not (isinstance(emitted, dict) and "hw_flags" in emitted):
+            flags = (list(draft_flags) if isinstance(draft_flags, (list, tuple))
+                     else [draft_flags])
+            body = ", ".join(f'"{f}"' for f in flags)
+            block = (block if block.endswith("\n") else block + "\n") + (
+                "  # Timing flags carried from the draft this refines; a\n"
+                "  # lineage built with them must be re-solved with them.\n"
+                f"  hw_flags: [{body}]\n")
+
     rec = tape.get("recommended") or {}
     old_lo = (solve.get("progress") or {}).get("lo")
     changed = bool(rec) and rec.get("lo") != old_lo
@@ -1222,7 +1385,21 @@ def refine_from_tapes(profile_path: str | Path, chain: Any, *,
     blockers.extend(lint_profile_text(rendered))
 
     refined_path: Optional[Path] = None
-    if write:
+    # 2026-12-17 (P5): blockers used to be REPORTED and the file WRITTEN
+    # anyway, so a blocked refinement sat on disk looking like a usable
+    # artifact. A blocked refinement is not written: refined_path stays
+    # None, the blockers carry in the result, and the refusal is loud.
+    if write and blockers:
+        would_be = (Path(out_path) if out_path is not None
+                    else profile_path.with_name(
+                        profile_path.stem + ".refined.yaml"))
+        print(
+            f"[onboard] REFUSED to write {would_be.name}: "
+            f"{len(blockers)} blocker(s):\n"
+            + "\n".join(f"  - {b}" for b in blockers)
+            + "\n  The draft profile stands unchanged.",
+            file=sys.stderr)
+    elif write:
         refined_path = (
             Path(out_path) if out_path is not None
             else profile_path.with_name(profile_path.stem + ".refined.yaml"))
@@ -1303,7 +1480,16 @@ class OnboardReport:
 
     @property
     def ready(self) -> bool:
-        """True when the draft is fit to hand to the solver as-is."""
+        """True when the draft is fit to hand to the solver as-is.
+
+        WHAT READY CERTIFIES (2026-12-17, P3b) -- no more, no less: the
+        profile text is lint-clean (lint_profile_text: keys, provenance
+        stamp, RAM-range addresses, no outside-provenance token) and every
+        probe-protocol gate the discovery pass ran returned a usable
+        answer. It does NOT certify that any address is CORRECT about the
+        game -- correctness is what the calibration solve and the clear
+        detectors are for, and `ready` has no measurement behind it. A
+        ready draft is a clean questionnaire, not a verified map."""
         return not self.blockers and self.solve_command is not None
 
     @property
@@ -1388,12 +1574,42 @@ def onboard(rom: str | Path, *,
     rom = Path(rom)
     if not rom.exists():
         raise FileNotFoundError(f"ROM not found: {rom}")
-    slug = slug_for(rom)
-    out_dir = Path(out_dir)
-    run_dir = Path(runs_dir) / slug
-    calib_dir = run_dir / "calib"
     notes: list[str] = []
     blockers: list[str] = []
+    # 2026-12-17 (P4): slug resolution now keeps the shipped v1 rule as the
+    # FALLBACK, not the rule. The v1 artifact is adopted only when it is
+    # verifiably this ROM's (its rom_hashes contain the current ROM's md5),
+    # or when no hashes exist on either side to check (adopted UNVERIFIED,
+    # said out loud). A v1 artifact banked for a DIFFERENT dump -- the
+    # same-named-ROM-in-two-directories collision -- falls through to the
+    # path-hashed v2 slug, so the second game cannot inherit the first
+    # game's profile and run directory.
+    legacy_slug = slug_for(rom, version=1)
+    slug = legacy_slug
+    out_dir = Path(out_dir)
+    legacy_profile = out_dir / f"{legacy_slug}.yaml"
+    if legacy_profile.exists():
+        try:
+            legacy_hashes = [
+                str(h) for h in ((_yaml().safe_load(legacy_profile.read_text())
+                                  or {}).get("rom_hashes") or []) if h]
+        except Exception:
+            legacy_hashes = []
+        if legacy_hashes:
+            if _rom_md5(rom) not in legacy_hashes:
+                slug = slug_for(rom, version=2)
+                notes.append(
+                    f"slug collision: {legacy_profile.name} is banked for a "
+                    f"DIFFERENT ROM (its rom_hashes do not match "
+                    f"{_rel(rom)}); using the path-hashed slug {slug!r} so "
+                    "this game gets its own profile and run directory")
+        else:
+            notes.append(
+                f"existing profile {legacy_profile.name} carries no "
+                "rom_hashes; its slug is adopted UNVERIFIED (a same-named "
+                "dump elsewhere would collide) -- re-onboard to bind it")
+    run_dir = Path(runs_dir) / slug
+    calib_dir = run_dir / "calib"
 
     ensure_state = ensure_state or ensure_start_state
     if start_state is not None:
@@ -1488,8 +1704,6 @@ def onboard(rom: str | Path, *,
         hw_flags=hw_flags,
         probe_budget=_try_probe_budget() if stamp_budget else None)
 
-    blockers.extend(lint_profile_text(text))
-
     try:
         drafted_solve = dict((_yaml().safe_load(text) or {}).get("solve") or {})
     except Exception:
@@ -1509,6 +1723,27 @@ def onboard(rom: str | Path, *,
             "(scripted holds do not finish a level), so no byte has "
             "evidence behind it as a clear signal — the calibration run "
             "is what can supply one, via --refine-chain")
+        # 2026-12-17 (P7b): the note used to live only on the report and
+        # the console output; the artifact itself stayed silent, so a
+        # promoted draft was NONE_SILENT at first solve and the solver's
+        # launch refusal was the first time anyone said it out loud. The
+        # acknowledgment now travels in the file: solve.no_clear_predicate
+        # is appended to the draft text (solve: is the last top-level
+        # mapping, so the indented key lands inside it) and mirrored into
+        # drafted_solve. ready stays True -- an acknowledged baseline is a
+        # legitimate shape, it just has to SAY so.
+        if not drafted_solve.get("no_clear_predicate"):
+            ack = ("onboard: probe drives observed no stage advance; no "
+                   "clear predicate has evidence yet (--refine-chain "
+                   "supplies one)")
+            text += f"  no_clear_predicate: \"{ack}\"\n"
+            drafted_solve["no_clear_predicate"] = ack
+            notes.append(
+                "solve.no_clear_predicate acknowledgment written into the "
+                "draft, so its reachability verdict is NONE (acknowledged "
+                "baseline), not NONE_SILENT (silent one)")
+
+    blockers.extend(lint_profile_text(text))
 
     if write:
         profile_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1570,7 +1805,12 @@ def _print_report(report: OnboardReport) -> None:
         print(f"[note]          {n}")
     for b in report.blockers:
         print(f"[BLOCKER]       {b}")
-    print(f"[ready]         {report.ready}")
+    # 2026-12-17 (P3b): the ready line now says what ready certifies, so a
+    # reader cannot take the flag for a correctness verdict.
+    print(f"[ready]         {report.ready}"
+          + (" -- lint-clean + probe gates answered; NOT ROM-grounded "
+             "correctness (that is the calibration solve's job)"
+             if report.ready else ""))
     if report.solve_command:
         print(f"\n--- bounded calibration solve (~{report.solve_minutes:g} min, "
               f"run by the orchestrator) ---")

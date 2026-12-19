@@ -14,7 +14,10 @@ process within seconds of boot, which would make a stale lock look live
 forever and permanently block every later unattended restart. The
 start-time fingerprint (line 2) catches PID reuse; when either
 fingerprint can't be determined the check stays conservative and
-reports live.
+reports live. Release is ownership-checked the same way: a process
+unlinks a lock only when its PID line names that process, so a
+watcher cleaning up after its child cannot delete a lock a live
+holder (including one that reclaimed the child's stale lock) owns.
 
 History: this file extracts `scripts/train_game.py`'s `.run.lock`
 implementation so other writers can share it. Two dated incidents made
@@ -126,6 +129,13 @@ def acquire(path: Path, extra: str = "",
     stale lock (dead PID, PID-reuse mismatch, or unparseable content)
     is unlinked and the create retried once.
 
+    The reclaim has a race that is narrowed, not eliminated (POSIX has
+    no compare-and-delete): A and B can both judge one lock stale, and
+    B's unlink must not land on the lock A has just created. So the
+    (inode, device) seen when the lock was judged stale is re-checked
+    right before the unlink, and a changed inode skips it. The O_EXCL
+    create then settles it, and a second EEXIST is a failure to acquire.
+
     `pid` names the process the lock stands for, and defaults to this
     one. It exists for callers that are not themselves the holder: a
     shell claiming a lock through the CLI runs a throwaway interpreter,
@@ -133,7 +143,6 @@ def acquire(path: Path, extra: str = "",
     it exits, so the next acquirer reclaims it as stale and the lock
     guards nothing. Such a caller passes its own `$$`, and the lock
     then lives exactly as long as the process it stands for.
-
     Raises OSError only for filesystem failures on the create itself —
     callers decide whether that's fatal (a watcher should refuse; a
     trainer historically warns and continues).
@@ -162,19 +171,72 @@ def acquire(path: Path, extra: str = "",
                 # last-read holder as live rather than loop.
                 return holder or LockHolder(pid=-1, start="",
                                             raw="<unreadable>")
+            # Capture the identity of the lock JUST judged stale, so
+            # the unlink below can verify it is still that file.
             try:
+                judged = path.stat()
+                judged = (judged.st_ino, judged.st_dev)
+            except OSError:
+                continue  # vanished under us; just race the create
+            try:
+                now = path.stat()
+                if (now.st_ino, now.st_dev) != judged:
+                    # Someone else reclaimed between our read and now;
+                    # the file on disk is THEIR fresh lock. Do not
+                    # touch it -- let the O_EXCL create below fail with
+                    # EEXIST and report the new holder.
+                    continue
                 path.unlink()
             except OSError:
-                pass
+                continue  # vanished under us; just race the create
     return None  # unreachable; loop always returns
 
 
-def release(path: Path) -> None:
-    """Remove the lockfile if it exists. Never raises."""
+def release(path: Path, pid: Optional[int] = None) -> bool:
+    """Remove the lockfile if it is ours or its holder is dead. Never
+    raises.
+
+    The forge watcher's cleanup once unlinked its own child's `.run.lock`
+    unconditionally: correct when the child it had just SIGKILLed was
+    still the holder, but a race can put ANOTHER process's fresh lock at
+    that path between the child's death and the cleanup, and a non-holder
+    deleting a live holder's lock is exactly the failure the lock exists
+    to prevent. So release reads the lock body (pid on line 1, start-time
+    fingerprint on line 2) and refuses -- loudly, returning False -- when
+    it names a live PID that is not this process. `pid` names the process
+    the caller stands for, as in `acquire`: a shell releasing through the
+    CLI runs a throwaway interpreter whose own PID never held the lock. A dead or unparseable
+    holder is stale by the same verdict `read_lock` hands the next
+    acquirer, so removing the lockfile here IS that reclaim, and leaving
+    it after a refusal is always safe: the next acquirer either sees the
+    live holder or stale-reclaims a dead one.
+    """
+    path = Path(path)
+    owner = os.getpid() if pid is None else int(pid)
     try:
-        Path(path).unlink()
+        raw = path.read_text()
     except OSError:
-        pass
+        return False  # already gone; nothing to release
+    held_pid: Optional[int] = None
+    recorded_start = ""
+    try:
+        lines = raw.splitlines()
+        held_pid = int(lines[0].split()[0])
+        recorded_start = lines[1] if len(lines) > 1 else ""
+    except (ValueError, IndexError):
+        pass  # unparseable: stale by definition, same as read_lock says
+    if (held_pid is not None and held_pid != owner
+            and lock_pid_is_live(held_pid, recorded_start)):
+        print(f"[run_lock] {path} NOT released: it names live PID "
+              f"{held_pid}, not {owner}. A "
+              "non-holder never deletes a live holder's lock.",
+              file=sys.stderr)
+        return False
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +278,7 @@ USAGE = (
     "usage: python -m src.utils.run_lock <lockfile> -- <command> [args...]\n"
     "       python -m src.utils.run_lock --claim <lockfile> "
     "[--pid N] [--extra TEXT]\n"
-    "       python -m src.utils.run_lock --release <lockfile>"
+    "       python -m src.utils.run_lock --release <lockfile> [--pid N]"
 )
 
 
@@ -264,7 +326,15 @@ def _span_main(argv: list) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     if mode == "--release":
-        release(lock_path)
+        # The caller is the process that ran this CLI, so its PID is the
+        # default owner. A live foreign holder keeps its lock and the
+        # caller is told with the same code a refused claim gets.
+        owner = os.getppid() if pid is None else pid
+        held = read_lock(lock_path)
+        if held is not None and held.pid != owner:
+            release(lock_path, pid=owner)  # prints the refusal
+            return EXIT_HELD
+        release(lock_path, pid=owner)
         return 0
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     holder = acquire(lock_path, extra=extra, pid=pid)

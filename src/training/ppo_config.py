@@ -36,12 +36,19 @@ class PPOConfig:
     @classmethod
     def from_profile(cls, profile: dict[str, Any]) -> "PPOConfig":
         rl_cfg = profile.get("reinforce", {})
+        # ppo_clip_eps <= 0 resolves to the engine default 0.2, mirroring
+        # the normalization Trainer.__init__ applies (one resolution site
+        # for both learning paths -- see the 2026-12-17 comment there).
+        # Before that fix the vanilla path (via ppo_losses' `clip = eps
+        # if eps > 0 else 0.2`) read 0 as "use the default" while the GA
+        # path's inline surrogate read it as "disable clipping".
+        _clip_raw = float(rl_cfg.get("ppo_clip_eps", 0.2))
         return cls(
             rollout_steps=int(rl_cfg.get("rollout_steps", 512)),
             reinforce_steps=rl_cfg.get("steps", 3),
             gamma=rl_cfg.get("gamma", 0.99),
             gae_lambda=float(rl_cfg.get("gae_lambda", 0.95)),
-            clip_eps=rl_cfg.get("ppo_clip_eps", 0.2),
+            clip_eps=_clip_raw if _clip_raw > 0 else 0.2,
             value_coef=float(rl_cfg.get("value_coef", 0.5)),
             value_loss_kind=str(rl_cfg.get("value_loss", "mse")).lower(),
             ppo_minibatch_size=int(rl_cfg.get("ppo_minibatch_size", 256)),

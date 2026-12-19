@@ -1,6 +1,10 @@
 # Ablation: remove ALL item-related rewards, keep only exploration + combat.
 # Tests whether item rewards are doing any work. If training does worse,
 # they are essential; if roughly the same, exploration is carrying everything.
+# 2026-12-18 (config-sweep audit): pins reward_id so a standalone load of
+# this override passes the fail-closed generic-row gate; post-merge
+# behavior is unchanged since the base profile carries the same id.
+reward_id: zelda
 reward_weights:
   new_item: 0.0
   item_tier_upgrade: 0.0

@@ -2,14 +2,19 @@
 """
 Opcode coverage diagnostic — how often does try_bulk_step hit vs miss?
 
-Adds a thin Python harness that drives the emulator through
-representative workload and measures the bulk-path hit rate by
-checking the `cycles_total` vs the time spent. Under heavy bulk
-coverage, wall-time / cycles_total ratio drops; if we fall back to
-per-cycle for most opcodes, the ratio stays high.
+Adds a thin Python harness that drives the emulator through a
+representative workload and computes ns per CPU cycle, ASSUMING
+29,781 CPU cycles per frame (the NTSC standard frame; nes_core's
+Pool advances a cycle-locked 29,781 cycles per frame internally, so
+this matches the nominal budget). Under heavy bulk coverage,
+wall-time per cycle drops; if we fall back to per-cycle stepping for
+most opcodes, the ratio stays high.
 
-Alternative: a specific counter in Rust (would require a test-only
-build). For now, this bench gives a coarse proxy via step timing.
+NOTE: the emulator's true `cycles_total` counter is not exposed
+through the Python API (`Pool.step_all` returns frame/preprocess/RAM/
+done tuples only) -- reading the real count would require adding a
+Python export of the counter. Until then this script assumes the
+standard 29,781 cycles/frame rather than fake precision.
 
 Usage: .venv/bin/python scripts/bench_opcode_coverage.py
 """
@@ -41,6 +46,10 @@ def measure(rom: str, workers: int = 16, steps: int = 400, fs: int = 16) -> dict
     sps = (workers * steps) / dt
     ms_per_step = dt * 1000.0 / steps
     us_per_worker_frame = (dt * 1e6) / (workers * steps * fs)
+    # ASSUMPTION (see module docstring): 29,781 CPU cycles per frame --
+    # the NTSC standard frame. nes_core's Pool advances cycle-locked at
+    # 29,781 cycles/frame, but the real `cycles_total` counter is not
+    # exported to Python, so we cannot read back the true count here.
     cycles_per_worker_frame = 29781  # NTSC NES CPU cycles per frame
     ns_per_cpu_cycle = (dt * 1e9) / (workers * steps * fs * cycles_per_worker_frame)
     return {
@@ -57,11 +66,13 @@ def measure(rom: str, workers: int = 16, steps: int = 400, fs: int = 16) -> dict
 
 
 def main() -> int:
+    # Anchor ROM paths to the repo root so the script works from any
+    # CWD (same `_REPO` idiom as the sibling bench scripts).
     roms = [
-        ("zelda", "roms/zelda.nes"),
-        ("mario", "roms/Mario Bros.nes"),
-        ("contra", "roms/Contra (USA).nes"),
-        ("megaman2", "roms/MEGAMAN2.NES"),
+        ("zelda", _REPO / "roms" / "zelda.nes"),
+        ("mario", _REPO / "roms" / "Mario Bros.nes"),
+        ("contra", _REPO / "roms" / "Contra (USA).nes"),
+        ("megaman2", _REPO / "roms" / "MEGAMAN2.NES"),
     ]
     print("Running opcode-coverage diagnostic across 4 ROMs (16 workers, 400 steps, fs=16)")
     print()
@@ -70,8 +81,17 @@ def main() -> int:
         if not Path(path).exists():
             print(f"  skip {label}: {path} missing")
             continue
-        r = measure(path, steps=400)
+        r = measure(str(path), steps=400)
         rows.append((label, r))
+
+    if not rows:
+        # Every ROM missing (e.g. wrong CWD) previously produced an
+        # empty table and exit 0. That's a failed diagnostic, not a
+        # passing one -- fail loudly.
+        print("[bench_opcode_coverage] ERROR: no ROMs found -- the table "
+              "above would have been empty. Check roms/ and re-run.",
+              file=sys.stderr)
+        return 1
 
     print(f"{'game':12}{'sps':>10}{'ms/step':>12}{'ns/cpu-cycle':>16}")
     print("-" * 50)

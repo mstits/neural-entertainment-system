@@ -955,7 +955,8 @@ def _kill_solver(**over):
         _stasis=_FakeSig(), _stasis_env=SimpleNamespace(load_state=lambda b: None),
         pool=SimpleNamespace(save_worker_state=lambda wid: b"blob"),
         _stasis_arms=0, _stasis_kills=0, _stasis_errors=0,
-        _stasis_retired=set(), _stasis_kill_counts={}, _sel_cells=["stale"])
+        _stasis_retired=set(), _stasis_rejects={}, _stasis_kill_counts={},
+        _sel_cells=["stale"])
     for k, v in over.items():
         setattr(f, k, v)
     f._stasis_terminal = MethodType(Solver._stasis_terminal, f)

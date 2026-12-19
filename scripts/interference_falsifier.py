@@ -1323,7 +1323,11 @@ def dry_run() -> int:
         spec = CONFIG["specialists"][level]
         try:
             base = _load_yaml(REPO / spec["profile"])
-            warns = check_profile(base, strict=False)
+            # 2026-12-17 (external audit, fail-open fix stage c): strict --
+            # warn-only here never refused anything, and the report label
+            # below already claims "strict". The specialist profiles are
+            # hand-authored, registry-clean profiles.
+            warns = check_profile(base, strict=True)
             profiles[level] = base
             report(f"{level} profile schema (strict)", not warns,
                    "; ".join(warns) if warns else spec["profile"])

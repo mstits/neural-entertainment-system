@@ -181,8 +181,29 @@ class RewardTuningWindow(QMainWindow):
         # down doesn't leak an exception out of the QTimer callback and
         # silently kill the timer.
         try:
-            self._on_change(updates)
+            # M4 (2026-12-17): the acknowledgment is now real. The
+            # trainer's reward_queue is maxsize=32; when a push is
+            # dropped (queue.Full), AppController._push returns False
+            # and this window used to claim "sent: ..." anyway. A
+            # None/True return means delivered (None = legacy callback
+            # that predates the bool contract).
+            delivered = self._on_change(updates)
         except Exception:
+            return
+        if delivered is False:
+            # Put the updates back so the next control change retries
+            # them together; we deliberately do NOT restart the debounce
+            # here (no spin loop retrying a full queue behind the
+            # user's back).
+            for k, v in updates.items():
+                self._pending[k] = v
+            try:
+                self.status_label.setText(
+                    "NOT delivered -- trainer reward queue full "
+                    "(next slider change retries)"
+                )
+            except RuntimeError:
+                pass
             return
         try:
             self.status_label.setText(

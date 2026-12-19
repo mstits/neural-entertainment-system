@@ -211,6 +211,7 @@ mod tests {
             prg_rom,
             chr_num_banks: 1,
             chr: vec![0u8; 8 * 1024],
+            chr_is_ram: false,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

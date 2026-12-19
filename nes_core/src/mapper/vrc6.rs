@@ -163,6 +163,10 @@ impl Vrc6 {
         }
     }
 
+    // VRC IRQ counter: counts UP. A clock at $FF reloads from the latch
+    // and trips the IRQ, so the period is 256 - latch clocks. Cycle mode
+    // bypasses the prescaler (one clock per CPU cycle).
+    // https://www.nesdev.org/wiki/VRC_IRQ
     fn tick_counter(&mut self) {
         if self.irq_counter == 0xFF {
             self.irq_counter = self.irq_latch;
@@ -470,6 +474,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -767,5 +772,47 @@ mod tests {
     fn uses_scanline_irq_true_when_scanline_counter_present() {
         let m = Mapper24::new(mk_cart(2, 1));
         assert!(m.uses_scanline_irq());
+    }
+
+    // $FD -> $FE -> $FF -> trip: period = 256 - latch = 3 clocks. The
+    // first scanline call only warms the prescaler (341 - 339 = 2).
+    #[test]
+    fn irq_counter_counts_up_and_trips_past_ff() {
+        let mut m = Mapper24::new(mk_cart(2, 1));
+        m.prg_write_byte(0xF000, 0xFD);
+        m.prg_write_byte(0xF001, 0x02);
+        for call in 1..=3 {
+            m.on_scanline_tick();
+            assert!(!m.irq_pending(), "call {call} tripped early");
+        }
+        assert_eq!(m.0.irq_counter, 0xFF);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
+        assert_eq!(m.0.irq_counter, 0xFD, "trip must reload from the latch");
+    }
+
+    // Cycle mode has no divide-by-3. 113 clocks per scanline call against
+    // a period of 256 - 0x90 = 112 trips inside the first call; a /3
+    // divider would deliver only 37 clocks.
+    #[test]
+    fn irq_cycle_mode_clocks_every_cpu_cycle() {
+        let mut m = Mapper24::new(mk_cart(2, 1));
+        m.prg_write_byte(0xF000, 0x90);
+        m.prg_write_byte(0xF001, 0x06);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
+    }
+
+    #[test]
+    fn irq_enable_write_reloads_counter_from_latch() {
+        let mut m = Mapper24::new(mk_cart(2, 1));
+        m.prg_write_byte(0xF000, 0x05);
+        m.prg_write_byte(0xF001, 0x02);
+        for _ in 0..3 {
+            m.on_scanline_tick();
+        }
+        assert_eq!(m.0.irq_counter, 7);
+        m.prg_write_byte(0xF001, 0x02);
+        assert_eq!(m.0.irq_counter, 5);
     }
 }

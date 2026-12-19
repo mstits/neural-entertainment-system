@@ -62,7 +62,7 @@ from nes_core import Pool  # noqa: E402
 from transition_witness import (  # noqa: E402
     NOVEL, TRANSIT_SCORE_WEIGHT, TransitionWitness, lex_score)
 from src.training import interaction_basis as ib  # noqa: E402
-from src.training.go_explore import GoExploreArchive, keep_exploring  # noqa: E402
+from src.training.go_explore import Cell, GoExploreArchive, keep_exploring  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
 from src.utils.disk_floor import (  # noqa: E402
     DISK_FLOOR_GB, disk_floor_breach, disk_free_gb,
@@ -657,6 +657,23 @@ def recover_lineage(prev_dir, prev_stats: dict) -> tuple:
 KEY_ARITY = 11
 
 
+def cell_key_to_json(key) -> list:
+    """A cell key as JSON (tuples become lists, recursively) -- the
+    carrier for the per-cell counter maps on disk (2026-12-17, S3).
+    JSON object keys must be strings, so the maps travel as
+    `[key, value]` pairs with the key encoded by this."""
+    return [cell_key_to_json(v) if isinstance(v, tuple) else v for v in key]
+
+
+def cell_key_from_json(v) -> tuple:
+    """The inverse of `cell_key_to_json` (lists become tuples,
+    recursively). Round-trips every key the archive mints: scalars are
+    ints/strings, the only nested containers are the psig/route_sig
+    tuples."""
+    return tuple(cell_key_from_json(x) if isinstance(x, list) else x
+                 for x in v)
+
+
 def key_schema_from_keys(keys) -> dict:
     """What the archive's OWN keys say about the schema they were built
     under. Pure.
@@ -669,6 +686,12 @@ def key_schema_from_keys(keys) -> dict:
     the state_sig slot is a bitmask whose width cannot exceed the
     profile's declared arity. seed() already walks every loaded key
     twice (frontier trackers, then local coverage); this rides along.
+
+    The sig slot is read from `k[-3]`, which is the state_sig position
+    on the GENERIC adapter's key only -- on an SmbGame key that slot is
+    the vx-sign (0/1/2), so `sig_bits` is meaningless there and the
+    CONSUMER (`key_schema_conflicts`) must gate on the recorded adapter
+    (K1, 2026-12-17).
 
     Returns {"n", "arity", "tb_max", "kk_max", "sig_bits"}, with arity
     None on an empty archive.
@@ -730,12 +753,24 @@ def key_schema_conflicts(observed: dict, key_config: dict,
             "kill-count key: this run keys on kills and no resumed key "
             "records one — consistent with an archive that killed "
             "nothing, and with one built without the flag")
-    if observed["sig_bits"] > int(key_config.get("sig_arity", 0) or 0):
+    # 2026-12-17 (K1): the state_sig slot is slot 8 of the key tuple ONLY
+    # on the generic adapter's layout. SmbGame builds no state_sig at all
+    # (it carries no state_sig_arity -- see the getattr guard in
+    # observe()), so its slot 8 is the vx-sign cell_fn emits (0/1/2), and
+    # reading it as a bitmask misread every resumed SMB cell that ever
+    # moved as sig bits the run "never declared" -- a false refusal of a
+    # valid SMB archive. The comparison is gated on the RUN's own
+    # recorded adapter (key_config.cell_fn); an SMB archive resumed into
+    # a generic run is already refused upstream by the cell_fn axis.
+    _sig_slot = key_config.get("cell_fn") != "SmbGame"
+    if _sig_slot and observed["sig_bits"] > int(
+            key_config.get("sig_arity", 0) or 0):
         mismatch.append(
             f"state_sig bit count: archive keys use {observed['sig_bits']} "
             f"bit(s) and this run declares "
             f"{int(key_config.get('sig_arity', 0) or 0)}")
-    elif observed["sig_bits"] < int(key_config.get("sig_arity", 0) or 0):
+    elif _sig_slot and observed["sig_bits"] < int(
+            key_config.get("sig_arity", 0) or 0):
         unverifiable.append(
             f"state_sig bit count: this run declares "
             f"{int(key_config.get('sig_arity', 0) or 0)} bit(s) and the "
@@ -1375,7 +1410,8 @@ class RoomIndex:
     def record_edge(self, src: int, dst: int, kind: str, direction,
                     frames: int, exemplar_cell=None,
                     exemplar_actions=(), cap_sig: int = 0,
-                    exemplar_state: "bytes | None" = None) -> None:
+                    exemplar_state: "bytes | None" = None,
+                    frame_skip: int = 1, lead_steps: int = 1) -> None:
         """Commit one traversed adjacency edge (kind pan|fade). The
         FIRST exemplar is kept (archive cell key at onset + a trailing
         action ring, EXEMPLAR_RING_FLOOR..EXEMPLAR_RING_CEILING actions
@@ -1450,14 +1486,32 @@ class RoomIndex:
                 # Ring length grounded in the MEASURED transition
                 # duration (`frames`, already steps*frame_skip from the
                 # settle that fired this edge) rather than a flat
-                # constant (RG-1e). `frames` is always >= the true
-                # step count the live ring accumulated, so clamping to
-                # it never under-covers a real transition; the floor
-                # keeps every pan/warp-sized (short) traversal at
-                # exactly the pre-fix 32, and the ceiling bounds a
-                # pathological one.
+                # constant (RG-1e). UNITS (torn-ring repair,
+                # 2026-12-17): the live ring (`fp_ring`) appends ONE
+                # action per STEP, so the clamp has to be computed in
+                # steps -- frames // frame_skip -- not in raw frames. The
+                # first clamp read raw frames, which is always >= the
+                # step count the ring holds, so the slice never
+                # truncated and every edge stored its ring's whole
+                # history up to the deque's ceiling: never under-covering
+                # (replays still reached their settle) but never
+                # discarding pre-transition churn either, and the
+                # ceiling clamp inert. The floor keeps every pan-sized
+                # (short) traversal at exactly the pre-fix 32 and the
+                # ceiling bounds a pathological one; frame_skip
+                # defaults to 1 so any caller that doesn't know its
+                # skip keeps conservative full retention.
+                #
+                # `frames` spans from the first CHANGED sample to the
+                # settle. The action that caused that change came
+                # before it, up to one sampling interval before, so the
+                # caller passes that interval as `lead_steps`. Without
+                # it the stored actions start one step late and the
+                # replay never begins the transition.
+                steps_hint = (int(frames) // max(1, int(frame_skip))
+                              + max(1, int(lead_steps)))
                 ring_len = max(EXEMPLAR_RING_FLOOR,
-                               min(int(frames), EXEMPLAR_RING_CEILING))
+                               min(steps_hint, EXEMPLAR_RING_CEILING))
                 e["exemplar_actions"] = [int(a) for a
                                          in exemplar_actions][-ring_len:]
                 e["exemplar_state"] = (bytes(exemplar_state)
@@ -2068,14 +2122,48 @@ def resolve_clear_modalities(game, pool) -> frozenset:
     shipped corpus, so the hot loop makes exactly the calls it made before.
     `_locked` has no accessor: an input-lock verdict costs save/restore
     round-trips and is a TIER-2 probe a caller arms deliberately, never a
-    per-step sample (InputLockSignal's own cost note), so a profile arming
-    it gets the key only if something upstream fills it."""
+    per-step sample (InputLockSignal's own cost note). This hot loop never
+    runs that probe, so `_locked` is resolved OUT, loudly, rather than
+    claimed as sampled and then left absent from every ctx -- the earlier
+    behavior printed `_locked` among the sampled modalities while
+    `ctx.get("_locked")` returned None on every step, which armed
+    input_lock and lock_release_novelty into detectors they could never
+    fire in: constructed, counted in the quorum ceiling, silent forever.
+
+    Side effect: the resolution is recorded on the game as
+    `_clear_lock_producer`. On THIS path the flag is always False --
+    `_locked` is resolved out above and nothing else fills it, so no
+    caller here can observe a lock verdict; the flag exists so the
+    quorum that arms the shelf needs exactly this fact and has no other
+    way to learn it, and so a future tier-2 escalation that DOES fill
+    ctx['_locked'] can set it True where that escalation lives.
+    GenericGame reads it in _new_clear_detector; an adapter predating it
+    keeps the old arming-alone adjudication (getattr default None)."""
     want = set(getattr(game, "clear_modalities", lambda: frozenset())())
     out = set()
     for key in want:
         accessor = _MODALITY_ACCESSOR.get(key)
         if accessor is None:
-            out.add(key)
+            # No Pool accessor AND no per-step producer. Resolved out
+            # with the reason named -- the same loud refusal a missing
+            # accessor gets, not a silent absence read later as a
+            # measurement. The shipped instance of this is `_locked`
+            # (the input-lock probe is tier-2, never per-step); the
+            # message says so by name but is written generically, so a
+            # future modality missing from _MODALITY_ACCESSOR gets the
+            # same loud refusal instead of `_locked`'s prose about a
+            # signal it is not.
+            print(f"[go_explore_solve] a clear signal asked for {key} but "
+                  f"nothing on this path produces it: no Pool accessor is "
+                  f"registered for it and no per-step producer fills "
+                  f"ctx['{key}'], so its signals will receive no verdict "
+                  f"and vote 0 live. (The known case is '{key}': the "
+                  f"input-lock probe is a tier-2 save/restore escalation "
+                  f"the per-step hook never runs -- arm its signals for "
+                  f"the offline harness instead, where "
+                  f"clear_detect.run_episode probes at probe_stride, or "
+                  f"wire an escalation that fills ctx['{key}'].)",
+                  flush=True)
             continue
         if hasattr(pool, accessor):
             out.add(key)
@@ -2088,6 +2176,10 @@ def resolve_clear_modalities(game, pool) -> frozenset:
     if want:
         print(f"[go_explore_solve] clear modalities sampled per step: "
               f"{sorted(out) or 'none'}", flush=True)
+    try:
+        game._clear_lock_producer = "_locked" in out
+    except AttributeError:      # a slotted adapter predating the flag
+        pass
     return frozenset(out)
 
 
@@ -2318,7 +2410,18 @@ class GenericGame:
     OPTIONAL second WIN-CONDITION signal for games whose level_key never
     advances on a clear (see __init__ / is_clear; default OFF = level_key
     only). The discrete-transition gate (room_advance) is a Solver-level
-    option (see derive_transition_macros)."""
+    option (see derive_transition_macros).
+
+    2026-12-17 (C8): on a `boss_typed` profile, `score_bonus` is a
+    monotone per-worker damage-dealt accumulator, not the instantaneous
+    HP deficit it used to be -- the deficit read 0 whenever no tracked
+    boss type was multiplexed into the slots, erasing the kill incentive
+    mid-fight (docs/research/CONTRA_WALL_2026-08-27.md §5.4;
+    docs/research/CONTRA_LOCK2_2026-08-27.md "What to do next" #3, which
+    make the monotone count a precondition for any post-wall run). The
+    accumulator advances in `score_bonus` itself, keyed by the worker
+    `Solver.observe` names via `note_damage_worker`, and is zeroed per
+    attempt by `reset_damage_credit` from `Solver._assign`."""
 
     def __init__(self, profile: dict) -> None:
         s = profile["solve"]
@@ -2494,6 +2597,31 @@ class GenericGame:
         self._bt_addrs = list(zip((int(a) for a in bt.get("type_addrs", ())),
                                   (int(a) for a in bt.get("hp_addrs", ()))))
         self._bt_start = int(bt.get("start", 12))
+        # MONOTONE DAMAGE CREDIT (2026-12-17, C8). The instantaneous
+        # deficit `score_bonus` used to return reads EXACTLY 0 whenever no
+        # tracked boss type is multiplexed into the observed slots
+        # (`_typed_hp` falls back to the `start` sentinel), which is
+        # indistinguishable from "never engaged the boss" -- so a solver
+        # that damages the boss across a type-churn phase loses its whole
+        # accumulated credit mid-fight. Both research docs make a monotone
+        # kill/damage count a precondition for any post-wall run
+        # (docs/research/CONTRA_WALL_2026-08-27.md §5.4 "a legitimate
+        # small fix is to track a monotone kill count separately from the
+        # instantaneous HP sum"; docs/research/CONTRA_LOCK2_2026-08-27.md,
+        # "What to do next" #3 "split a monotone kill count out of
+        # score_bonus ... must precede any post-wall run") -- and both note
+        # it was still not done. So credit is BANKED, not re-derived:
+        # per scoring worker (the pool steps workers in lockstep through
+        # ONE shared adapter, so the accumulator is keyed by wid and
+        # `score_bonus` advances and reads the caller's own bucket, never
+        # another worker's). `_dmg_seen` retains a slot's last tracked hp
+        # across the frames its type byte is elsewhere, so a re-entry that
+        # starts lower still counts the drop; a caller that never goes
+        # through `note_damage_worker` accumulates under the shared `None`
+        # bucket, still monotone, just never reset per attempt.
+        self._dmg_seen: dict = {}    # wid -> {slot index: last tracked hp}
+        self._dmg_dealt: dict = {}   # wid -> cumulative damage units
+        self._dmg_wid = None         # scorer identity, noted by observe()
         # Movement-mode signature (optional): `state_sig: [{addr, match}]`.
         # Each entry contributes one bit: ram[addr] in match. Separates
         # aliased player modes at the same coordinates — the CV block-3
@@ -2974,7 +3102,16 @@ class GenericGame:
         import clear_reachability
         from clear_detect import (StreamingConfluenceDetector,
                                    build_shelf_signals)
-        q = clear_reachability.clear_quorum(self._profile)
+        # lock_producer is the fact resolve_clear_modalities established
+        # for the hot loop this detector fires inside: no live producer of
+        # ctx['_locked'] means the two lock-natured signals are DEAD here
+        # however well armed, so they are not constructed, not counted in
+        # the ceiling, and not left voting 0 forever. None (flag never
+        # set -- an adapter driven without a resolver) keeps the old
+        # arming-alone adjudication bit for bit.
+        q = clear_reachability.clear_quorum(
+            self._profile,
+            lock_producer=getattr(self, "_clear_lock_producer", None))
         # Armed once, here, so the live hook and clear_observation_budget
         # cannot disagree about which signals exist.
         self._conf_shelf_names = frozenset(
@@ -3127,12 +3264,62 @@ class GenericGame:
         return (self.area(ram), hp, sig,
                 self.y(ram) // Y_BAND, self.progress(ram) // GX_BUCKET)
 
+    def note_damage_worker(self, wid) -> None:
+        """Name the worker whose observation is about to score. The pool
+        steps workers in lockstep through one shared adapter, so this is
+        the scorer identity for the `score_bonus` call that follows it in
+        `Solver.observe` -- without it, credit banked by one worker's burst
+        would land in (or be reset by) another's. getattr-guarded at the
+        call site: the duck-typed Solver/game stand-ins in the tests
+        predate this axis."""
+        self._dmg_wid = wid
+
+    def reset_damage_credit(self, wid: int) -> None:
+        """PER-ATTEMPT LIFECYCLE: zero one worker's damage credit and
+        slot memory. Called by `Solver._assign` right next to
+        `_fight_reset`, i.e. at the same `load_worker_state` boundary
+        (entrance root or archived cell) where `ctx`/`route_sig`/`kills`
+        are rebuilt -- so a fresh burst banks from 0 and the accumulator is
+        monotone within an episode, never across them."""
+        self._dmg_seen.pop(wid, None)
+        self._dmg_dealt.pop(wid, None)
+
     def score_bonus(self, ram) -> int:
         # Damage dealt dominates within-room gx differences (a whip hit is
         # worth more frontier than any sidestep) without touching the
         # cross-room score ordering scale.
+        #
+        # 2026-12-17 (C8): on a boss_typed profile this is no longer the
+        # instantaneous `start - hp` deficit -- that read 0 (sentinel) every
+        # frame no tracked type was multiplexed into the slots, erasing the
+        # kill incentive mid-fight (CONTRA_WALL §5.4). It is now a
+        # CUMULATIVE, monotone damage-dealt accumulator, banked per scoring
+        # worker and reset per attempt by `reset_damage_credit` (see
+        # _assign). Per tracked slot, only a DROP in hp banks credit; a
+        # rise banks nothing and, by writing `seen[i] = cur`, RE-ARMS the
+        # slot -- chosen over a sticky floor deliberately, the same
+        # re-arm-on-rise discipline the shipped `fight_gate_step` integral
+        # uses: a fresh boss respawning at full hp is creditable from its
+        # own full value (a sticky floor would leave it uncreditable until
+        # hp fell below the PREVIOUS boss's last reading), and no drop
+        # across an untracked gap can bank twice. The type byte leaving the
+        # tracked set RETAINS the slot's last hp (no reset), so a re-entry
+        # that starts lower still counts the drop. Oscillating hp can
+        # over-count, exactly as it can in `fight_gate_step` -- the accepted
+        # trade ("regress is not negative progress, it is no progress").
         if self._bt_addrs:
-            return max(0, self._bt_start - self._typed_hp(ram)) * 2000
+            wid = self._dmg_wid
+            seen = self._dmg_seen.setdefault(wid, {})
+            dealt = self._dmg_dealt
+            for i, (t, h) in enumerate(self._bt_addrs):
+                if int(ram[t]) not in self._bt_types:
+                    continue          # untracked now: retain, never reset
+                cur = int(ram[h])
+                prev = seen.get(i)
+                if prev is not None and cur < prev:
+                    dealt[wid] = dealt.get(wid, 0) + (prev - cur)
+                seen[i] = cur         # rise or drop: re-arm at cur
+            return dealt.get(wid, 0) * 2000
         if self._boss_hp is None:
             return 0
         return max(0, self._boss_start - int(ram[self._boss_hp])) * 2000
@@ -4115,12 +4302,42 @@ class Solver:
                 "different --out.")
         atexit.register(lambda: _lock.exists() and _lock.unlink())
         profile = yaml.safe_load(Path(args.profile).read_text())
-        from src.training.config_schema import check_profile
-        # Default off for a scratch run; every registered launcher
-        # (the forge driver, the campaign scripts) passes --strict-config
-        # so a misspelled key refuses here, before the pool exists.
-        check_profile(profile, strict=bool(getattr(args, "strict_config",
-                                                   False)))
+        from src.training.config_schema import (
+            check_profile, reward_rom_warnings,
+        )
+        # Strict by default, like train_game.py: an unregistered key
+        # refuses here, before the pool exists. --lenient-config warns
+        # instead. Registered launchers pass --strict-config, which wins
+        # over --lenient-config.
+        check_profile(profile, strict=(
+            not getattr(args, "lenient_config", False)
+            or bool(getattr(args, "strict_config", False))))
+        # 2026-12-17 (P3a): re-lint the profile AS LOADED. `ready` certified
+        # the draft TEXT at onboarding time; nothing checked the artifact
+        # the solver is actually handed, and a hand edit between the two
+        # changed exactly the file this reads. GenericGame's unconditional
+        # dereferences and negative-int hygiene are re-asserted on the
+        # dict; a profile stamped as onboard_game's output ALSO gets the
+        # full draft lint (its text is right here, and the allow/reject
+        # rule stays one rule). Refusal runs before the pool exists, like
+        # every other profile check, so a bad profile costs zero emulator
+        # seconds.
+        from onboard_game import lint_profile_dict, lint_profile_text
+        _lint_problems = lint_profile_dict(profile)
+        if isinstance(profile, dict) and "onboard_game" in str(
+                (profile.get("provenance") or {}).get("tool", "")):
+            _lint_problems += tuple(
+                lint_profile_text(Path(args.profile).read_text()))
+        if _lint_problems:
+            raise SystemExit(
+                "[go_explore_solve] REFUSED " + str(args.profile)
+                + ": the profile failed its load-time lint:\n"
+                + "\n".join(f"  - {p}" for p in _lint_problems))
+        # 2026-12-17 (external audit item 4b): ROM-vs-reward-map
+        # coherence. WARNING-only by design (never a refusal -- the
+        # generic fallback exists and some ids may be multi-game).
+        for _rw in reward_rom_warnings(profile):
+            print(f"[go_explore_solve] WARNING {_rw}", flush=True)
         # CLEAR-REACHABILITY PRE-FLIGHT (2026-08-26). Runs before the pool
         # exists, like every other profile check here, so a bad profile
         # costs zero emulator seconds.
@@ -4277,13 +4494,16 @@ class Solver:
         self.transit_weight = int(getattr(args, "transit_weight",
                                           TRANSIT_SCORE_WEIGHT))
         self._odo_blank_now: list = []
-        #: One TransitionWitness per WORKER SLOT, indexed by wid, carried
-        #: like every other per-lineage dict in `ctx` — but kept off the
-        #: dict itself because a witness is not JSON/pickle-cheap to spot-
-        #: check in the way plain ints are; `_assign` replaces the entry
-        #: wholesale on every re-root, exactly like `_room_seed`'s state.
-        #: Empty and untouched unless transit_source == blank_run.
-        self._tw: dict = {}
+        # E5 (2026-12-17): the `self._tw` per-WORKER-slot witness dict was
+        # removed -- nothing ever read or wrote it. The comment that
+        # decorated it described machinery that does not exist: the live
+        # witness is carried per-LINEAGE in the burst ctx (`c["_tw"]`,
+        # minted wholesale by `_tw_seed` on every re-root, exactly like
+        # `_room_seed`'s state), because the witness's `seen` set must
+        # follow the lineage, not the worker slot a different lineage
+        # re-roots into. Empty and untouched unless transit_source ==
+        # blank_run; the dict attribute here was dead weight and a
+        # misleading map for anyone tracing the axis.
         self._odo_now: list = []
         self._odo_scene: list = []
         # FIGHT-GATE cumulative-damage integral (§4.1). Unlike the
@@ -4371,6 +4591,54 @@ class Solver:
         # nothing acts on it.
         self._stasis_retired: set = set()
         self._stasis_kill_counts: dict = {}
+        # REJECTED-PROBE MEMORY, keyed by cell. The backoff counter
+        # (`_stasis_rejects`) lives in the per-burst ctx, and _assign
+        # builds a FRESH ctx for every burst -- so the escalation
+        # required_hold applies (window * backoff**rejects) never
+        # survived a re-root: with the default 64-step burst, one reject
+        # escalated the next hold to 180 steps the current burst could
+        # never pay, the burst ended, and the fresh ctx reset the count
+        # to 0 so the SAME state re-paid the full branches*probe_steps
+        # probe in the next burst, forever. The per-burst counter stays
+        # (it still escalates within a burst); this map is what makes
+        # the escalation MEAN something across re-roots. Per-CELL
+        # (repair, 2026-12-17): entries are keyed by the cell whose
+        # frame refused the probe -- `cur_key` at reject time, not the
+        # burst root -- each reject increments its cell's entry, and
+        # observe() LIFTS a visited cell's entry into the ctx (max,
+        # never overwrite) so any lineage reaching that state inherits
+        # the escalated hold. _assign still seeds a burst's ctx from
+        # its ROOT cell's entry, which under per-cell keying is just
+        # the rejects that happened while standing on the root itself.
+        # Retired cells are popped (see _stasis_terminal), bounding the
+        # map by the live archive.
+        #
+        # WHY THE REST OF THE STASIS STATE IS PROCESS-RAM ONLY, ON PURPOSE
+        # (2026-12-17, K3): the per-lineage anchor and held-step counter
+        # (`TerminalStasisSignal.reset`'s `_stasis_anchor`/`_stasis_held`)
+        # live in the per-burst ctx by design -- a restore starts a NEW
+        # lineage, and "the frames before and after a rewind are not
+        # consecutive real play", so carrying an anchor across a
+        # load_worker_state would score a hold that never happened (the
+        # exact thing reset() exists to prevent). A resumed burst
+        # therefore re-arms the frozen track from scratch: a few extra
+        # window steps before the first probe, which fails OPEN (a missed
+        # kill costs compute, a wrong one costs a level). The only stasis
+        # state that must outlive a PROCESS is the per-cell maps below --
+        # and those are persisted/restored on resume (S3, cell_counters
+        # .json); the maps plus the ctx-resident lineage state are
+        # together the full state the detector reads.
+        self._stasis_rejects: dict = {}
+        # 2026-12-17 (H2, determinism audit): this stream IS the search's
+        # schedule -- selection, macro draws, deep-bias coins all read it --
+        # and its state is persisted in cell_counters.json (rng_state) at
+        # every flush and restored on --resume-archive by
+        # _resume_cell_counters. Contract: a resume that cannot restore
+        # this stream is a NEARBY RUN, not a continuation -- the archive is
+        # mid-stream, so restarting at seed-0 puts every later draw
+        # elsewhere than the never-interrupted run would have. The
+        # restore site degrades to a fresh stream with a loud warning
+        # naming exactly that divergence.
         self.rng = np.random.default_rng(args.seed)
         # Sustained-hold macros (generic mechanism, profile-selected): at a
         # small per-step probability a worker settles briefly then HOLDS one
@@ -4432,9 +4700,47 @@ class Solver:
         self.resume_refreeze = bool(
             getattr(args, "resume_refreeze", True))
         self._pin_time = time.time()      # last frontier advance (inversion gate)
+        # INVERSION-OWNED CLOCK (gauge-clock split repair, 2026-12-17).
+        # `_pin_time` above is the SHARED saturation clock: ortho, lock
+        # and gate all read it, and its reset rule (any area's
+        # max_gx_in_area advancing) matches their "the frontier moved"
+        # contracts. The inversion arm is the one arm whose WINDOW does
+        # not share that definition: its gauge reads the DEEPEST area's
+        # gx (max_gx_in_area[max_area]) only, so arming it off the
+        # shared clock let progress in an EARLIER area -- a backtrack
+        # finding a side pocket -- keep the arm disarmed forever while
+        # the deepest frontier sat genuinely pinned. This clock resets
+        # exactly when the gauge's frontier moves: deepest-area gx
+        # advance, max_area advance, or max_sect advance. Gauge and
+        # clock now agree by construction; the other arms are untouched.
+        self._inv_pin_time = self._pin_time
         # Resolved once (the gate is read per worker per step).
         self._inv_pin_secs = resolve_inversion_pin_secs(args)
-        self._loop_dest_min = None        # min gx observed right after a loop
+        # T1 DIAGNOSIS DISPATCH (docs/proposals/
+        # DIAGNOSIS_DISPATCH_T1_2026-12-17.md). Default-OFF: with
+        # --diagnose-bundle-dir unset every attribute below is inert and
+        # the run is byte-identical to the pre-change build -- the stall
+        # warning stays a warning, nothing is written, nothing is
+        # imported. With the flag set, the once-per-stall-episode latch
+        # (fired in progress_line, AFTER the tripping line is on disk)
+        # writes one self-contained diagnosis bundle -- the watchdog's
+        # productization: stall -> bundle -> a deciding reader -- and
+        # fires a best-effort notification. The latch re-arms only when
+        # the frontier actually moves (flat_windows back to 0): the
+        # StallNotifier rule that burst housekeeping resets are not
+        # progress.
+        self._diag_dir = getattr(args, "diagnose_bundle_dir", None)
+        self._diag_at = int(getattr(args, "diagnose_bundle_at", 3))
+        self._diag_latch = False
+        self._diag_profile = getattr(args, "profile", None)
+        # `_loop_dest_min` was REMOVED (dead-gauge repair, 2026-12-17):
+        # the attribute -- "min gx observed right after a loop", an
+        # adaptive lower bound for the inversion window -- was read in the
+        # hot loop but never written by anything, so every run silently
+        # took its `_pin - 300` fallback and the gauge was a lie about a
+        # measurement that did not exist. The inversion floor is now the
+        # documented fallback, stated where it is used, and a future
+        # adaptive floor must arrive WITH its write site.
         self.max_sect = 0                 # deepest section-transit count seen
         self.n_solutions = 0
         self.sol_counter = 0
@@ -4753,6 +5059,11 @@ class Solver:
         # The sweep's OWN stream. Seeded off the run seed so a sweep is
         # reproducible, but SEPARATE from self.rng so scheduling a sweep
         # cannot shift a single draw of the search.
+        # 2026-12-17 (H2, determinism audit): same resume contract as
+        # self.rng above -- this stream's bit_generator state is persisted
+        # in cell_counters.json (gate_rng_state) and restored on resume;
+        # a resume that cannot restore it re-sweeps with a fresh stream
+        # and is a nearby run, not a continuation.
         self._gate_rng = np.random.default_rng(
             (int(args.seed) ^ int.from_bytes(b"gate", "little"))
             & 0xFFFFFFFF)
@@ -4804,7 +5115,7 @@ class Solver:
         # most once per (root trajectory, frame index).
         self._gate_baseline_len: dict = {}   # root sig -> frames folded
         self._gate_baseline_prev: dict = {}  # root sig -> last folded frame
-        self._gate_root_sig: dict = {}       # cell key -> root blob digest
+        self._gate_root_sig: dict = {}       # cell key -> (blob, digest)
         # Arm C's queue: (action index, hold, candidate addr), filled at
         # admission, drained round-robin at burst assignment.
         self._gate_inject: list = []
@@ -5176,7 +5487,19 @@ class Solver:
         transit block. A survivor found on the NEXT sampled step means
         the ordinal flip fired no transit (mis-wired room_sig) — it is
         dropped and counted, never committed late against an unrelated
-        transit."""
+        transit.
+
+        ON `c["burst_step"]` BEING READ BEFORE ITS INCREMENT (audited
+        2026-12-17, E4 -- verified NOT a defect): the explore loop calls
+        this before `c["burst_step"] += 1`, so the value seen is the
+        count of COMPLETED steps, and every consumer here is compatible
+        with that by construction -- `fp_settle` uses it only as an
+        onset/span DIFFERENCE (both ends read the same way, so the span
+        is exact), and the `sample_every` gate is a phase, shifted one
+        step at most. The T2 hot-loop test harness (test_room_fp.py's
+        `_step`) pins this exact order deliberately: settle block first,
+        then the increment. Moving the increment earlier would re-phase
+        sampling for every room_fp run to fix nothing measurable."""
         rf = self.room_fp
         ring = c.get("fp_ring")
         if ring is None:      # ctx minted before arming (defensive)
@@ -5349,7 +5672,10 @@ class Solver:
                                         exemplar_cell=e[5],
                                         exemplar_actions=e[6],
                                         cap_sig=e[7],
-                                        exemplar_state=exemplar_state)
+                                        exemplar_state=exemplar_state,
+                                        frame_skip=self.frame_skip,
+                                        lead_steps=(self.room_fp or {}).get(
+                                            "sample_every", 1))
             self._room_edges_committed += 1
 
     def _blank_transit_step(self, wid: int, c: dict, ram) -> bool:
@@ -5612,8 +5938,33 @@ class Solver:
         if gx > self.max_gx_in_area.get(area, 0):
             self.max_gx_in_area[area] = gx
             self._pin_time = time.time()  # frontier moved: inversion stays off
+            # The inversion-owned clock only moves when ITS gauge's
+            # frontier moves: the deepest area's gx (or the deepest
+            # area itself -- the new_area branch below). An advance in
+            # an earlier area is real progress and keeps the shared
+            # arms off, but it does not unpin the deep frontier the
+            # inversion window sits around.
+            if area == self.max_area:
+                self._inv_pin_time = time.time()
+                # 2026-12-17 (S1): the deep arm's cached bands
+                # (_sel_topgx/_sel_band24/_sel_lowl_band24) are a
+                # snapshot of the gx frontier, but select() only rebuilt
+                # the cache on 2% archive growth, a max_area advance or
+                # a max_sect advance -- so a gx advance INSIDE the
+                # deepest area and section moved the frontier while the
+                # cache kept serving the old band, and the fresh
+                # frontier cells sat unselectable for exactly the decay
+                # window the ortho arm's fix below describes. Same
+                # repair, same pattern: drop the cache; the next
+                # select() rebuilds. sect >= max_sect (max_sect not yet
+                # updated this step) keeps advances in shallower
+                # sections of the deepest area from paying rebuilds the
+                # deep pool would not even include at relax 0.
+                if sect >= self.max_sect:
+                    self._sel_cells = None
         if area > self.max_area:
             self.max_area = area
+            self._inv_pin_time = time.time()
         # Orthogonal frontier: a NEW best y-band forces a selection-cache
         # rebuild immediately. The cache otherwise waits for the 2%-growth
         # trigger (~2 min at CV's ~700 cells/min), so a freshly-climbed
@@ -5669,6 +6020,10 @@ class Solver:
         if sect > self.max_sect:
             self.max_sect = sect
             self._pin_time = time.time()
+            # A new deepest section is the deep frontier moving -- the
+            # inversion gauge's own frontier (see the _inv_pin_time
+            # note in __init__), so its clock moves too.
+            self._inv_pin_time = time.time()
         # v7: CONTENT-aware cells. Hypothesis shift — the seam wrap (gx->0)
         # may fire on the CORRECT route too, loading the NEXT section's
         # layout; coordinate keys then alias post-seam progress with
@@ -5777,6 +6132,25 @@ class Solver:
                         self._adj.setdefault(ia, set()).add(ib)
                         self._adj.setdefault(ib, set()).add(ia)
             ctx["cur_key"] = key
+        # STASIS ESCALATION LIFT (per-cell backoff, 2026-12-17): a lineage
+        # that walks into a cell whose frame already refused the absorbing
+        # probe inherits that cell's accumulated rejects BEFORE it can arm,
+        # so it pays the escalated hold instead of re-probing at full
+        # cost. Kept OUTSIDE the door/room_fp gate above -- a default run
+        # arms terminal-stasis without either of those, and the lift has
+        # to apply there too. MAX, never overwrite: the ctx count is this
+        # lineage's own escalation (seeded from its root, grown by the
+        # signal in-burst); a visited cell's history must raise the bar,
+        # never reset it. getattr convention throughout: the duck-typed
+        # Solver stand-ins in the tests predate this axis and carry
+        # neither attribute, like every other arm read from this loop.
+        _stasis_sig = getattr(self, "_stasis", None)
+        _stasis_rej_map = getattr(self, "_stasis_rejects", None)
+        if ctx is not None and _stasis_sig is not None and _stasis_rej_map:
+            _lifted = _stasis_rej_map.get(key)
+            if _lifted is not None and \
+                    _lifted > int(ctx.get("_stasis_rejects", 0)):
+                ctx["_stasis_rejects"] = _lifted
         # D2: `lex_score(sect, gx+bonus, weight)` flattens to EXACTLY
         # `sect*weight + gx + bonus` — the same textual formula this line
         # has always computed — so this is a literal-to-parameter swap,
@@ -5788,6 +6162,16 @@ class Solver:
         # must keep reaching this line without opting in to it (same
         # convention as `getattr(self, "_transit_blank_run", False)`
         # above and `getattr(self, "lock_mode", "off")` elsewhere).
+        # C8 (2026-12-17): name the scoring worker to the adapter first,
+        # so the monotone damage accumulator inside score_bonus banks into
+        # THIS worker's bucket -- the pool steps workers in lockstep
+        # through one shared adapter, and without the note the credit of
+        # concurrent bursts would mix (and one worker's reset could erase
+        # another's mid-fight, the very bug C8 fixes). getattr-guarded:
+        # the duck-typed game stand-ins in the tests predate the axis.
+        _ndw = getattr(game, "note_damage_worker", None)
+        if callable(_ndw):
+            _ndw(wid)
         score = lex_score(sect, gx + game.score_bonus(ram),
                           weight=getattr(self, "transit_weight",
                                         TRANSIT_SCORE_WEIGHT))
@@ -5801,13 +6185,22 @@ class Solver:
         # to the textually-original two-clause rule.
         _cur_merit = (self.archive._merit.get(key, 0.0)
                      if lock_merit is not None else 0.0)
+        # 2026-12-17 (K6): mirror of record()'s resumed-merit rule -- a
+        # resumed incumbent whose merit this run has not banked yet has
+        # UNKNOWN merit, so merit may not break its tie here either.
+        # getattr for the flag: duck-typed archives in the tests predate
+        # it and read as fresh (merit_known True), the pre-K6 behavior.
+        _merit_known = (
+            lock_merit is None
+            or key in self.archive._merit
+            or not getattr(self.archive, "_merit_resumed", False))
         _tied = cur is not None and abs(score - cur.best_score) <= 1e-9
         dom = (cur is None
               or score > cur.best_score + 1e-9
-              or (_tied and lock_merit is not None
+              or (_tied and lock_merit is not None and _merit_known
                   and lock_merit > _cur_merit + 1e-9)
               or (_tied
-                  and (lock_merit is None
+                  and (lock_merit is None or not _merit_known
                        or abs(lock_merit - _cur_merit) <= 1e-9)
                   and steps < cur.best_steps))
         if dom:
@@ -5815,6 +6208,16 @@ class Solver:
             if blob is not None and self.archive.record(ram, blob, score, steps,
                                                         key=key,
                                                         merit=lock_merit):
+                # 2026-12-17 (K7, audited not reproducible): this is the
+                # ONLY write site for trace records, and the base record
+                # is always this full 7-tuple -- (root_id, trace, loops,
+                # route_sig, sect, psig, kills) -- with elements 8/9
+                # appended conditionally below. Sub-7-tuple records are
+                # not producible here; the shorter shapes that exist on
+                # disk are LEGACY READS only, and every reader indexes
+                # them guarded (`rec[i] if len(rec) > i else ...`), the
+                # same convention _assign uses. If a second write site
+                # ever appears it must build the 7-tuple minimum.
                 rec = (root_id, bytes(trace), loops, route_sig,
                        sect, psig, kills)
                 if self.gate_mode != "off":
@@ -6458,6 +6861,24 @@ class Solver:
             # re-running anything.
             "replay_verified": bool(self.verify_bank),
         }
+        # 2026-12-17 (P1): WHAT THE VOTE STOOD ON. Under Rule 2's
+        # fail-closed rule an unmeasured modality casts nothing, so a
+        # confluence clear banked while some modalities were unmeasured
+        # rested on fewer signals than the roster shows. The receipt now
+        # names that basis: "measured" when every roster signal's null
+        # fire-rate was measured, "partially_unmeasured" (with the gap
+        # listed under `unmeasured_modalities`) otherwise. Confluence-only:
+        # a byte_change clear is not a confluence vote, and stamping
+        # receipts whose hook never ran a vote would be a number travelling
+        # without its meaning again.
+        if getattr(self.game, "_clear_mode", None) == "confluence":
+            _q = clear_reachability.clear_quorum(
+                getattr(self.game, "_profile", None) or {})
+            _unmeasured = sorted(_q.unmeasured)
+            rec["quorum_modality_basis"] = (
+                "measured" if not _unmeasured else "partially_unmeasured")
+            if _unmeasured:
+                rec["unmeasured_modalities"] = _unmeasured
         # Present ONLY when the gate ran, so a default-path receipt is
         # byte-identical to every receipt already in the corpus and an audit
         # can tell "passed the probe" from "was never probed" by the key's
@@ -6622,6 +7043,38 @@ class Solver:
                 raise RuntimeError("save_worker_state returned nothing")
             self._stasis_env.load_state(bytes(blob))
             if not sig.confirm(c, self._stasis_env):
+                # Mirror the escalation into the per-cell map so it
+                # survives the re-root that _assign's fresh ctx would
+                # otherwise wipe (see _stasis_rejects at __init__).
+                #
+                # KEYED BY THE PROBED CELL, not the burst root (repair,
+                # 2026-12-17): the first cut keyed `c.get("key")` -- the
+                # cell the burst was ROOTED at -- but a lineage freezes
+                # 128-254 steps INTO its burst (the measurement quoted
+                # below), so the probed frame is almost always a
+                # different cell than the root, reached by whatever
+                # route this burst took. Keyed by root, the escalation
+                # only helped the next burst from the SAME root; a
+                # lineage rooted anywhere else that walked into the
+                # same frozen state re-seeded at 0 and re-paid the full
+                # branches*probe_steps probe -- the exact tax the
+                # backoff exists to stop. `c["cur_key"]` is the cell of
+                # the frame being probed (observe() keeps it current;
+                # on runs with neither room_fp nor door arms it never
+                # moves off the root, degrading to the old root-keying
+                # -- no worse, and the convicted-frame ring already
+                # covers the killed states). Each reject INCREMENTS
+                # that cell's entry rather than overwriting it with
+                # the whole ctx count: the ctx count is seeded from
+                # the root's history and lifted from every visited
+                # cell, so writing it wholesale would credit this
+                # cell with escalation it never earned.
+                rkey = c.get("cur_key")
+                if rkey is None:
+                    rkey = c.get("key")
+                if rkey is not None:
+                    self._stasis_rejects[rkey] = \
+                        self._stasis_rejects.get(rkey, 0) + 1
                 return False
         except Exception as exc:                       # noqa: BLE001
             self._stasis_errors += 1
@@ -6653,6 +7106,15 @@ class Solver:
                 self._stasis_kill_counts.get(key, 0) + 1
             if n >= STASIS_RETIRE_AFTER:
                 self._stasis_retired.add(key)
+                # A retired cell is never selected again, so its
+                # escalation entry and kill tally are dead weight --
+                # and without this pop both dicts grow monotonically
+                # for the life of the process (every reject and every
+                # kill ever seen, kept forever). Dropping them here
+                # bounds the maps by the LIVE archive, which is the
+                # set the counters can still act on.
+                self._stasis_rejects.pop(key, None)
+                self._stasis_kill_counts.pop(key, None)
                 self._sel_cells = None   # force the selection cache to rebuild
         return True
 
@@ -6668,7 +7130,8 @@ class Solver:
         s = self._stasis.stats()
         s.update({"armed": True, "arms": self._stasis_arms,
                   "kills": self._stasis_kills, "errors": self._stasis_errors,
-                  "retired_cells": len(self._stasis_retired)})
+                  "retired_cells": len(self._stasis_retired),
+                  "escalated_cells": len(self._stasis_rejects)})
         return s
 
     # ---- seeding: root ONLY (honest) ---------------------------------
@@ -6700,18 +7163,49 @@ class Solver:
         prev = getattr(self.args, "resume_archive", None)
         if prev:
             prev = Path(prev)
+            # 2026-12-17 (K4): an in-place resume (--out is the resumed
+            # directory, or any --out that already carries receipts)
+            # restarts sol_counter at 0, and _dump_solution would then
+            # write sol_000 over the banked receipts byte-for-byte.
+            # Number past them instead of renaming: the receipts' own
+            # recorded paths and the campaign ledgers cite sol_NNN, so
+            # moving them would break more than overwriting does.
+            _sol_dir = self.out / "solutions"
+            if _sol_dir.is_dir():
+                _max = -1
+                for _p in _sol_dir.glob("sol_*.json"):
+                    try:
+                        _max = max(_max, int(_p.stem.split("_")[1]))
+                    except (IndexError, ValueError):
+                        continue
+                if _max >= 0:
+                    self.sol_counter = _max + 1
             # Room-index half FIRST (§3 row 11): an archive whose cells
             # embed room ordinals is only meaningful next to the intern
             # table that minted them, and that check must not wait for
             # a multi-GB unpickle either.
             self._resume_room_index(prev)
             self.check_resume_lineage(prev)
+            # S3 (2026-12-17): cheap JSON read; must not wait behind the
+            # multi-GB unpickle to restore the counter maps.
+            self._resume_cell_counters(prev)
             # The entrance observation above is already a cell of THIS
             # run's schema; the key audit below has to speak about the
             # RESUMED cells only, or a legacy archive's arity would come
             # back as "the archive mixes key lengths".
-            own = set(self.archive.cells)
+            own = dict(self.archive.cells)
             self.archive.load(prev / "archive.pkl")
+            # 2026-12-17 (K5): load() REPLACES the cell dict wholesale
+            # (its documented generic contract), which silently dropped
+            # the entrance cell the observe() above banked: on a resume
+            # whose archive lacks that key, the run's own root stopped
+            # being a cell at all -- unselectable, and absent from the
+            # frontier rebuild below. Re-insert the pre-load cells load
+            # dropped; on a key collision the LOADED cell wins, because
+            # the resumed lineage is the record.
+            for _k, _c in own.items():
+                self.archive.cells.setdefault(_k, _c)
+            own = set(own)
             with open(prev / "traces.pkl", "rb") as f:
                 _loaded = pickle.load(f)
             # THE `seen` CARRY IS NOT OPTIONAL ON RESUME (defect found in
@@ -6738,6 +7232,66 @@ class Solver:
             if getattr(self, "_transit_blank_run", False):
                 check_transit_resume(_loaded, prev)
             self.traces.update(_loaded)
+            # PAIR-CONSISTENCY AUDIT (torn-flush repair, 2026-12-17):
+            # archive.pkl and traces.pkl are written sequentially by
+            # flush()/the async flusher, and an interrupt (kill, OOM, the
+            # async flusher's own caught exception) between the two
+            # leaves an archive whose newest cells have no trace record.
+            # Within one generation that pairing is guaranteed by
+            # construction -- observe() banks traces[key] immediately
+            # after record() accepts the cell -- so a resumed cell
+            # missing its trace is proof the two files came from
+            # different generations. The old behavior deferred to a
+            # bare `self.traces[cell.key]` KeyError at the first
+            # _assign of that cell, hours into the run if selection
+            # never visited it early. Hard refusal here, same
+            # convention as _resume_room_index / check_transit_resume:
+            # a lineage whose trajectory is unknown cannot be restored
+            # (the trace IS the lineage), and there is nothing to
+            # synthesize it from.
+            _trace_missing = [k for k in self.archive.cells
+                              if k not in own and k not in self.traces]
+            if _trace_missing:
+                raise RuntimeError(
+                    f"resume refused: {len(_trace_missing)} "
+                    f"of {len(self.archive.cells) - len(own)} resumed cells "
+                    f"have no trace record (first: "
+                    f"{str(_trace_missing[0])[:120]}) -- archive.pkl and "
+                    f"traces.pkl under {prev} are from different flush "
+                    f"generations (interrupted flush). Restore both from a "
+                    f"generation that agrees, or restart the run.")
+            # 2026-12-17 (K2): the same audit for the THIRD file the
+            # flush writes sequentially. room_index.json is written LAST
+            # (after archive.pkl, traces.pkl and roots.json), so an
+            # interrupt anywhere in the flush leaves the index one
+            # generation older than the cells: resumed cells whose
+            # threaded psig tail names an ordinal the loaded index never
+            # interned. Every downstream reader then degrades SILENTLY
+            # for the life of the run -- _room_seed re-seeds
+            # ROOM_UNKNOWN and self-heals, and the router cache's
+            # `o < idx_n` guard quietly skips the cell -- which is the
+            # same "deferred to hours later, silently" shape the trace
+            # audit above exists to end. Same hard refusal, same
+            # convention: a lineage whose room identity is unknown
+            # cannot be restored.
+            if (self.room_index is not None
+                    and self._room_psig_off is not None):
+                _ord_missing = []
+                for k in self.archive.cells:
+                    if k in own:
+                        continue
+                    o = room_cell_ord(k, self._room_psig_off)
+                    if o is not None and self.room_index.hash_of(o) is None:
+                        _ord_missing.append(k)
+                if _ord_missing:
+                    raise RuntimeError(
+                        f"resume refused: {len(_ord_missing)} "
+                        f"resumed cell(s) carry a room ordinal the loaded "
+                        f"room_index.json does not know (first: "
+                        f"{str(_ord_missing[0])[:120]}) -- the index under "
+                        f"{prev} is from an older flush generation than "
+                        f"archive.pkl. Restore both from a generation that "
+                        f"agrees, or restart the run.")
             saved_roots = json.loads((prev / "roots.json").read_text())
             for rid, info in saved_roots.items():
                 self.roots.setdefault(rid, info)
@@ -6863,6 +7417,96 @@ class Solver:
                   f"{sum(len(d) for d in idx.adj.values())} edges, "
                   f"{idx.warp_count} warps (config_sha {idx.config_sha})",
                   flush=True)
+
+    def _resume_cell_counters(self, prev) -> None:
+        """Restore the per-cell counter maps a resume used to lose
+        (2026-12-17, S3): stasis retirement/escalation tallies and the
+        LEX-YIELD per-key counters. Without this, a resumed run
+        re-selected retired absorbing cells, re-paid full stasis probes
+        for cells that had already earned escalation, and restarted every
+        lock key's generativity at the Laplace prior. Missing or torn
+        file degrades to the pre-S3 behavior (empty maps), which is the
+        fail-open direction this family already documents. Keys that name
+        cells the loaded archive does not have are harmless: the readers
+        check membership against live state.
+
+        2026-12-17 (H2, determinism audit): this method is ALSO the
+        restore site for the two search RNG streams (self.rng,
+        self._gate_rng) and the gate sweep's per-cell de-replication
+        counter (_gate_swept), which the same flush site persists into
+        this file. Those are not "nice to have" like the counters: a
+        resume that cannot restore them draws from a fresh stream
+        against a mid-stream archive, so every later selection differs
+        from the never-interrupted run -- a NEARBY RUN, not a
+        continuation. That case is therefore LOUD (a named warning), not
+        the silent fail-open the counter half uses.
+        """
+        try:
+            rec = json.loads((Path(prev) / "cell_counters.json").read_text())
+        except (OSError, ValueError):
+            rec = None
+        if not isinstance(rec, dict):
+            # 2026-12-17 (H2): no sidecar at all means the RNG streams
+            # cannot be restored either -- say so loudly (nearby-run
+            # divergence), then keep the S3 silent empty-map degrade.
+            print(f"[go_explore_solve] H2 WARNING: "
+                  f"{Path(prev) / 'cell_counters.json'} missing or "
+                  f"unreadable -- resume starts FRESH rng/_gate_rng "
+                  f"streams against a mid-stream archive: this is a "
+                  f"nearby run, not a continuation of the "
+                  f"never-interrupted run's draw sequence.", flush=True)
+            return
+        for k in rec.get("stasis_retired") or ():
+            try:
+                self._stasis_retired.add(cell_key_from_json(k))
+            except (TypeError, ValueError):
+                continue
+        for name, target in (("stasis_rejects", self._stasis_rejects),
+                             ("stasis_kill_counts",
+                              self._stasis_kill_counts),
+                             ("lock_bursts", self._lock_bursts),
+                             ("lock_yields", self._lock_yields)):
+            for pair in rec.get(name) or ():
+                try:
+                    k, v = pair
+                    target[cell_key_from_json(k)] = int(v)
+                except (TypeError, ValueError, IndexError):
+                    continue
+        # H2 (2026-12-17): restore each search RNG's bit_generator state
+        # (json-serializable big ints; a round-trip through this file
+        # reproduces the live stream's next draws exactly). Legacy
+        # sidecars predate the keys and degrade to the fresh stream --
+        # with the named warning, never silently.
+        for state_key, gen, gen_name in (
+                ("rng_state", self.rng, "rng"),
+                ("gate_rng_state", self._gate_rng, "_gate_rng")):
+            st = rec.get(state_key)
+            if isinstance(st, dict) and st.get("bit_generator"):
+                try:
+                    gen.bit_generator.state = st
+                except (KeyError, ValueError, TypeError) as e:
+                    print(f"[go_explore_solve] H2 WARNING: could not "
+                          f"restore {gen_name} bit_generator state "
+                          f"({e}) -- {gen_name} restarts fresh: nearby "
+                          f"run, not a continuation.", flush=True)
+            else:
+                print(f"[go_explore_solve] H2 WARNING: sidecar carries no "
+                      f"{state_key} (pre-H2 archive?) -- {gen_name} "
+                      f"restarts FRESH against a mid-stream archive: "
+                      f"nearby run, not a continuation.", flush=True)
+        # H2 (2026-12-17): the gate sweep's per-cell de-replication
+        # counter, which the hot loop mutates (~_gate_swept[cell.key])
+        # and a resume used to forget; without it a resumed sweep
+        # re-sweeps cells it had already rotated past. The counter maps
+        # above set the silent-degrade convention; these follow it
+        # (membership-checked readers, keys naming absent cells are
+        # harmless).
+        for pair in rec.get("gate_swept") or ():
+            try:
+                k, v = pair
+                self._gate_swept[cell_key_from_json(k)] = int(v)
+            except (TypeError, ValueError, IndexError):
+                continue
 
     def check_resume_lineage(self, prev) -> dict:
         """Refuse a --resume-archive whose lineage disagrees with this
@@ -7037,6 +7681,19 @@ class Solver:
             self._ortho_ids = {c.key for c in self._ortho_pool}
         self._sel_n = len(self.archive.cells)
         self._sel_area = self.max_area
+        # SEL-SECT TRIGGER (stale-cache repair, 2026-12-17): the deep pool
+        # below filters on self.max_sect, so max_sect is a cache input
+        # exactly like max_area -- and the old trigger missed it. On a
+        # large archive a new deepest section can arrive with far fewer
+        # than the 2% growth the size trigger needs, leaving the deep
+        # pool filtering on the PREVIOUS sect: the very frontier band the
+        # deep arm exists to chase stays invisible until unrelated growth
+        # happens to fire a rebuild. (S7, 2026-12-17: the deep pool list
+        # used to be ALSO cached as `self._sel_deep`, an attribute
+        # nothing ever read -- every consumer wants `_sel_band24`/
+        # `_sel_lowl_band24`/`_sel_topgx`, which are derived below -- so
+        # the write was removed with the attribute.)
+        self._sel_sect = self.max_sect
         self._sel_maxscore = max(
             (c.best_score for c in self._sel_cells), default=1.0) or 1.0
         # D1 risk mitigation: `--transit-deep-relax N` widens the deep
@@ -7060,7 +7717,6 @@ class Solver:
             deep = [c for c in deep
                     if (int(c.key[-5]), int(c.key[-1]))
                     not in self._gx_phantoms]
-        self._sel_deep = deep
         if deep:
             minl = min(c.key[0] for c in deep)
             lowl = [c for c in deep if c.key[0] <= minl + 1]
@@ -7198,7 +7854,8 @@ class Solver:
     def select(self):
         if (getattr(self, "_sel_cells", None) is None
                 or len(self.archive.cells) > self._sel_n * 1.02
-                or self._sel_area != self.max_area):
+                or self._sel_area != self.max_area
+                or self._sel_sect != self.max_sect):
             self._refresh_sel_cache()
         cells = self._sel_cells
         if not cells:
@@ -7224,8 +7881,19 @@ class Solver:
                     # replaces the uniform pick with a merit-weighted
                     # rejection sample ONLY once armed for the matching
                     # named mode — same bounded-64 rejection-loop shape
-                    # the ortho arm already uses, so an armed run stays
-                    # reproducible from its seed. Off (or any other/
+                    # the ortho arm already uses. CORRECTED 2026-12-17
+                    # (S6): the rejection loop itself is seed-reproducible
+                    # ONLY GIVEN the same arming timeline -- the arming
+                    # predicate is WALL-CLOCK (`lock_armed` compares
+                    # time.time() against `_pin_time`, which observe()
+                    # stamps from time.time() at each frontier advance),
+                    # so whether this branch runs at all, and when, is a
+                    # scheduling fact no seed determines. An armed run is
+                    # NOT reproducible from its seed; what the seed
+                    # reproduces is the draws the branch makes once it is
+                    # in it. (Gating arming on steps instead would change
+                    # every receipted pin_secs contract; the comment, not
+                    # the mechanism, was wrong.) Off (or any other/
                     # unarmed lock mode) takes the exact legacy line
                     # unchanged, so the default RNG stream is byte-
                     # identical. (getattr throughout: the duck-typed
@@ -7413,6 +8081,7 @@ class Solver:
                     _merit_map = self.archive._merit
                     merit_fn = _merit_map.get
             pick = None
+            _barren_skips = 0
             for _ in range(64):
                 pick = cells[int(self.rng.integers(len(cells)))]
                 # R2 extension (block-3 doomed-tip lesson): a cell whose
@@ -7420,8 +8089,17 @@ class Solver:
                 # skipped here too — deterministic death states (e.g. a
                 # committed bat swoop) otherwise drain the count arm's
                 # budget forever, since depth keeps their score high.
+                #
+                # 2026-12-17 (S2): the missing-counter reading is 0 --
+                # `barren` is a dynamic attribute, so a cell never yet
+                # selected (truthfully not barren) and a cell from a
+                # pre-R2 archive (never throttled under that run) both
+                # read unthrottled, which is the correct value for both,
+                # not a fail-open. The fail-open that IS real is the
+                # exhausted loop below.
                 if (self.frontier_throttle > 0
                         and getattr(pick, "barren", 0) >= self.frontier_throttle):
+                    _barren_skips += 1
                     continue
                 w = ((1.0 / (pick.times_chosen + 1) ** 0.5)
                      * (pick.best_score / ms + 0.1))
@@ -7437,6 +8115,30 @@ class Solver:
                         w *= lw
                 if self.rng.random() < w / wmax:
                     break
+            if _barren_skips == 64 and self.frontier_throttle > 0:
+                # 2026-12-17 (S2/E3): the throttle exhausted the arm --
+                # every drawn candidate was a wall -- and the pick
+                # returned below is one of those walls, silently. The
+                # ortho/room loops fail CLOSED here (pick stays None and
+                # the arm falls through); the count arm is the LAST arm,
+                # so returning None would re-root every worker at the
+                # entrance (the pool-emptying failure the ortho scope fix
+                # documents), which is why the pick still ships -- but it
+                # ships degraded and LOUD, per the file's convention that
+                # "armed and working" and "armed and exhausted" must not
+                # look the same.
+                self._count_arm_exhausted = (
+                    getattr(self, "_count_arm_exhausted", 0) + 1)
+                if self._count_arm_exhausted == 1:
+                    sys.stderr.write(
+                        f"[go_explore_solve] *** count arm THROTTLE "
+                        f"EXHAUSTED *** all 64 draws were barren>="
+                        f"{self.frontier_throttle} cells; returning the "
+                        f"last draw anyway (None here would re-root every "
+                        f"worker at the entrance). The whole selection pool "
+                        f"is retired walls -- the archive has stopped paying "
+                        f"for itself under this throttle.\n")
+                    sys.stderr.flush()
             pick.times_chosen += 1
             pick.explored = True
             return pick
@@ -7599,11 +8301,22 @@ class Solver:
             self.pool.load_worker_state(wid, Path(self.args.root_state).read_bytes())
             if getattr(self, "_fight", False):
                 self._fight_reset(wid)
+            # C8 (2026-12-17): same per-attempt lifecycle as _fight_reset --
+            # a fresh burst banks boss-damage credit from 0. getattr on
+            # BOTH levels: the MethodType-bound _assign fixtures in
+            # tests/test_room_router.py carry no `game` at all, and
+            # SmbGame / duck-typed adapters carry no reset hook.
+            _g = getattr(self, "game", None)
+            if _g is not None:
+                _rdc = getattr(_g, "reset_damage_credit", None)
+                if callable(_rdc):
+                    _rdc(wid)
             c = {"key": None, "root": "entrance", "trace": [], "steps": 0,
                  "left": self.args.burst, "burst_step": 0,
                  "loops": 0, "prev_gx": -1,
                  "sig": (), "sect": 0, "p0750": None, "psig": (),
                  "kills": 0, "eslots": None, "ortho": False,
+                 "_stasis_rejects": 0,
                  "prev": int(self.rng.choice(len(self.weights), p=self.weights))}
             # getattr: duck-typed Solver stand-ins in the tests carry
             # _assign and nothing else, like every other arm read here.
@@ -7623,6 +8336,13 @@ class Solver:
         self.pool.load_worker_state(wid, cell.state)
         if getattr(self, "_fight", False):
             self._fight_reset(wid)
+        # C8 (2026-12-17): per-attempt damage-credit reset, same lifecycle
+        # as the entrance branch above and _fight_reset (see there).
+        _g = getattr(self, "game", None)
+        if _g is not None:
+            _rdc = getattr(_g, "reset_damage_credit", None)
+            if callable(_rdc):
+                _rdc(wid)
         rec = self.traces[cell.key]
         root_id, tb, loops, sig = rec[0], rec[1], rec[2], rec[3]
         sect = rec[4] if len(rec) > 4 else 0
@@ -7638,6 +8358,28 @@ class Solver:
                 "burst_step": 0, "loops": loops, "prev_gx": -1, "sig": sig,
                 "sect": sect, "p0750": None, "psig": psig, "cur_key": cell.key,
                 "kills": rec[6] if len(rec) > 6 else 0, "eslots": None,
+                # 2026-12-17 (E1): seed the local-kill high-water mark
+                # from the ROOT cell's own gx bucket (key[-1] * GX_BUCKET
+                # is the bucket floor; the ceiling is one past it). Without
+                # this, kill_key_local's first step saw no mark, read any
+                # valid gx as a new high-water mark, and zeroed the
+                # seeded `kills` on burst step 1 -- every burst restarted
+                # its "kills since progress froze" at 0 no matter what
+                # count its root carried, so the kk key component the
+                # local mode exists to sharpen had no gradient at the
+                # root. A genuine advance beyond the root's bucket still
+                # resets, which is the rule working.
+                "kk_max_gx": (int(cell.key[-1]) + 1) * GX_BUCKET - 1,
+                # The rejected-probe escalation follows the CELL, not the
+                # burst: a state the probe already declined to kill
+                # re-arms against an escalated hold wherever its lineage
+                # is resumed, instead of re-paying the full probe every
+                # time a fresh burst forgets the last one. Seeded here
+                # from the ROOT's entry; a cell entered mid-burst
+                # contributes its own entry via the lift in observe()
+                # (per-cell keying, repair 2026-12-17).
+                "_stasis_rejects": int(
+                    self._stasis_rejects.get(cell.key, 0)),
                 # 8th element (gate_marks) is present only on lineages a
                 # gate-armed run recorded; a resumed 7-tuple archive
                 # loads with an empty mark list and nothing else changes.
@@ -7779,14 +8521,26 @@ class Solver:
         same frames — so they are one trajectory and one piece of
         evidence, whatever the archive calls them. Memoised per cell key,
         since a root is swept many times over a run.
+
+        STALENESS (domination repair, 2026-12-17): the memo used to
+        store the digest alone, and `GoExploreArchive.record()` replaces
+        `Cell.state` IN PLACE on a dominating visit -- so after a
+        domination the memo handed back the OLD blob's digest for the
+        NEW state, and the ranker folded two different trajectories
+        into one piece of evidence. The memo now carries the blob it
+        digested and re-digests whenever `cell.state is not` that blob:
+        bytes are immutable, so the identity test is an exact O(1)
+        staleness check (a re-stored identical blob is the same object
+        and stays a hit; a domination's fresh blob is not and misses).
         """
         key = getattr(cell, "key", None)
-        sig = self._gate_root_sig.get(key)
-        if sig is None:
-            blob = getattr(cell, "state", None) or b""
-            sig = hashlib.blake2b(bytes(blob), digest_size=16).hexdigest()
-            if key is not None:
-                self._gate_root_sig[key] = sig
+        blob = getattr(cell, "state", None) or b""
+        cached = self._gate_root_sig.get(key)
+        if cached is not None and cached[0] is blob:
+            return cached[1]
+        sig = hashlib.blake2b(bytes(blob), digest_size=16).hexdigest()
+        if key is not None:
+            self._gate_root_sig[key] = (blob, sig)
         return sig
 
     def _gate_baseline_fold(self, sig: str, t: int, vals) -> bool:
@@ -8124,6 +8878,26 @@ class Solver:
         n = int(self.args.workers)
         saved = [(i, self.pool.save_worker_state(i), copy.deepcopy(ctx[i]))
                  for i in range(n)]
+        # FIGHT-GATE INTEGRATOR BANK (torn-restore repair, 2026-12-17): the
+        # sweep's observation loop calls _xram, which advances the
+        # Python-side per-worker fight-gate integrators (_fight_prev_hp /
+        # _fight_cum / _fight_round_prev / _fight_prev_ram). Those live
+        # OUTSIDE ctx -- deep-copying the ctx above does not touch them --
+        # so the restore below must rewind them alongside the emulator
+        # blob, or the restored burst's first _xram computes a damage
+        # delta across the entire sweep. State ISOLATION IS THE CONTRACT;
+        # this is the piece of it the first cut missed. Reset is wrong
+        # here on purpose: the saved blob is the worker's OWN mid-burst
+        # state, not a fresh archived cell, so the cum series the burst
+        # continues must be the one it left with (see _fight_reset's
+        # docstring for when reset IS the right move).
+        fight_saved = [
+            (self._fight_prev_hp[i], int(self._fight_cum[i]),
+             self._fight_round_prev[i],
+             None if self._fight_prev_ram[i] is None
+             else np.array(self._fight_prev_ram[i], copy=True))
+            for i in range(n)
+        ] if getattr(self, "_fight", False) else None
         jobs = [(cell, sham, slot, pat, phase, rep)
                 for cell, sham in roots
                 for rep in range(max(1, self.gate_sweep_repeats))
@@ -8214,6 +8988,17 @@ class Solver:
                             f"{traceback.format_exc()}")
                     continue
                 self.pool.load_worker_state(i, blob)
+                # BOTH OR NEITHER, extended: rewinding the emulator
+                # without rewinding the fight-gate integrator hands the
+                # burst an integrator that describes the sweep's frames
+                # (see the bank above). The abandon path needs nothing
+                # here -- _assign resets the integrator itself.
+                if fight_saved is not None:
+                    prev_hp, cum, round_prev, prev_ram = fight_saved[i]
+                    self._fight_prev_hp[i] = prev_hp
+                    self._fight_cum[i] = cum
+                    self._fight_round_prev[i] = round_prev
+                    self._fight_prev_ram[i] = prev_ram
                 ctx[i] = snap
             if repairs and in_flight is None:
                 i, exc = repairs[0]
@@ -8375,6 +9160,18 @@ class Solver:
             points.append(ib.capture_points(pat, phase, tail))
         for wid, job in enumerate(jobs):
             self.pool.load_worker_state(wid, job[0].state)
+            # Same contract as _assign's load: a fresh archived blob is a
+            # fresh lineage, so the fight-gate integrator re-baselines
+            # instead of delta-ing across the previous job's frames (the
+            # no-op when _fight is off keeps every non-fight profile's
+            # wave byte-identical). Guarded on _fight, exactly like
+            # _gate_sweep's own integrator reads: on a real Solver the
+            # guard is redundant (_fight_reset's first line returns on
+            # the same condition), and on the duck-typed gate fixtures --
+            # which bind _gate_wave without the fight machinery -- it is
+            # the difference between a no-op and an AttributeError.
+            if getattr(self, "_fight", False):
+                self._fight_reset(wid)
         caps: list = [{} for _ in jobs]
         settle_pos: list = [[] for _ in jobs]
         # How many leading frames of each program press nothing — the
@@ -8698,7 +9495,13 @@ class Solver:
             # short-circuit the time.time() away. Against a 180 s
             # threshold a one-step-stale reading is noise, and this is
             # strictly cheaper than the per-worker read it replaces.
-            _pin_elapsed = time.time() - self._pin_time
+            # Reads the INVERSION-OWNED clock: the gauge below watches
+            # the deepest area's gx, so the arming elapsed must be time
+            # since THAT frontier last moved -- not since any area's
+            # advance (the shared _pin_time), which a backtrack's side
+            # pocket could keep resetting while the deep frontier sat
+            # pinned (gauge-clock split repair, 2026-12-17).
+            _pin_elapsed = time.time() - self._inv_pin_time
             for i, c in enumerate(ctx):
                 # Heuristic inversion inside the self-measured saturation
                 # window [pin-300, pin+60]: the frontier pin is where OUR
@@ -8713,9 +9516,11 @@ class Solver:
                 # --inversion-pin-secs (default 180 s = the receipted
                 # constant; negative disables the arm outright).
                 _pin = self.max_gx_in_area.get(self.max_area, 0)
-                _floor = (self._loop_dest_min
-                          if self._loop_dest_min is not None
-                          else _pin - 300)
+                # Floor is a flat 300-gx window behind the pin; the
+                # once-planned adaptive version (measured loop-destination
+                # minimum) never had a write site and was removed rather
+                # than left as a gauge that always read its fallback.
+                _floor = _pin - 300
                 _w = (self.inv_weights
                       if inversion_armed(self._inv_pin_secs, _pin,
                                          c.get("gx", -1), _floor,
@@ -8933,9 +9738,29 @@ class Solver:
                 if _transit and self.room_fp is not None:
                     self._room_transit(c)
                 c["p0750"] = _rid
+                # 2026-12-17 (E2): per-burst destination memory for the
+                # re-arm below. The old re-arm fired on ANY room-id
+                # change, and a maze loop travels THROUGH a room change
+                # (the wrong pipe drops the lineage back at the maze
+                # start) -- so the backward gx collapse that defines the
+                # loop was consumed by the re-arm and `loops` never
+                # advanced for exactly the spirals the loop counter
+                # exists to catch. Now the re-arm applies only when the
+                # destination is NEW TO THIS BURST; a transit landing in
+                # a room this burst already occupied falls through to
+                # the loop check. Bounded by the burst length (fresh set
+                # per re-root), and forward transits -- the receipted
+                # pipe-entry case, incl. 8-4 -- keep their re-arm because
+                # their destination is new. blank_run mode needs no
+                # special case: its `_transit` is the witness's NOVEL
+                # verdict, whose destination is new to the lineage's
+                # `seen` by construction, so it always re-arms here.
+                _rseen = c.get("rid_seen")
+                if _rseen is None:
+                    _rseen = c["rid_seen"] = set()
                 if _lgx <= cap:
                     if c["prev_gx"] >= 0:
-                        if _transit:
+                        if _transit and _rid not in _rseen:
                             c["prev_gx"] = _lgx   # section change: re-arm, no loop
                         elif _lgx < c["prev_gx"] - 100:
                             if c["loops"] < 8:
@@ -8944,6 +9769,7 @@ class Solver:
                         elif _lgx // 512 != c["prev_gx"] // 512:
                             c["sig"] = (c["sig"] + (game.y(ram) // 64,))[-4:]
                     c["prev_gx"] = _lgx
+                _rseen.add(_rid)
                 if (self.args.swim_gx_ceiling > 0 and game.swim(ram) == 1
                         and _lgx <= cap
                         and _lgx > self.args.swim_gx_ceiling):
@@ -9323,6 +10149,56 @@ class Solver:
         with open(self.out / "progress.jsonl", "a") as f:
             f.write(json.dumps(line) + "\n")
         print(f"[go_explore_solve] {json.dumps(line)}", flush=True)
+        # Duck-typed guard, for the same reason progress_line's other
+        # optional telemetry reads getattr: the progress-line fixtures
+        # bind this method onto bare SimpleNamespaces without the T1
+        # machinery, and a test literally named "does_not_crash" must
+        # not crash on the dispatch hook's absence. On a real Solver the
+        # attribute always exists (bound at class level), so this changes
+        # nothing there.
+        hook = getattr(self, "_maybe_write_diagnosis_bundle", None)
+        if hook is not None:
+            hook()
+
+    def _maybe_write_diagnosis_bundle(self) -> None:
+        """T1 DIAGNOSIS DISPATCH -- see __init__'s block for the contract.
+
+        Called AFTER the tripping progress line is on disk so a bundle
+        always contains the very line that tripped it. Default path
+        (_diag_dir None) is one attribute read and a return: the run is
+        byte-identical to the pre-change build.
+        """
+        diag_dir = getattr(self, "_diag_dir", None)
+        if diag_dir is None:
+            return
+        flat = self._stall["flat_windows"]
+        if flat == 0:
+            # Frontier actually moved: re-arm for the next episode.
+            self._diag_latch = False
+            return
+        if flat < self._diag_at or self._diag_latch:
+            return
+        self._diag_latch = True
+        try:
+            from src.training.diagnosis_bundle import write_bundle
+            bpath = write_bundle(self.out, diag_dir, self._diag_profile)
+            sys.stderr.write(
+                f"[go_explore_solve] DIAGNOSIS BUNDLE: {bpath} "
+                f"(flat_windows={flat})\n")
+            try:
+                from src.training.notifications import notify_macos
+                notify_macos("NES solver stalled",
+                             f"diagnosis bundle: {bpath}",
+                             subtitle=str(self.out))
+            except Exception:
+                pass  # notifications are best-effort by contract
+        except Exception as e:
+            # A bundle failure must never take down the search it
+            # diagnoses; the stderr line keeps it from being silent,
+            # which is the actual failure this exists to end.
+            sys.stderr.write(
+                f"[go_explore_solve] diagnosis bundle failed "
+                f"(non-fatal): {e}\n")
 
     def flush(self) -> None:
         # A background _flush_async_qos daemon (see _maybe_flush_async) may
@@ -9352,6 +10228,41 @@ class Solver:
         stasis_text = json.dumps(self.stasis_stats(), indent=2) + "\n"
         atomic_write(self.out / "stasis.json",
                      lambda f: f.write(stasis_text), mode="w")
+        # PER-CELL COUNTER MAPS (2026-12-17, S3): the stasis retirement /
+        # escalation tallies and the LEX-YIELD per-key counters lived in
+        # process RAM only, so every resume silently forgot which cells
+        # were retired, which had earned probe escalation, and how
+        # generative each lock key had been. Written here and by the
+        # async flusher; read back by _resume_cell_counters. Written
+        # atomically, like the sibling JSONs.
+        # 2026-12-17 (H2, determinism audit): the sidecar also carries
+        # the two search RNG streams' bit_generator states and the gate
+        # sweep's per-cell de-replication counter -- the three pieces of
+        # stream state a resume used to restart at seed-0 against a
+        # mid-stream archive (nearby run, not a continuation). Restore
+        # site: _resume_cell_counters.
+        _counters = {
+            "stasis_retired": [cell_key_to_json(k)
+                               for k in self._stasis_retired],
+            "stasis_rejects": [[cell_key_to_json(k), v]
+                               for k, v in self._stasis_rejects.items()],
+            "stasis_kill_counts": [[cell_key_to_json(k), v]
+                                   for k, v in
+                                   self._stasis_kill_counts.items()],
+            "lock_bursts": [[cell_key_to_json(k), v]
+                            for k, v in self._lock_bursts.items()],
+            "lock_yields": [[cell_key_to_json(k), v]
+                            for k, v in self._lock_yields.items()],
+            # H2 (2026-12-17): bit_generator.state is a plain dict of
+            # named ints (json-serializable as-is).
+            "rng_state": dict(self.rng.bit_generator.state),
+            "gate_rng_state": dict(self._gate_rng.bit_generator.state),
+            "gate_swept": [[cell_key_to_json(k), v]
+                           for k, v in dict(self._gate_swept).items()],
+        }
+        counters_text = json.dumps(_counters, indent=2) + "\n"
+        atomic_write(self.out / "cell_counters.json",
+                     lambda f: f.write(counters_text), mode="w")
         # The intern table travels with the archive (§2 persistence):
         # ordinals embedded in the flushed keys are meaningless without
         # it, and _resume_room_index refuses a resume that lacks it.
@@ -9373,19 +10284,75 @@ class Solver:
         again with fresher data."""
         if self._flush_thread is not None and self._flush_thread.is_alive():
             return
-        cells_snapshot = dict(self.archive.cells)
+        # DEFENSIVE CELL COPY (torn-flush repair, 2026-12-17): a bare dict()
+        # copy shares the LIVE Cell objects with the hot loop, and
+        # record() mutates them in place (visits += 1, then best_score /
+        # best_steps / state on domination). A background pickle landing
+        # between those scalar writes can bank the new state blob under
+        # the old best_steps -- an archive that loads with metadata that
+        # does not describe its own representative. Copy each cell into a
+        # FRESH object HERE on the solve thread: `state` is bytes
+        # (immutable, share freely) and the rest are ints/floats, so the
+        # copy is a handful of attribute reads -- far cheaper than the
+        # pickle it protects, and done once per flush instead of on
+        # every record. The fresh object carries the cell's WHOLE
+        # __dict__, not just Cell's declared fields: the hot loop
+        # attaches dynamic attributes to live cells (`barren`, the
+        # frontier-throttle retirement counter, is set on every burst
+        # whose root recorded nothing novel), and `Cell(**vars(c))` --
+        # the first cut here -- raised TypeError on the first such cell
+        # (Cell takes exactly its 7 declared fields) inside
+        # _maybe_flush_async, which the hot loop calls bare; the run
+        # died at its first periodic flush. Even without the raise,
+        # rebuilding from declared fields alone would have silently
+        # DROPPED those attributes, resetting throttle state in every
+        # flushed archive.
+        cells_snapshot = {}
+        for _k, _c in self.archive.cells.items():
+            _clone = Cell.__new__(Cell)
+            _clone.__dict__.update(vars(_c))
+            cells_snapshot[_k] = _clone
         traces_snapshot = dict(self.traces)
         roots_snapshot = dict(self.roots)
         counters = (self.archive.total_records, self.archive.total_new_cells,
                     self.archive.total_improvements)
+        # S3 (2026-12-17): the per-cell counter maps, snapshotted on the
+        # solve thread for the same reason the cells above are -- the
+        # hot loop mutates them, and the background thread must never
+        # iterate a live dict.
+        counters_snapshot = {
+            "stasis_retired": [cell_key_to_json(k)
+                               for k in self._stasis_retired],
+            "stasis_rejects": [[cell_key_to_json(k), v]
+                               for k, v in self._stasis_rejects.items()],
+            "stasis_kill_counts": [[cell_key_to_json(k), v]
+                                   for k, v in
+                                   self._stasis_kill_counts.items()],
+            "lock_bursts": [[cell_key_to_json(k), v]
+                            for k, v in self._lock_bursts.items()],
+            "lock_yields": [[cell_key_to_json(k), v]
+                            for k, v in self._lock_yields.items()],
+            # H2 (2026-12-17): the RNG streams' bit_generator states and
+            # the gate sweep's de-replication counter travel with the
+            # counters, snapshotted HERE on the solve thread (dict()
+            # copies, same race discipline as the maps above -- the hot
+            # loop mutates _gate_swept; the background thread must never
+            # iterate it live). Restore site: _resume_cell_counters.
+            "rng_state": dict(self.rng.bit_generator.state),
+            "gate_rng_state": dict(self._gate_rng.bit_generator.state),
+            "gate_swept": [[cell_key_to_json(k), v]
+                           for k, v in dict(self._gate_swept).items()],
+        }
         self._flush_thread = threading.Thread(
             target=self._flush_async_qos,
-            args=(cells_snapshot, traces_snapshot, roots_snapshot, counters),
+            args=(cells_snapshot, traces_snapshot, roots_snapshot, counters,
+                  counters_snapshot),
             daemon=True)
         self._flush_thread.start()
 
     def _flush_async_qos(self, cells_snapshot, traces_snapshot,
-                         roots_snapshot, counters) -> None:
+                         roots_snapshot, counters,
+                         counters_snapshot=None) -> None:
         from src.training.qos import demote_current_thread
         demote_current_thread()
         try:
@@ -9422,6 +10389,15 @@ class Solver:
             # flush needs no extra coordination with the hot loop.
             if self.room_index is not None:
                 self.room_index.save(self.out / "room_index.json")
+            # S3 (2026-12-17): the periodic flusher carries the per-cell
+            # counter maps too, or a crash between periodic flushes and
+            # the exit flush resumes without them anyway. The SNAPSHOT
+            # was taken on the solve thread (see _maybe_flush_async):
+            # these maps are mutated by the hot loop, so iterating them
+            # here would race "dict changed size during iteration".
+            counters_text = json.dumps(counters_snapshot, indent=2) + "\n"
+            atomic_write(self.out / "cell_counters.json",
+                         lambda f: f.write(counters_text), mode="w")
         except Exception as e:
             print(f"[go_explore_solve] background flush failed (search "
                   f"continues, will retry next interval): {e}", flush=True)
@@ -9429,6 +10405,12 @@ class Solver:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument(
+        "--lenient-config", action="store_true",
+        help="Downgrade the profile schema check to warnings (the "
+             "pre-2026-12-17 behavior). Strict-by-default refuses "
+             "profiles carrying unregistered keys.",
+    )
     ap.add_argument("--out", required=True)
     ap.add_argument("--root-state", required=True,
                     help="Level ENTRANCE save-state (honest root; no prefix).")
@@ -9449,8 +10431,9 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--strict-config", action="store_true",
                     help="Refuse to start on an unregistered profile key "
-                         "instead of warning. Default off for scratch "
-                         "runs; every registered launcher passes it.")
+                         "even when --lenient-config is also given. "
+                         "Refusing is already the default; every "
+                         "registered launcher passes this.")
     ap.add_argument("--burst", type=int, default=64)
     ap.add_argument("--sticky", type=float, default=0.5)
     ap.add_argument("--stasis", choices=["on", "off"], default="on",
@@ -9473,6 +10456,18 @@ def main() -> int:
     ap.add_argument("--want-solutions", type=int, default=8)
     ap.add_argument("--max-steps", type=int, default=4000)
     ap.add_argument("--flush-secs", type=float, default=120)
+    ap.add_argument("--diagnose-bundle-dir", default=None,
+                    help="T1 diagnosis dispatch, DEFAULT OFF. When the "
+                         "flat-archive stall watchdog crosses "
+                         "--diagnose-bundle-at flat 60s windows, write one "
+                         "self-contained diagnosis bundle JSON here and "
+                         "notify; read it with scripts/diagnose_stall.py. "
+                         "Unset: byte-identical to the pre-change build "
+                         "(docs/proposals/DIAGNOSIS_DISPATCH_T1_2026-12-17.md).")
+    ap.add_argument("--diagnose-bundle-at", type=int, default=3,
+                    help="Flat windows that trip the bundle (default 3 = "
+                         "one past the 2-minute STALL WARNING). Re-armed "
+                         "only when the frontier actually moves.")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verify-bank", dest="verify_bank", action="store_true",
                     default=True,

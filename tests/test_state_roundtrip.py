@@ -103,3 +103,48 @@ def test_load_state_tolerates_double_ncst_prefix() -> None:
         env_b.load_state(poisoned)
     finally:
         Path(rom).unlink(missing_ok=True)
+
+
+def test_save_state_default_write_carries_the_v2_envelope() -> None:
+    """M3 (2026-12-17 determinism audit): the legacy write path silently
+    drops an in-flight OAM DMA -- the defect the v2-envelope default flip
+    fixed. The default process (no NES_STATE_V2 in the environment) must
+    produce an enveloped body, i.e. a capture that round-trips the DMA
+    state. The `NES_STATE_V2=0` branch itself is not exercised here:
+    `serialize::v2_writes_enabled` is a OnceLock read once per process,
+    so flipping the var inside a shared pytest process would poison the
+    format for every other save_state caller; the opt-out's warning is
+    pinned by source structure instead (next test)."""
+    env, rom = _fresh_env()
+    try:
+        blob = bytes(env.save_state())
+        body = blob[len(_NCST_MAGIC):]
+        # serialize::ENVELOPE_MAGIC = 0x5341_5645, "EVAS" little-endian;
+        # has_envelope(body) is exactly this 4-byte check on the Rust
+        # side (the envelope is not re-exported to Python).
+        assert body[:4] == b"EVAS", (
+            "default save_state must write the version-2 envelope -- a "
+            "legacy body silently drops an in-flight OAM DMA"
+        )
+    finally:
+        Path(rom).unlink(missing_ok=True)
+
+
+def test_save_state_legacy_write_warns_once_naming_the_env_var() -> None:
+    """M3 source pin: python.rs::save_state must warn (once per process,
+    the `[nes_core]` stderr pattern) when the produced blob is legacy,
+    naming the dropped state (in-flight OAM DMA) and the env var
+    responsible (NES_STATE_V2=0). Detection is on the produced body via
+    `has_envelope`, so an odometer-enabled machine -- which writes the v5
+    envelope even under the opt-out -- does not warn spuriously."""
+    repo_root = Path(__file__).resolve().parent.parent
+    src = repo_root / "nes_core" / "src" / "python.rs"
+    if not src.exists():
+        assert False, (
+            "nes_core/src/python.rs not found relative to the repo -- "
+            "the source pin cannot run outside a checkout"
+        )
+    text = src.read_text()
+    assert "has_envelope(&out[STATE_MAGIC.len()..])" in text
+    assert "M3_LEGACY_WARNED" in text
+    assert "NES_STATE_V2=0" in text and "OAM DMA" in text

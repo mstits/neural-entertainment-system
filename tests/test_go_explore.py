@@ -183,6 +183,53 @@ def test_save_load_roundtrip(tmp_path) -> None:
     assert arc2.cells[(1,)].best_steps == 10
 
 
+# ---- resumed merit tie-break (K6, 2026-12-17) ------------------------
+#
+# `_merit` is deliberately not persisted, but the old resume behavior
+# compared new merits against the DEFAULT 0.0 as if it were the
+# incumbent's real merit -- so any positive merit displaced the incumbent
+# at an equal score after a resume, the opposite of the fresh-run rule
+# (only a HIGHER merit wins a tie).
+
+
+def test_a_resumed_merit_cannot_break_a_tie_the_wrong_way(tmp_path) -> None:
+    arc = GoExploreArchive(ram_bytes_cell([0x0760]))
+    arc.record(_ram(**{"0x0760": 1}), b"A", score=5.0, steps=10, merit=0.9)
+    path = tmp_path / "archive.pkl"
+    arc.save(path)
+    arc2 = GoExploreArchive(ram_bytes_cell([0x0760]))
+    arc2.load(path)
+    assert arc2._merit_resumed is True
+    # Equal score, LOWER merit, more steps: dominates nothing (fresh-run
+    # rule would refuse it too; the pre-K6 resume rule accepted it).
+    assert arc2.record(_ram(**{"0x0760": 1}), b"B", score=5.0, steps=11,
+                       merit=0.3) is False
+    assert arc2.cells[(1,)].state == b"A"
+    # Equal score, lower merit, FEWER steps: the un-armed rule governs
+    # while the incumbent's merit is unknown -- fewer steps still wins.
+    assert arc2.record(_ram(**{"0x0760": 1}), b"C", score=5.0, steps=9,
+                       merit=0.3) is True
+    # The run has now banked its own merit for the key: the merit
+    # comparator is live again from here on.
+    assert arc2.record(_ram(**{"0x0760": 1}), b"D", score=5.0, steps=9,
+                       merit=0.8) is True
+    assert arc2.record(_ram(**{"0x0760": 1}), b"E", score=5.0, steps=9,
+                       merit=0.5) is False
+
+
+def test_a_fresh_merit_tie_breaks_unchanged() -> None:
+    # The fresh-run contract the K6 gate must not touch: at equal score,
+    # higher merit wins; equal score AND equal merit, fewer steps wins.
+    arc = GoExploreArchive(ram_bytes_cell([0x0760]))
+    arc.record(_ram(**{"0x0760": 1}), b"A", score=5.0, steps=10, merit=0.9)
+    assert arc.record(_ram(**{"0x0760": 1}), b"B", score=5.0, steps=10,
+                      merit=0.95) is True
+    assert arc.record(_ram(**{"0x0760": 1}), b"C", score=5.0, steps=12,
+                      merit=0.95) is False
+    assert arc.record(_ram(**{"0x0760": 1}), b"D", score=5.0, steps=8,
+                      merit=0.95) is True
+
+
 # ---- cell-key schema guard on load() (config-collision audit fix) ---
 #
 # smb_gx_phase_cell's LAST tuple component is `gx // gx_bucket`: two

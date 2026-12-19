@@ -491,6 +491,18 @@ pub struct ZeldaReward {
     idle_steps: usize,
     prev_inventory: [u8; 16], // RAM $0657..$0666 (inclusive)
     prev_b_item: u8,
+    /// Steps since the last item_cycle payment. Rate gate for the
+    /// item-cycle bonus (2026-12-17): the raw change-detector alone was
+    /// +0.5 per select press, forever. Starts "armed" (u32::MAX) so the
+    /// episode's first legitimate cycle isn't suppressed by a cooldown
+    /// that hasn't started counting yet; reset() re-arms it.
+    steps_since_item_cycle: u32,
+    /// Rate-gate counters for heart_recovery and rupee (2026-12-17
+    /// audit), same "armed at u32::MAX" pattern as steps_since_item_cycle
+    /// above: the episode's first legitimate event isn't suppressed by a
+    /// cooldown that hasn't started counting; reset() re-arms both.
+    steps_since_heart_recovery: u32,
+    steps_since_rupee: u32,
     prev_bombs: u8,
     prev_arrows: u8,
     prev_keys: u8,
@@ -508,6 +520,24 @@ impl ZeldaReward {
     const RAM_LINK_Y: usize = 0x0084;
     const RAM_MAP_X: usize = 0x00EB;
     const RAM_MAP_Y: usize = 0x00EC;
+    // PURITY: MEASURED-CONTRADICTED (2026-12-17 audit). The code reads
+    // $066F as low nibble = current hearts / high nibble = max hearts
+    // (`hearts_current` / `hearts_max` below), but the measured HP ladder
+    // (configs/zelda.yaml solve block; repro
+    // docs/receipts/games/zelda_hp_ladder_probe.py) contradicts that
+    // reading: stepping the game from full health to death shows
+    //     $0670   255  127  254  126  253  125    0
+    //     $066F    34   34   33   33   32   32   32
+    // i.e. $066F SATURATES at 32 through 1.0, 0.5 AND 0.0 hearts while
+    // $0670 carries every distinct HP level (a half-heart-resolution HP
+    // register, 0 = dead). The nibble semantics this code assumes are
+    // CONTRADICTED by measurement; every signal keyed on them
+    // (heart_container, heart_recovery, damage) is shaped by a reading no
+    // instrument here has ever confirmed. Death detection additionally
+    // keys on $0670 == 0 (the measured-exact dead byte) and survives the
+    // contradiction only via that partial-heart guard. Rewiring to
+    // measurement-faithful semantics requires a live differential run --
+    // deliberately NOT done in this audit, which changes NO behavior.
     const RAM_HEARTS: usize = 0x066F;
     // Fill level of Link's current (topmost, partially-filled) heart.
     // Nonzero means Link still has a fraction of a heart left even when
@@ -574,10 +604,49 @@ impl ZeldaReward {
     const RAM_SONG: usize = 0x0609; // [group: zelda_win_chain]
     const SONG_ENDING: u8 = 0x10;
     const SONG_GANON: u8 = 0x02;
+    // PURITY: UNWITNESSED-EXTERNAL (2026-12-17 audit)
+    // [group: zelda_live_shaping] -- every live-shaping constant below:
+    // $0627, $0656, the $0657 16-byte inventory window, $0659, $0664,
+    // $0667, $0668. Unlike the win chain above, these drive the reward's
+    // largest RECURRING weights (enemy_kill 75, new_item 80, map_compass
+    // 200/transition, magic_key 500 in configs/zelda.yaml) yet appeared
+    // in NO quarantine block and carried NO provenance annotation until
+    // this audit tagged them here and appended them to
+    // configs/zelda.yaml + configs/zelda_gui_tuned.yaml.
+    // ASSERTS (address identity AND semantics, all external --
+    //   aldonunez/zelda1-disassembly + Data Crystal class):
+    //   $0627 kill count -- monotonic enemy-kill counter (enemy_kill).
+    //   $0656 B item -- selected secondary item's index (item_cycle gate).
+    //   $0657..$0666 -- 16-byte inventory window (new_item / tier
+    //     upgrade). Two of its bytes are RENEWABLE AMMO counters and are
+    //     masked out of new_item below for exactly that reason:
+    //     $0658 bombs, $0659 arrows. They stay wired only to their own
+    //     item_used drain signals.
+    //   $0664 magic key -- one-shot acquisition (magic_key 500).
+    //   $0667 compass bits / $0668 map bits -- per-dungeon bitfields
+    //     (map_compass 200 per new bit).
+    // NO WITNESS: no in-repo measurement exists for ANY of these bytes --
+    //   no differential rollout, no receipt, no re-derivation by this
+    //   project's own discovery tools. Everything that pays on them is
+    //   quarantined from Learned claims until re-derived per the
+    //   rediscovery_rule in the configs.
+    // SECOND-LARGEST-RECURRING-WEIGHT RISK, named explicitly: map_compass
+    //   pays 200 per new bit on $0667/$0668. If $0667 is in fact the
+    //   room/transition byte rather than a compass bitfield, EVERY
+    //   bit-gaining screen transition pays as "compass" -- a
+    //   transition-farming attractor wearing a milestone's name. The same
+    //   class of doubt covers $0627 (enemy_kill 75 -- if $0627 is
+    //   transition-shaped, every screen crossing pays as a kill) and
+    //   $0664 (magic_key 500). Zeroing or differentially verifying these
+    //   weights is an OPERATOR DECISION that is recorded nowhere yet;
+    //   this comment is the record that it has not been made.
+    // EARNS IT: drive the verified start state, watch each byte move under
+    //   input, record wrap / reversibility / saturation-and-persistence
+    //   evidence in a receipt, and promote into a NEW RAM table entry --
+    //   never by deleting the q_ prefix in place.
     const RAM_KILL_COUNT: usize = 0x0627;
     const RAM_INVENTORY_START: usize = 0x0657;
     const RAM_B_ITEM: usize = 0x0656;
-    const RAM_SWORD: usize = 0x0657;
     const RAM_BOMBS: usize = 0x0658;
     const RAM_ARROWS: usize = 0x0659;
     const RAM_MAGIC_KEY: usize = 0x0664;
@@ -585,6 +654,33 @@ impl ZeldaReward {
     const RAM_MAP_BITS: usize = 0x0668;
     const RAM_COMPASS_BITS: usize = 0x0667;
     const DIRECTIONAL_MASK: u8 = 0x80 | 0x40 | 0x20 | 0x10;
+    /// Minimum steps between item_cycle payments (2026-12-17). The gate
+    /// counts AGENT steps, not emulated frames -- `compute()` runs once per
+    /// agent action, so 30 steps is 480 frames (~8 s of game time) at the
+    /// trainer's frame_skip=16 and 120 frames (~2 s) at the Go-Explore
+    /// solver's frame_skip=4 (configs/zelda.yaml deliberately leaves
+    /// frame_skip unset; see its divergence note). Slower than any
+    /// deliberate select-cycling walk between two adjacent items, tight
+    /// enough that mashing the button can't juice the bonus faster than
+    /// one payment per window.
+    const ITEM_CYCLE_MIN_INTERVAL_STEPS: u32 = 30;
+    /// Minimum steps between heart_recovery payments (2026-12-17 audit).
+    /// Same agent-step cadence as ITEM_CYCLE_MIN_INTERVAL_STEPS above
+    /// (30 agent steps = 480 frames at trainer frame_skip=16, 120 at
+    /// solver frame_skip=4). Heart drops from respawning overworld
+    /// enemies are renewable; without the gate, walk-in-place + collect
+    /// cycles farmed the +20/heart recovery weight indefinitely. Gated
+    /// in the UNDER-payment direction like item_cycle: an event inside
+    /// the cooldown window pays nothing, never a reduced amount, so
+    /// wrap-around/backward time can never manufacture a payment.
+    const HEART_RECOVERY_MIN_INTERVAL_STEPS: u32 = 30;
+    /// Minimum steps between rupee payments (2026-12-17 audit). Rupees
+    /// are denser than items (screens respawn their pickups on re-entry),
+    /// so a shorter window than item_cycle's 30 -- 10 agent steps is 160
+    /// frames at trainer frame_skip=16, 40 at solver frame_skip=4. Same
+    /// under-payment direction: an event inside the window pays nothing;
+    /// a decrease (spending) or a wallet wrap-around never pays at all.
+    const RUPEE_MIN_INTERVAL_STEPS: u32 = 10;
 
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -660,6 +756,9 @@ impl ZeldaReward {
             idle_steps: 0,
             prev_inventory: [0; 16],
             prev_b_item: 0,
+            steps_since_item_cycle: u32::MAX,
+            steps_since_heart_recovery: u32::MAX,
+            steps_since_rupee: u32::MAX,
             prev_bombs: 0,
             prev_arrows: 0,
             prev_keys: 0,
@@ -686,6 +785,9 @@ impl ZeldaReward {
         self.idle_steps = 0;
         self.prev_inventory = [0; 16];
         self.prev_b_item = 0;
+        self.steps_since_item_cycle = u32::MAX;
+        self.steps_since_heart_recovery = u32::MAX;
+        self.steps_since_rupee = u32::MAX;
         self.prev_bombs = 0;
         self.prev_arrows = 0;
         self.prev_keys = 0;
@@ -727,10 +829,23 @@ impl ZeldaReward {
         let bombs = ram[Self::RAM_BOMBS];
         let arrows = ram[Self::RAM_ARROWS];
         let keys = ram[Self::RAM_KEYS];
-        let sword = ram[Self::RAM_SWORD];
+        let sword = inventory[0];  // the sword tier is the window's first byte
         let magic_key = ram[Self::RAM_MAGIC_KEY];
         let map_bits = ram[Self::RAM_MAP_BITS];
         let compass_bits = ram[Self::RAM_COMPASS_BITS];
+
+        // Boot-frame latch (2026-12-17 audit): captured BEFORE the
+        // first_step block consumes the flag, mirroring Mario's
+        // boot_frame pattern. A CONTINUE-menu warm start restores a
+        // mid-game state whose milestone bytes ($0671, $0010, $0609,
+        // $0672) may already sit at their latched values -- the first
+        // post-restore compute would pay the whole milestone back-catalog
+        // in one lump, none of it earned in this episode. The milestone
+        // block below latches those already-true conditions SILENTLY on
+        // the boot frame (Mario's checkpoint cursor skips rungs behind
+        // the restore the same way); detection on every later step is
+        // unchanged.
+        let boot_frame = self.first_step;
 
         if self.first_step {
             self.prev_hearts_byte = hearts_byte;
@@ -750,6 +865,11 @@ impl ZeldaReward {
             self.prev_map_bits = map_bits;
             self.prev_compass_bits = compass_bits;
             self.visited.insert(map_cell);
+            // Latched here, ahead of the dungeon_enter payment below: the
+            // restored dungeon was not entered in this episode.
+            if dungeon_level != 0 {
+                self.dungeons_entered.insert(dungeon_level);
+            }
             self.first_step = false;
         }
 
@@ -787,8 +907,19 @@ impl ZeldaReward {
         self.prev_link_x = link_x;
         self.prev_link_y = link_y;
 
-        if rupees > self.prev_rupees {
+        // Rupee rate gate (2026-12-17 audit): the per-event payment had no
+        // rate limit, and Zelda's screens respawn their pickups on
+        // re-entry, so a leave-and-return walk farmed rupee_weight per
+        // event indefinitely. Same machinery as the item_cycle gate:
+        // a minimum interval between payments, under-payment direction
+        // only (an event inside the window pays nothing; a decrease or
+        // a wrap-around pays nothing at all).
+        self.steps_since_rupee = self.steps_since_rupee.saturating_add(1);
+        if rupees > self.prev_rupees
+            && self.steps_since_rupee >= Self::RUPEE_MIN_INTERVAL_STEPS
+        {
             acc.add("rupee", self.rupee_weight * (rupees - self.prev_rupees) as f64);
+            self.steps_since_rupee = 0;
         }
         self.prev_rupees = rupees;
 
@@ -815,11 +946,26 @@ impl ZeldaReward {
         }
         let prev_cur = Self::hearts_current(self.prev_hearts_byte);
         let curr_cur = Self::hearts_current(hearts_byte);
-        if curr_cur > prev_cur && curr_max == prev_max {
+        // Heart-recovery rate gate (2026-12-17 audit). The asymmetry with
+        // damage below (+20 per full heart regained vs -5 per heart lost
+        // in the tuned profile) was farmable on its own: heart drops from
+        // respawning overworld enemies are renewable, so fight-fade-
+        // collect cycles harvested +20/heart forever. Same rate-gate
+        // machinery as item_cycle/rupee -- minimum interval between
+        // payments, under-payment direction (an event inside the window
+        // pays nothing; damage below is untouched and stays per-event).
+        self.steps_since_heart_recovery = self
+            .steps_since_heart_recovery
+            .saturating_add(1);
+        if curr_cur > prev_cur
+            && curr_max == prev_max
+            && self.steps_since_heart_recovery >= Self::HEART_RECOVERY_MIN_INTERVAL_STEPS
+        {
             acc.add(
                 "heart_recovery",
                 self.heart_recovery * (curr_cur - prev_cur) as f64,
             );
+            self.steps_since_heart_recovery = 0;
         }
         if curr_cur < prev_cur {
             acc.add(
@@ -837,8 +983,23 @@ impl ZeldaReward {
         // partial value is tracked so the *actual* death — which lands one
         // or more steps after the full-heart nibble first hits 0 — is
         // still detected (by then prev_cur is already 0).
+        //
+        // PURITY: MEASURED-CONTRADICTED (2026-12-17 audit) -- see the tag
+        // on RAM_HEARTS. The measured HP ladder
+        //     $0670   255  127  254  126  253  125    0
+        //     $066F    34   34   33   33   32   32   32
+        // (configs/zelda.yaml solve block) shows $066F saturating at 32
+        // through 1.0/0.5/0.0 hearts, so this gate's "low nibble = current
+        // hearts" reading is contradicted by measurement, and the gate
+        // survives ONLY because it additionally keys on $0670 == 0 -- the
+        // one measured-exact dead byte. Changing the nibble semantics
+        // requires a live differential run; NO behavior changes here.
         let was_alive = prev_cur > 0 || self.prev_partial_hearts > 0;
-        if was_alive && curr_cur == 0 && partial_hearts == 0 {
+        if was_alive
+            && curr_cur == 0
+            && partial_hearts == 0
+            && !boot_frame
+        {
             acc.add("death", self.death_penalty);
             self.died = true;
             done = true;
@@ -852,9 +1013,30 @@ impl ZeldaReward {
 
         let mut newly_acquired = 0u32;
         let mut upgrades = 0u32;
-        for (&prev, &cur) in self.prev_inventory.iter().zip(inventory.iter()) {
+        for (i, (&prev, &cur)) in self
+            .prev_inventory
+            .iter()
+            .zip(inventory.iter())
+            .enumerate()
+        {
             if prev == 0 && cur != 0 {
-                newly_acquired += 1;
+                // 2026-12-17 audit: $0658 (bombs) and $0659 (arrows) sit
+                // inside this window and are RENEWABLE AMMO counters --
+                // buy / drop-replenish cycles re-trigger the
+                // "first acquisition" shape forever (+80 per cycle in the
+                // tuned profile, with item_used paying +3 per drain on
+                // the way out). They are masked out of new_item ONLY;
+                // the quarantined ammo bytes stay wired to their own
+                // item_used signals below, and the other item bytes in
+                // the window keep their legitimately repeatable
+                // across-episodes semantics (this is deliberately NOT a
+                // latch of the whole signal). Ammo *upgrades* (prev != 0,
+                // cur > prev) still count as tier upgrades below.
+                if i != Self::RAM_BOMBS - Self::RAM_INVENTORY_START
+                    && i != Self::RAM_ARROWS - Self::RAM_INVENTORY_START
+                {
+                    newly_acquired += 1;
+                }
             } else if cur > prev && prev != 0 {
                 upgrades += 1;
             }
@@ -909,8 +1091,33 @@ impl ZeldaReward {
         self.prev_bombs = bombs;
         self.prev_arrows = arrows;
 
-        if b_item != self.prev_b_item && self.prev_b_item != 0 && b_item != 0 {
+        // Item-cycle gate (2026-12-17). The old arm paid on EVERY B-item
+        // change ($0656 != prev, both nonzero) with no direction or rate
+        // gate: select-mashing with 2+ B items earned +0.5 per step
+        // indefinitely -- the same "spam an input in place for free
+        // reward" shape Mario's air bonus was gated against (see that
+        // struct's comment). Two gates:
+        //   1. Direction: pay only when the B-item byte INCREASES over
+        //      the previous one. Legitimate select-cycling walks the
+        //      byte forward; mash-back-and-forth oscillates and pays at
+        //      most once per direction flip. The wrap-around leg
+        //      (cycling past the last owned item back to the first) is
+        //      NOT credited -- the owned-item set needed to tell it apart
+        //      from a backward mash is not witnessed here, and this gate
+        //      errs on under-payment, never over.
+        //   2. Rate: a minimum interval between payments
+        //      (ITEM_CYCLE_MIN_INTERVAL_STEPS), so even the legitimate
+        //      forward walk cannot be juiced by rapid select taps. The
+        //      counter saturates at "armed" until the first payment.
+        self.steps_since_item_cycle = self.steps_since_item_cycle.saturating_add(1);
+        if b_item != self.prev_b_item
+            && self.prev_b_item != 0
+            && b_item != 0
+            && b_item > self.prev_b_item
+            && self.steps_since_item_cycle >= Self::ITEM_CYCLE_MIN_INTERVAL_STEPS
+        {
             acc.add("item_cycle", self.item_cycle_bonus);
+            self.steps_since_item_cycle = 0;
         }
         self.prev_b_item = b_item;
 
@@ -928,27 +1135,58 @@ impl ZeldaReward {
         //   Ganon defeated ($0672!=0) / ending song (0x10)  -> +win_bonus, WIN
         let ganon_defeated_byte = ram[Self::RAM_GANON_DEFEATED];
         let song = ram[Self::RAM_SONG];
-        if !self.all_fragments_awarded && triforce_bits == 0xFF {
-            acc.add("all_fragments", self.all_fragments_bonus);
-            self.all_fragments_awarded = true;
-        }
-        if !self.level9_entered && dungeon_level == 9 {
-            acc.add("level9_enter", self.level9_enter_bonus);
-            self.level9_entered = true;
-        }
-        if !self.ganon_reached && (song & Self::SONG_GANON) != 0 {
-            acc.add("ganon_reached", self.ganon_reached_bonus);
-            self.ganon_reached = true;
-        }
-        // Terminal: Ganon dead (the monotonic $0672 flag) or the ending theme
-        // playing (Zelda rescued). Fire the jackpot once and end the episode.
-        // `song` is a one-hot active-track byte, so test the ending track by
-        // EQUALITY (not a bit-AND): the Level-9 ($20) and Ganon-fight ($02)
-        // tracks are distinct values that must never satisfy the win.
-        if !self.won && (ganon_defeated_byte != 0 || song == Self::SONG_ENDING) {
-            acc.add("win", self.win_bonus);
-            self.won = true;
-            done = true;
+        // Boot-frame gate (2026-12-17 audit): a CONTINUE-menu warm start
+        // can restore a state whose milestone bytes already sit at their
+        // latched values. On the boot frame we latch those conditions
+        // SILENTLY -- skipped, never paid, exactly like Mario's checkpoint
+        // cursor arming past rungs behind a mid-level restore -- so the
+        // back-catalog cannot be lump-paid on (or after) the first
+        // post-restore step. Restoring an already-won state reports
+        // success via `won` without re-firing the jackpot or ending the
+        // episode. Milestones reached through PLAY pay as before.
+        if boot_frame {
+            if triforce_bits == 0xFF {
+                self.all_fragments_awarded = true;
+            }
+            if dungeon_level == 9 {
+                self.level9_entered = true;
+            }
+            if song == Self::SONG_GANON {
+                self.ganon_reached = true;
+            }
+            if ganon_defeated_byte != 0 || song == Self::SONG_ENDING {
+                self.won = true;
+            }
+        } else {
+            if !self.all_fragments_awarded && triforce_bits == 0xFF {
+                acc.add("all_fragments", self.all_fragments_bonus);
+                self.all_fragments_awarded = true;
+            }
+            if !self.level9_entered && dungeon_level == 9 {
+                acc.add("level9_enter", self.level9_enter_bonus);
+                self.level9_entered = true;
+            }
+            // 2026-12-17 audit: this milestone bit-ANDed the one-hot song
+            // byte (`song & SONG_GANON != 0`), so any track code sharing
+            // the 0x02 bit -- e.g. 0x03 -- paid +30000 without the Ganon
+            // fight existing. The win test three lines below already
+            // argues (and tests) EQUALITY for the same reason: the song
+            // byte is a one-hot active-track code, not a bitfield. The
+            // milestone now matches it.
+            if !self.ganon_reached && song == Self::SONG_GANON {
+                acc.add("ganon_reached", self.ganon_reached_bonus);
+                self.ganon_reached = true;
+            }
+            // Terminal: Ganon dead (the monotonic $0672 flag) or the ending theme
+            // playing (Zelda rescued). Fire the jackpot once and end the episode.
+            // `song` is a one-hot active-track byte, so test the ending track by
+            // EQUALITY (not a bit-AND): the Level-9 ($20) and Ganon-fight ($02)
+            // tracks are distinct values that must never satisfy the win.
+            if !self.won && (ganon_defeated_byte != 0 || song == Self::SONG_ENDING) {
+                acc.add("win", self.win_bonus);
+                self.won = true;
+                done = true;
+            }
         }
 
         acc.add("time_penalty", self.time_penalty);
@@ -1075,12 +1313,17 @@ pub struct MarioReward {
     /// `forward` reward on NEW progress only — backtracking earns 0,
     /// not negative — which prevents the agent from learning "always
     /// press right out of fear of losing reward" and lets it back up
-    /// to time jumps. Reset on level transition + episode start.
+    /// to time jumps. Reset on LEVEL change (a new level restarts x
+    /// small; a same-level sub-area flip only pins it -- see the
+    /// 2026-12-17 note in compute) + episode start.
     max_x_visited: u32,
     /// Index of the next checkpoint not yet awarded this episode. We
     /// only fire each checkpoint once — once Mario has crossed
     /// `CHECKPOINTS[i].0`, the bonus is added and `next_checkpoint`
-    /// advances. Reset on episode start + level transition.
+    /// advances. Reset on episode start + LEVEL change (level identity
+    /// = world + displayed level; a same-level sub-area flip keeps the
+    /// cursor so a rung can't be re-paid -- see the 2026-12-17 note in
+    /// compute).
     next_checkpoint: usize,
     prev_lives: u8,
     prev_score: u64,
@@ -1142,8 +1385,9 @@ impl MarioReward {
     /// across the curriculum.
     ///
     /// `checkpoints_for(world, level)` returns the right table; the
-    /// `next_checkpoint` cursor is reset on every world/level
-    /// transition (already handled in `compute`).
+    /// `next_checkpoint` cursor is reset on every level-identity change
+    /// (world byte or displayed level; a same-level sub-area flip keeps
+    /// it -- see the 2026-12-17 note in `compute`).
     const LEVEL_1_1: &'static [(u32, f64)] = &[
         (350, 50.0),    // past first pipe
         (720, 100.0),   // past first pit
@@ -1460,6 +1704,13 @@ impl MarioReward {
         let world = ram[Self::RAM_WORLD];
         let level = ram[Self::RAM_LEVEL];
         let display_level = ram[Self::RAM_DISPLAY_LEVEL];
+        // Boot-frame latch (2026-12-17): captured BEFORE the first_step
+        // block consumes the flag. A warm start restored mid-death-
+        // animation ($000E == 0x0B) used to pay the full death penalty on
+        // the very first compute of the episode -- a death the agent did
+        // not earn in this episode. Detection on every later frame is
+        // unchanged.
+        let boot_frame = self.first_step;
 
         if self.first_step {
             self.prev_x = x;
@@ -1489,13 +1740,44 @@ impl MarioReward {
 
         if world != self.prev_world || level != self.prev_level {
             let world_incremented = world > self.prev_world;
+            // 2026-12-17 -- split the transition into NEW-LEVEL vs
+            // SAME-LEVEL sub-area. The level identity is (world,
+            // displayed level) = $075F + $075C; the area byte $0760 also
+            // flips for sub-areas of the SAME displayed level (1-1's
+            // underground coin room, 1-2's entrance->underground pair),
+            // and x restarts small inside those. The old unconditional
+            // `next_checkpoint = 0` re-armed the ladder on every such
+            // flip: entering 1-1's coin room at x~1630 and piping back
+            // out re-paid every 1-1 rung <= the return x (~+550 x
+            // checkpoint_scale per round trip, farmable). Now the cursor
+            // resets only on a level-identity change -- a new level where
+            // x restarts small, preserving the documented re-fire for
+            // 1-2+ -- and a sub-area flip keeps the cursor, so each rung
+            // pays at most once per episode per level. max_x_visited is
+            // pinned rather than clobbered on the sub-area leg so the
+            // round trip earns no forward either. Coherence assumption:
+            // $075C and $0760 land on the same transition frame, the
+            // same coherence the castle gate below already relies on
+            // (F52); if $075C lagged a frame the reset would heal on the
+            // next area change, since a sub-area entry re-seeds the scan
+            // at small x with the entrance tables empty or behind it.
+            let level_changed =
+                world != self.prev_world || display_level != self.prev_display_level;
             self.prev_x = x;
-            self.max_x_visited = x;
-            // Reset checkpoint cursor on every level transition so the
-            // bonuses re-fire on the new level. Without this, levels
-            // 1-2+ would never produce checkpoint signal because all
-            // were "consumed" during 1-1.
-            self.next_checkpoint = 0;
+            if level_changed {
+                self.max_x_visited = x;
+                // Reset checkpoint cursor on every level transition so
+                // the bonuses re-fire on the new level. Without this,
+                // levels 1-2+ would never produce checkpoint signal
+                // because all were "consumed" during 1-1.
+                self.next_checkpoint = 0;
+            } else {
+                // Same level, different sub-area: keep the cursor (no
+                // re-payment) and pin forward progress to the furthest x
+                // already reached -- the sub-area's small restarted x must
+                // not lower the bar.
+                self.max_x_visited = self.max_x_visited.max(x);
+            }
             // A LEGITIMATE castle clear = the world byte incremented AND Mario
             // was in an x-4 castle (display level $075C == 3). SMB castles end
             // with the axe/Bowser walk (no flagpole), so float_state never
@@ -1606,6 +1888,7 @@ impl MarioReward {
 
         let player_state = ram[Self::RAM_PLAYER_STATE];
         if !self.died
+            && !boot_frame
             && (player_state == Self::PLAYER_STATE_DYING
                 || player_state == Self::PLAYER_STATE_DEAD
                 || lives < self.prev_lives)
@@ -1722,6 +2005,13 @@ pub struct ContraReward {
     prev_weapon: u8,
     prev_lives: u8,
     max_screen: u8,
+    // 2026-12-17 audit (C7): high-water mark on the composite
+    // screen*256+x position, gating `forward` against oscillation
+    // re-earning. Initialized on the first step alongside max_screen.
+    max_pos: i32,
+    // 2026-12-17 audit (C7): weapon-upgrade rate gate, armed at u32::MAX
+    // (same pattern as ZeldaReward's steps_since_item_cycle).
+    steps_since_weapon_upgrade: u32,
     completed: bool,
     died: bool,
     first_step: bool,
@@ -1733,14 +2023,14 @@ impl ContraReward {
     // verified live, $0065 wraps 255->0 on every $0064 increment. WAS
     // 0x0031 (confirmed live: constant 0 across 2000 frames of varied
     // real play — the same dead byte configs/contra.yaml's solve.progress
-    // and ram_mapping.player_x were already independently corrected away
+    // and its player_x entry were already independently corrected away
     // from; this struct's own copy was never updated). Before this fix,
     // `forward` reduced to `screen_delta*256` — every within-screen
     // pixel of movement (the vast majority of real gameplay) scored zero
     // forward reward; only full-screen-boundary crossings counted.
     const RAM_PLAYER_X: usize = 0x0065;
     const RAM_SCREEN: usize = 0x0064;
-    // NOT the same "corrected" byte configs/contra.yaml's ram_mapping
+    // NOT the same "corrected" byte configs/contra.yaml's RAM table
     // uses (0x0090) — that byte was independently verified THIS SESSION
     // to free-run a 0->1->2 animation cycle even after lives hits 0,
     // making it unusable for death detection. Left at the historical
@@ -1752,6 +2042,11 @@ impl ContraReward {
     const SCORE_START: usize = 0x07E2;
     const SCORE_END: usize = 0x07E8;
     const DEAD_STATES: [u8; 2] = [0x01, 0x02];
+    // 2026-12-17 audit (C7): minimum agent-step interval between
+    // weapon_upgrade payments. 30 matches the house rate-gate cadence
+    // (ITEM_CYCLE_MIN_INTERVAL_STEPS); weapon pickups are rarer than
+    // item selections, so legitimate upgrades comfortably clear it.
+    const WEAPON_UPGRADE_MIN_INTERVAL_STEPS: u32 = 30;
 
     pub fn new(
         forward_weight: f64,
@@ -1778,6 +2073,8 @@ impl ContraReward {
             prev_weapon: 0,
             prev_lives: 0,
             max_screen: 0,
+            max_pos: 0,
+            steps_since_weapon_upgrade: u32::MAX,
             completed: false,
             died: false,
             first_step: true,
@@ -1790,6 +2087,8 @@ impl ContraReward {
         self.prev_weapon = 0;
         self.prev_lives = 0;
         self.max_screen = 0;
+        self.max_pos = 0;
+        self.steps_since_weapon_upgrade = u32::MAX;
         self.completed = false;
         self.died = false;
         self.first_step = true;
@@ -1816,16 +2115,28 @@ impl ContraReward {
             self.prev_weapon = weapon;
             self.prev_lives = lives;
             self.max_screen = screen;
+            self.max_pos = (screen as i32) * 256 + x as i32;
             self.first_step = false;
         }
 
         let mut acc = RewardAccum::new(want_breakdown);
         let mut done = false;
 
-        let forward = ((screen as i32 - self.prev_screen as i32) * 256
-            + (x as i32 - self.prev_x as i32))
-            .max(0) as f64;
+        // 2026-12-17 audit (C7): `forward` was a bare per-step delta
+        // (.max(0)) with no high-water gate, so right/left oscillation
+        // re-earned forward_weight (2.0) on EVERY rightward re-crossing,
+        // indefinitely. The screen_progress_bonus below was already
+        // high-water gated; forward now gates on the same idea over the
+        // composite screen*256+x position. Monotone within an episode
+        // (a death ends the episode, so no cross-respawn hazard), and
+        // the per-step delta is still what's paid -- only the re-crossing
+        // of already-paid ground no longer pays.
+        let pos = (screen as i32) * 256 + x as i32;
+        let forward = (pos - self.max_pos).max(0) as f64;
         acc.add("forward", self.forward_weight * forward);
+        if pos > self.max_pos {
+            self.max_pos = pos;
+        }
         self.prev_x = x;
         self.prev_screen = screen;
 
@@ -1854,8 +2165,21 @@ impl ContraReward {
         acc.add("score", self.score_weight * score_delta);
         self.prev_score = score;
 
-        if weapon != self.prev_weapon && weapon != 0 {
+        // 2026-12-17 audit (C7): weapon_upgrade fired on ANY change to a
+        // nonzero weapon, so repeated pickup/swap cycles each paid 5.0.
+        // Rate-gated now (same machinery as Zelda's item_cycle /
+        // heart_recovery gates): minimum interval between payments,
+        // under-payment direction -- a legitimate second upgrade more than
+        // a window later still pays, rapid swap cycling does not.
+        self.steps_since_weapon_upgrade = self
+            .steps_since_weapon_upgrade
+            .saturating_add(1);
+        if weapon != self.prev_weapon
+            && weapon != 0
+            && self.steps_since_weapon_upgrade >= Self::WEAPON_UPGRADE_MIN_INTERVAL_STEPS
+        {
             acc.add("weapon_upgrade", self.weapon_upgrade_bonus);
+            self.steps_since_weapon_upgrade = 0;
         }
         self.prev_weapon = weapon;
 
@@ -6618,17 +6942,426 @@ fn double_dragon_forward_is_high_water_not_farmable() {
     }
 
     #[test]
+    fn zelda_item_cycle_mash_pays_at_most_once_per_window() {
+        // 2026-12-17: item_cycle paid +0.5 on EVERY B-item change
+        // ($0656 != prev, both nonzero) with no direction or rate gate --
+        // select-mashing between two B items earned +0.5 per step,
+        // indefinitely. Now it pays only on a FORWARD (increasing)
+        // B-item change AND at most once per ITEM_CYCLE_MIN_INTERVAL_
+        // STEPS, so the mash 1<->2 pays on the first 1->2 step, goes
+        // quiet for the rest of the window, and never pays the 2->1 leg.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("motion".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        ram[0x0656] = 0x01; // B item A
+        let _ = r.compute(&ram, 0, false); // anchor
+        // Mash: 1 -> 2 -> 1 -> 2 ... every step.
+        let mut payments = 0;
+        let mut last_payment_step: i64 = -1000;
+        let mut first_step_paid = false;
+        for step in 0..60 {
+            ram[0x0656] = if step % 2 == 0 { 0x02 } else { 0x01 };
+            let o = r.compute(&ram, 0, false);
+            if (o.reward - 0.5).abs() < 1e-6 {
+                payments += 1;
+                assert!(
+                    step as i64 - last_payment_step >= 30,
+                    "item_cycle paid twice within the 30-step window \
+                     (steps {} and {})",
+                    last_payment_step,
+                    step
+                );
+                last_payment_step = step as i64;
+                if step == 0 {
+                    first_step_paid = true;
+                }
+            } else {
+                assert!(
+                    o.reward.abs() < 1e-6,
+                    "mash step {} must be silent (item_cycle is the only \
+                     live signal), got {}",
+                    step,
+                    o.reward
+                );
+            }
+        }
+        assert!(
+            first_step_paid,
+            "a legitimate forward cycle (1->2) must still pay +0.5"
+        );
+        assert!(
+            payments <= 2,
+            "60 mash steps must pay at most twice (once per window), got {}",
+            payments
+        );
+    }
+
+    #[test]
+    fn zelda_new_item_ignores_renewable_ammo_counters() {
+        // 2026-12-17 audit (Z2): $0658 (bombs) and $0659 (arrows) sit in
+        // the $0657..$0666 inventory window and are RENEWABLE ammo
+        // counters -- the 0->N "acquisition" shape re-fires on every
+        // buy/drop-replenish cycle (+80 per cycle in the tuned profile).
+        // They are masked out of new_item; the unmasked item bytes keep
+        // paying, and the ammo bytes keep paying their own item_used
+        // drain signal.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        ram[0x066F] = 0x33; // alive
+        ram[0x0670] = 0xFF;
+        let _ = r.compute(&ram, 0, false); // anchor: empty inventory
+        // Bombs appear "from nothing" -- the farmable acquisition shape.
+        ram[0x0658] = 4;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            o.reward.abs() < 1e-6,
+            "a bomb-counter 0->N must not pay new_item, got {}",
+            o.reward
+        );
+        // Drain (pays item_used, its own signal) then replenish:
+        // the replenish leg must NOT re-fire new_item.
+        ram[0x0658] = 0;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            (o.reward - 12.0).abs() < 1e-6,
+            "bomb drain must pay item_used only (4 x 3.0), got {}",
+            o.reward
+        );
+        ram[0x0658] = 4;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            o.reward.abs() < 1e-6,
+            "the replenish leg of an ammo cycle must not pay new_item, got {}",
+            o.reward
+        );
+        // Same for arrows.
+        ram[0x0659] = 30;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            o.reward.abs() < 1e-6,
+            "an arrow-counter 0->N must not pay new_item, got {}",
+            o.reward
+        );
+        // Control: a genuinely non-renewable item byte in the same window
+        // still pays new_item on first acquisition.
+        ram[0x065A] = 1;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            (o.reward - 25.0).abs() < 1e-6,
+            "an unmasked item byte's first acquisition must still pay \
+             new_item (25.0), got {}",
+            o.reward
+        );
+    }
+
+    #[test]
+    fn zelda_heart_recovery_mash_pays_at_most_once_per_window() {
+        // 2026-12-17 audit (Z3): heart_recovery paid per event with no
+        // rate gate, and heart drops from respawning enemies are
+        // renewable -- a fight/fade/collect mash farmed +20/heart in the
+        // tuned profile forever. Now at most one payment per
+        // HEART_RECOVERY_MIN_INTERVAL_STEPS, under-payment direction,
+        // and a single legitimate recovery still pays.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        ram[0x066F] = 0x33; // 3 of 3 hearts
+        ram[0x0670] = 0xFF;
+        let _ = r.compute(&ram, 0, false); // anchor
+        // Mash: 2 hearts <-> 3 hearts every step. Current hearts are the
+        // LOW nibble; toggling the high one would move max hearts and pay
+        // heart_container instead. The up-leg (0x32 -> 0x33) is the
+        // recovery event (+5.0 = weight 5 x 1 heart); the
+        // down-leg pays damage (-5.0), never recovery.
+        let mut payments = 0;
+        let mut last_payment_step: i64 = -1000;
+        let mut first_recovery_paid = false;
+        for step in 0..60 {
+            ram[0x066F] = if step % 2 == 0 { 0x32 } else { 0x33 };
+            let o = r.compute(&ram, 0, false);
+            if (o.reward - 5.0).abs() < 1e-6 {
+                payments += 1;
+                assert!(
+                    step as i64 - last_payment_step >= 30,
+                    "heart_recovery paid twice within the 30-step window \
+                     (steps {} and {})",
+                    last_payment_step,
+                    step
+                );
+                last_payment_step = step as i64;
+                if step == 1 {
+                    first_recovery_paid = true;
+                }
+            } else {
+                assert!(
+                    o.reward.abs() < 1e-6 || (o.reward + 5.0).abs() < 1e-6,
+                    "mash step {} must be damage-only (-5.0) or a gated \
+                     silent up-leg (0.0), got {}",
+                    step,
+                    o.reward
+                );
+            }
+        }
+        assert!(
+            first_recovery_paid,
+            "a single legitimate heart recovery must still pay +5.0"
+        );
+        assert!(
+            payments <= 2,
+            "60 mash steps must pay heart_recovery at most twice (once \
+             per window), got {}",
+            payments
+        );
+    }
+
+    #[test]
+    fn zelda_rupee_mash_pays_at_most_once_per_window() {
+        // 2026-12-17 audit (Z3): rupee_collected paid per event with no
+        // rate gate and screens respawn pickups on re-entry -- a
+        // leave-and-return walk farmed rupee_weight per event forever.
+        // Now at most one payment per RUPEE_MIN_INTERVAL_STEPS (10),
+        // under-payment direction, and a single legitimate pickup still
+        // pays.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        let _ = r.compute(&ram, 0, false); // anchor: 0 rupees
+        // Mash: 0 <-> 1 rupee every step. Only the up-leg (+2.0 = weight
+        // 2 x 1 rupee) is the pickup event; the down-leg pays nothing.
+        let mut payments = 0;
+        let mut last_payment_step: i64 = -1000;
+        let mut first_pickup_paid = false;
+        for step in 0..60 {
+            ram[0x066D] = if step % 2 == 0 { 1 } else { 0 };
+            let o = r.compute(&ram, 0, false);
+            if (o.reward - 2.0).abs() < 1e-6 {
+                payments += 1;
+                assert!(
+                    step as i64 - last_payment_step >= 10,
+                    "rupee paid twice within the 10-step window (steps {} \
+                     and {})",
+                    last_payment_step,
+                    step
+                );
+                last_payment_step = step as i64;
+                if step == 0 {
+                    first_pickup_paid = true;
+                }
+            } else {
+                assert!(
+                    o.reward.abs() < 1e-6,
+                    "rupee down-step {} must be silent, got {}",
+                    step,
+                    o.reward
+                );
+            }
+        }
+        assert!(
+            first_pickup_paid,
+            "a single legitimate rupee pickup must still pay +2.0"
+        );
+        assert!(
+            payments == 6,
+            "60 mash steps must pay exactly 6 rupee pickups (steps \
+             0,10,20,30,40,50), got {}",
+            payments
+        );
+    }
+
+    #[test]
+    fn zelda_ganon_reached_requires_exact_one_hot_track() {
+        // 2026-12-17 audit (Z6): the milestone bit-ANDed the one-hot
+        // song byte, so any track code sharing the 0x02 bit (0x03 =
+        // Ganon-fight | bit0) paid +30000 (profile weight) without the
+        // Ganon fight existing. Equality is the one-hot argument the
+        // win test already makes three lines below.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        ram[0x066F] = 0x33; // alive
+        ram[0x0670] = 0xFF;
+        let _ = r.compute(&ram, 0, false); // anchor (boot frame)
+        // A track code SHARING the Ganon-fight bit must not pay.
+        ram[0x0609] = 0x03;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            o.reward.abs() < 1e-6,
+            "a bit-sharing track code (0x03) must not pay ganon_reached, \
+             got {}",
+            o.reward
+        );
+        assert!(
+            !r.episode_success(),
+            "a bit-sharing track code must not latch the milestone"
+        );
+        // Positive control: the exact Ganon-fight track still pays.
+        ram[0x0609] = 0x02;
+        let o = r.compute(&ram, 0, false);
+        assert!(
+            (o.reward - 5000.0).abs() < 1e-6,
+            "the exact Ganon-fight track (0x02) must pay ganon_reached \
+             (5000.0), got {}",
+            o.reward
+        );
+        assert!(
+            !r.episode_success(),
+            "reaching the Ganon fight is a milestone, not the win"
+        );
+    }
+
+    #[test]
+    fn zelda_warm_start_milestone_back_catalog_pays_nothing_on_boot_frame() {
+        // 2026-12-17 audit (Z10), mirroring
+        // mario_warm_start_mid_death_pays_nothing_on_boot_frame: Zelda
+        // had NO boot-frame suppression, so a CONTINUE-menu warm start
+        // restoring a mid-game state lump-paid the whole milestone
+        // back-catalog on the first post-restore step. Now the boot
+        // frame latches already-true milestones SILENTLY (skipped, never
+        // paid -- Mario's checkpoint-cursor semantics); milestones
+        // reached through play still pay.
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        weights.insert("stagnation".to_string(), 0.0);
+        // Zeroed so the pins below isolate the MILESTONE lump: with the
+        // default weight, the 0x0671 byte would also carry the separate
+        // per-piece triforce signal (8 x 50), which is not what this
+        // test is about.
+        weights.insert("triforce_piece".to_string(), 0.0);
+        let mut r = build_reward("zelda", &weights).unwrap();
+        let mut ram = zram();
+        // Restored mid-game: alive, all 8 fragments, already inside
+        // Level 9, Ganon-fight theme playing, Ganon still alive.
+        ram[0x066F] = 0x33;
+        ram[0x0670] = 0xFF;
+        ram[0x0671] = 0xFF;
+        ram[0x0010] = 9;
+        ram[0x0609] = 0x02;
+        let boot = r.compute(&ram, 0, false);
+        assert!(
+            !boot.done && boot.reward.abs() < 1e-6,
+            "the boot frame must not lump-pay the milestone back-catalog \
+             or end the episode, got reward={} done={}",
+            boot.reward,
+            boot.done
+        );
+        // The silently-latched milestones must stay latched: later
+        // no-change steps pay nothing either.
+        for _ in 0..3 {
+            let o = r.compute(&ram, 0, false);
+            assert!(
+                o.reward.abs() < 1e-6,
+                "post-boot steps must not re-fire the skipped milestones, \
+                 got {}",
+                o.reward
+            );
+        }
+        // A real death after the warm start still pays exactly once
+        // (the death gate itself is anchored-safe on the boot frame;
+        // this pins that the latch did not weaken later detection).
+        // The step also carries the 3-heart damage delta (-15), so the
+        // total is negative; what matters is done and no second payment.
+        ram[0x066F] = 0x30; // current hearts (low nibble) -> 0
+        ram[0x0670] = 0x00; // partial heart drains -> dead
+        let dead = r.compute(&ram, 0, false);
+        assert!(
+            dead.done && dead.reward < 0.0,
+            "a real death after a warm start must pay the penalty and \
+             end the episode, got reward={} done={}",
+            dead.reward,
+            dead.done
+        );
+        let after = r.compute(&ram, 0, false);
+        assert!(
+            after.reward.abs() < 1e-6,
+            "the died latch must prevent a second penalty, got {}",
+            after.reward
+        );
+        // Positive control on a FRESH instance: the same milestone bytes
+        // reached through play (written after the boot frame) pay.
+        let mut r2 = build_reward("zelda", &weights).unwrap();
+        let mut ram2 = zram();
+        ram2[0x066F] = 0x33;
+        ram2[0x0670] = 0xFF;
+        let _ = r2.compute(&ram2, 0, false); // boot: nothing satisfied
+        ram2[0x0671] = 0xFF;
+        ram2[0x0010] = 9;
+        ram2[0x0609] = 0x02;
+        let played = r2.compute(&ram2, 0, false);
+        assert!(
+            (played.reward - (3000.0 + 5000.0 + 5000.0 + 15.0)).abs() < 1e-6,
+            "milestones reached through play must pay in full \
+             (3000 all_fragments + 5000 level9_enter + 5000 ganon_reached \
+             + 15 dungeon_enter), got {}",
+            played.reward
+        );
+    }
+
+    #[test]
     fn mario_death_once_only() {
-        let weights = HashMap::new();
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
         let mut r = build_reward("mario", &weights).unwrap();
         let mut ram = zram();
-        ram[0x000E] = 0x0B; // dying state
         ram[0x075A] = 1;
+        let _ = r.compute(&ram, 0, false); // live first frame anchors baselines
+        ram[0x000E] = 0x0B; // dying state
         let o1 = r.compute(&ram, 0, false);
         assert!(o1.done);
         let o2 = r.compute(&ram, 0, false);
         // second step should NOT re-apply -15 death penalty (guarded by died flag)
         assert!(o2.reward > o1.reward);
+    }
+
+    #[test]
+    fn mario_warm_start_mid_death_pays_nothing_on_boot_frame() {
+        // 2026-12-17: a warm start restored mid-death-animation
+        // ($000E == 0x0B) paid the full death penalty on the boot frame --
+        // a death the agent did not earn in this episode. The death check
+        // now skips the boot frame only; detection on later frames is
+        // unchanged, so a death reached through normal play still pays
+        // exactly once (pinned by mario_death_once_only).
+        let mut weights = HashMap::new();
+        weights.insert("time_penalty".to_string(), 0.0);
+        let mut r = build_reward("mario", &weights).unwrap();
+        let mut ram = zram();
+        ram[0x000E] = 0x0B; // restored mid-death-animation
+        ram[0x075A] = 1;
+        let boot = r.compute(&ram, 0, false);
+        assert!(
+            !boot.done && boot.reward.abs() < 1e-6,
+            "boot frame must not pay a death penalty or end the episode, \
+             got reward={} done={}",
+            boot.reward,
+            boot.done
+        );
+        // A death on a LATER frame, reached through play, pays exactly once.
+        ram[0x000E] = 0x00; // back alive
+        let _ = r.compute(&ram, 0, false);
+        ram[0x000E] = 0x0B; // dies for real
+        let dead = r.compute(&ram, 0, false);
+        assert!(
+            dead.done && (dead.reward + 15.0).abs() < 1e-6,
+            "a real death must pay -15 exactly once, got reward={} done={}",
+            dead.reward,
+            dead.done
+        );
+        let after = r.compute(&ram, 0, false);
+        assert!(
+            after.reward > dead.reward,
+            "the died latch must prevent a second penalty"
+        );
     }
 
     #[test]
@@ -6847,6 +7580,123 @@ fn double_dragon_forward_is_high_water_not_farmable() {
              re-fire from x=400 (+50); cursor reset failed if this is 0. \
              got {}",
             after_transition.reward
+        );
+    }
+
+    #[test]
+    fn smb_coin_room_round_trip_does_not_repay_checkpoints() {
+        // 2026-12-17: the transition handler reset the checkpoint cursor
+        // on ANY (world, area) byte change. 1-1's underground coin room
+        // flips $0760 while $075C (displayed level) still reads 1-1 and x
+        // restarts small inside, so piping out and back re-paid every
+        // 1-1 rung <= the return x (~+550 x checkpoint_scale per round
+        // trip, farmable). The fix scopes the cursor reset to the level
+        // identity ($075F + $075C): same level, different sub-area ->
+        // the cursor (and the forward max) survive the trip.
+        let mut weights = HashMap::new();
+        weights.insert("checkpoint_scale".to_string(), 1.0);
+        weights.insert("forward_progress".to_string(), 0.0);
+        weights.insert("time_penalty".to_string(), 0.0);
+        let mut r = build_reward("mario", &weights).unwrap();
+        let mut ram = zram();
+        // 1-1 main (area 0, display level 0). Seed at x=0.
+        ram[0x075F] = 0;
+        ram[0x075C] = 0;
+        ram[0x0760] = 0;
+        ram[0x006D] = 0;
+        ram[0x0086] = 0x00;
+        let _ = r.compute(&ram, 0, false);
+        // Run right to x=1716: the cursor walk pays the 350/720/1100/1640
+        // rungs in this one step (+550).
+        ram[0x006D] = 6;
+        ram[0x0086] = 0xB4; // x = 6*256 + 180 = 1716
+        let run = r.compute(&ram, 0, false);
+        assert!(
+            (run.reward - 550.0).abs() < 1e-6,
+            "forward 1-1 play must pay the first four rungs (+550), got {}",
+            run.reward
+        );
+        // Drop into the coin room: $0760 flips, x restarts small, the
+        // displayed level is UNCHANGED. The cursor must survive.
+        ram[0x0760] = 0x02; // sub-area table
+        ram[0x006D] = 0;
+        ram[0x0086] = 0x20; // x=32 inside the coin room
+        let in_room = r.compute(&ram, 0, false);
+        assert!(
+            in_room.reward.abs() < 1e-6,
+            "entering the 1-1 coin room must pay nothing (cursor kept, x \
+             below the next rung), got {}",
+            in_room.reward
+        );
+        // Pipe back out into 1-1 main just past the entrance: the old
+        // code re-paid 350+720+1100+1640 here; the fix pays nothing.
+        ram[0x0760] = 0;
+        ram[0x006D] = 6;
+        ram[0x0086] = 0xC8; // x = 6*256 + 200 = 1736
+        let back = r.compute(&ram, 0, false);
+        assert!(
+            back.reward.abs() < 1e-6,
+            "returning to 1-1 past already-paid rungs must NOT re-pay \
+             them, got {}",
+            back.reward
+        );
+    }
+
+    #[test]
+    fn smb_new_level_still_resets_checkpoint_cursor() {
+        // The other half of the 2026-12-17 level-scoping fix: a genuine
+        // level-identity change must STILL reset the cursor so 1-2+ ever
+        // produce checkpoint signal. Both identity legs are pinned -- the
+        // world byte changing (1-1 -> 2-1) and the displayed level
+        // changing with the world byte held (2-1 -> 2-2).
+        let mut weights = HashMap::new();
+        weights.insert("checkpoint_scale".to_string(), 1.0);
+        weights.insert("forward_progress".to_string(), 0.0);
+        weights.insert("time_penalty".to_string(), 0.0);
+        let mut r = build_reward("mario", &weights).unwrap();
+        let mut ram = zram();
+        // 1-1: pay rungs up to x=1716 (cursor parked at rung 4).
+        ram[0x075F] = 0;
+        ram[0x075C] = 0;
+        ram[0x0760] = 0;
+        ram[0x006D] = 0;
+        ram[0x0086] = 0x00;
+        let _ = r.compute(&ram, 0, false);
+        ram[0x006D] = 6;
+        ram[0x0086] = 0xB4; // x=1716 -> +550
+        let _ = r.compute(&ram, 0, false);
+        // New level via the WORLD byte (1-1 -> 2-1), x restarts small.
+        ram[0x075F] = 1;
+        ram[0x0760] = 0;
+        ram[0x006D] = 0;
+        ram[0x0086] = 0x10; // x=16
+        let _ = r.compute(&ram, 0, false);
+        // Cross 2-1's first rung (x=400): must fire (+50) -- proof the
+        // cursor reset on the level change.
+        ram[0x006D] = 1;
+        ram[0x0086] = 0x90; // x=400
+        let second = r.compute(&ram, 0, false);
+        assert!(
+            (second.reward - 50.0).abs() < 1e-6,
+            "a NEW level must re-arm the ladder (2-1's +50 at x=400), \
+             got {}",
+            second.reward
+        );
+        // New level via the DISPLAYED-LEVEL byte (2-1 -> 2-2, world byte
+        // held at 1): also a level-identity change, also resets.
+        ram[0x075C] = 1;
+        ram[0x0760] = 2;
+        ram[0x006D] = 0;
+        ram[0x0086] = 0x10;
+        let _ = r.compute(&ram, 0, false);
+        ram[0x006D] = 1;
+        ram[0x0086] = 0x00; // x=256 -> GENERIC_LADDER[0] = +40
+        let third = r.compute(&ram, 0, false);
+        assert!(
+            (third.reward - 40.0).abs() < 1e-6,
+            "a displayed-level change (2-1 -> 2-2) must reset the cursor \
+             too (generic +40 at x=256), got {}",
+            third.reward
         );
     }
 

@@ -233,15 +233,38 @@ def test_load_progress_segments_ignores_blank_lines(tmp_path):
 
 def test_record_from_json_tolerates_fields_added_over_time():
     """stall_flat_windows landed 2026-08-06; max_room/doors only appear
-    when those arms are on; best_sol_actions is null before a solve."""
+    when those arms are on; best_sol_actions is null before a solve.
+
+    An ABSENT field parses as None, not 0 (repairs 2026-12-17): absent
+    is unmeasured, zero is measured. A fabricated 0 used to silently
+    disarm FROZEN_WINDOWS_MAX on pre-2026-08-06 telemetry.
+    """
     old = record_from_json({"elapsed_s": 60, "cells": 3354, "steps": 134310,
                             "max_area": 0, "max_gx_in_max_area": 751,
                             "max_sect": 0, "solutions": 0,
                             "best_sol_actions": None, "sps": 2238})
-    assert old.stall_flat_windows == 0
+    assert old.stall_flat_windows is None
     assert old.max_room == 0 and old.doors == 0
     assert old.c_local is None
     assert old.solutions == 0
+
+
+def test_record_from_json_distinguishes_absent_from_measured_zero():
+    """A genuine `"stall_flat_windows": 0` stays 0; an absent one is None.
+
+    Only the measured zero may satisfy (or fail) a numeric gate; the
+    unmeasured absent value must reach the verdict as a named gap.
+    """
+    assert record_from_json(
+        {"elapsed_s": 1, "cells": 1, "steps": 1,
+         "stall_flat_windows": 0}).stall_flat_windows == 0
+    assert record_from_json(
+        {"elapsed_s": 1, "cells": 1, "steps": 1}).stall_flat_windows is None
+    assert record_from_json(
+        {"elapsed_s": 1, "cells": 1, "steps": 1,
+         "solutions": 0}).solutions == 0
+    assert record_from_json(
+        {"elapsed_s": 1, "cells": 1, "steps": 1}).solutions is None
 
 
 def test_record_from_json_still_parses_doors_after_it_stopped_counting():
@@ -740,15 +763,18 @@ def test_a_c_local_series_below_the_floor_is_key_blind_either_way():
         _series_tel("plateaued", peak=16)).reasons[-1]
 
 
-def test_a_tiny_c_local_proves_the_span_guard_would_have_fired():
+def test_a_tiny_c_local_is_the_sub_floor_region_of_the_series_guard():
     """`c_local` counts (area, y_band, gx_bucket) triples and
-    `spatial_span` counts gx buckets inside the deepest area, so
-    spatial_span <= c_local always. Below SPATIAL_SPAN_MIN the series
-    alone therefore PROVES the archive path's guard, rather than
-    merely agreeing with a separately calibrated floor."""
+    `spatial_span` counts gx buckets inside the deepest area, so when
+    both are read from the SAME snapshot spatial_span <= c_local holds.
+    But they never are here: the archive is a flush-time cross-section
+    and the series is the last progress line (repairs 2026-12-17), so a
+    tiny series does not PROVE anything about an archive it has never
+    met. What it is: a reading below SPATIAL_SPAN_MIN on the series
+    quantity, deep in the region both floors agree is degenerate."""
     v = gated_wall_verdict(_series_tel("plateaued", peak=4))
     assert v.wall_class is WallClass.KEY_BLIND
-    assert "PROVES spatial_span is degenerate" in v.reasons[-1]
+    assert "spatial projection is degenerate" in v.reasons[-1]
 
 
 def test_a_climbing_c_local_series_is_the_one_affirmative_reading_left():
@@ -1302,12 +1328,19 @@ def test_missing_telemetry_names_the_runtime_gaps():
 #: operator-read between sessions.
 _TAXONOMY_PURE_READER = "scripts/go_explore_solve.py"
 
+#: The stall-diagnosis files. The first imports the module to label a
+#: bundle; the other two only name it in comments, next to a class of the
+#: same name that they keep separate.
+_FORGE_NAMERS = {"src/training/diagnosis_bundle.py",
+                 "src/forge/bundle.py", "src/forge/registry.py"}
+
 
 def test_module_is_not_wired_into_any_runtime_dispatch():
     """Self-arming is a later decision (D2 verdict), and after the strike
     there is nothing to arm. Nothing outside tests and docs may import
-    this module, with exactly one exception: the gate-opener arm's pure
-    `boundary_axis_profile` read (taxonomy KEYED, never taxonomy-WIRED —
+    this module, with two exceptions. `_FORGE_NAMERS` mention it or read
+    it to write a diagnosis for a person, and start nothing from it. The
+    other is the gate-opener arm's pure `boundary_axis_profile` read (taxonomy KEYED, never taxonomy-WIRED:
     the companion test below pins how narrow that exception is).
     """
     importers = []
@@ -1319,7 +1352,7 @@ def test_module_is_not_wired_into_any_runtime_dispatch():
             if path.name == "wall_taxonomy.py":
                 continue
             rel = str(path.relative_to(REPO))
-            if rel == _TAXONOMY_PURE_READER:
+            if rel == _TAXONOMY_PURE_READER or rel in _FORGE_NAMERS:
                 continue
             if "wall_taxonomy" in path.read_text(errors="ignore"):
                 importers.append(rel)

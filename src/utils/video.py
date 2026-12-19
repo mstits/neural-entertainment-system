@@ -29,6 +29,7 @@ class VideoWriter:
         self._writer = None
         self._frames_written = 0
         self._enabled = True
+        self._close_error: Optional[Exception] = None
 
     def _lazy_init(self, frame_shape: tuple[int, int, int]) -> None:
         if self._writer is not None or not self._enabled:
@@ -66,8 +67,15 @@ class VideoWriter:
         if self._writer is not None:
             try:
                 self._writer.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                # A failed final flush leaves a truncated, unplayable
+                # MP4 while `_frames_written` still reports success --
+                # the same silence `write()` refuses to keep, so this
+                # warns and records the failure on the object for any
+                # caller that wants to check.
+                log.warning("video close failed, MP4 at %s may be "
+                            "truncated/unplayable: %s", self.path, exc)
+                self._close_error = exc
             self._writer = None
 
     def __enter__(self) -> "VideoWriter":
@@ -79,3 +87,9 @@ class VideoWriter:
     @property
     def frames_written(self) -> int:
         return self._frames_written
+
+    @property
+    def close_error(self) -> Optional[Exception]:
+        """The exception close() swallowed, if the final MP4 flush
+        failed -- None on a clean close."""
+        return self._close_error

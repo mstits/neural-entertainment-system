@@ -13,7 +13,27 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import nes_core
-from src.emulation.parallel_pool import ParallelPool
+
+# (2026-12-17) The entire file exercises src/emulation/parallel_pool
+# (ParallelPool + env_spec), which never existed in this repo's git
+# history -- the import below fails with ModuleNotFoundError, so the
+# test has been dead on arrival since it was committed. Kept as
+# historical reference for the NCST state-file handoff it was meant to
+# verify (now covered against the real Rust pool via
+# src/emulation/rust_pool_adapter.py); skipped wholesale under pytest
+# so it stops failing collection. Remove once the NCST-through-pool
+# path has a live test.
+try:
+    from src.emulation.parallel_pool import ParallelPool  # type: ignore[no-redef]
+except ModuleNotFoundError as _exc:
+    import pytest
+
+    pytest.skip(
+        "targets src/emulation/parallel_pool (ParallelPool + "
+        "FakeNESEnvironment-style env_spec machinery), which was never "
+        "committed -- the whole file tests the missing module",
+        allow_module_level=True,
+    )
 
 
 def main() -> None:

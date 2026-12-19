@@ -21,8 +21,12 @@ uniform. A warm start that changed the primitive distribution would be
 confounded before the first update.
 
 Training integration (semi-MDP GAE, per-decision log-probs) follows the
-v22 consultation; this module already records everything that update
-needs: which steps were decisions, the pair chosen, and its log-prob.
+v22 consultation; this module records everything that update needs:
+which steps were decisions, the pair chosen, and its log-prob. (2026-12-17
+audit correction of the earlier overclaim: the SYSTEM's update path does
+NOT consume `step()`'s record -- the trainer's rollout loop keeps its own
+decision/pair/log-prob record and the update reads that. `step()`'s
+record is currently unconsumed at runtime and is kept for tests.)
 """
 from __future__ import annotations
 
@@ -37,6 +41,11 @@ DEFAULT_DURATIONS = (1, 2, 4)
 # The committed primitive's exposed logit margin. Large enough that both
 # greedy and sampled harness selection follow the commitment; finite so
 # nothing NaNs — the exact lesson of the Phase-3 -inf defect.
+# 2026-12-17 audit: UNMEASURED GATING CONSTANT -- 30.0 has no config
+# surface and no shipped measurement behind it; it single-handedly
+# determines whether BOTH greedy and sampled harness selection follow
+# the commitment during eval. A smaller value lets sampling drift off
+# the committed primitive; nothing in the repo justifies 30 vs 15 vs 60.
 COMMIT_LOGIT = 30.0
 
 
@@ -126,6 +135,11 @@ class CommitmentPolicy(nn.Module):
         prim_logits.scatter_(1, prim.unsqueeze(1), COMMIT_LOGIT)
         new_state.remaining = new_state.remaining - 1
 
+        # 2026-12-17 audit: this record currently has ZERO runtime
+        # consumers -- the trainer's rollout loop keeps its own
+        # decision/pair/log-prob record and the update reads that (see
+        # the module docstring). Kept for tests; do not delete without
+        # checking test_commitment_policy.py.
         record = {"decision": deciding, "pair": pair, "log_prob": log_prob,
                   "pair_logits": pair_logits}
         return prim_logits, values, new_state, record

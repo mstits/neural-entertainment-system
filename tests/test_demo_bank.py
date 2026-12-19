@@ -83,3 +83,34 @@ def test_from_npz_loads_valid_files(tmp_path):
 
     assert bank.n == 8
     assert bank.obs.shape == (8, 4)
+
+
+def test_from_npz_raises_on_non_int8_obs(tmp_path):
+    """F9b (2026-12-17): the docstring contract says obs rows are int8
+    tile features (signed [-128, 127]) but the dtype was never checked --
+    a uint8 (0..255) or float bank loaded without complaint anchors the
+    DQfD loss on an input distribution the policy never sees at
+    runtime."""
+    bad = tmp_path / "uint8_bank.npz"
+    obs = np.random.randint(0, 255, size=(8, 4), dtype=np.uint8)
+    act = np.zeros(8, dtype=np.int64)
+    np.savez(str(bad), obs_0=obs, act_0=act)
+
+    with pytest.raises(ValueError) as exc:
+        DemoBank.from_npz([str(bad)], feature_dim=4, num_actions=4,
+                           device=torch.device("cpu"))
+
+    msg = str(exc.value)
+    assert "uint8" in msg and "int8" in msg
+    assert str(bad) in msg
+
+
+def test_from_npz_raises_on_float_obs(tmp_path):
+    bad = tmp_path / "float_bank.npz"
+    obs = np.random.rand(8, 4).astype(np.float32)
+    act = np.zeros(8, dtype=np.int64)
+    np.savez(str(bad), obs_0=obs, act_0=act)
+
+    with pytest.raises(ValueError, match="float32"):
+        DemoBank.from_npz([str(bad)], feature_dim=4, num_actions=4,
+                           device=torch.device("cpu"))

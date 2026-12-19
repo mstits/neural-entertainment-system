@@ -241,7 +241,7 @@ def test_batched_gae_bootstraps_value_on_truncation() -> None:
 def test_failed_restart_drops_rung_provenance() -> None:
     src = _trainer_source()
     load = src.index("self.pool.load_worker_state(i, _restart_bytes)")
-    handler = src[load:load + 1200]
+    handler = src[load:src.index("# Stage 0, no start bytes", load)]
     assert "except Exception:" in handler
     assert "_bwd_env_src[i] = -1" in handler, (
         "the except path must reset the env's rung provenance, or the "

@@ -37,6 +37,7 @@ Keyboard mapping:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -89,6 +90,15 @@ else:
     print("[playwindow] backend=nes_core (set NES_PY_BACKEND=1 for nes-py)",
           file=__import__("sys").stderr, flush=True)
 
+# Machine-readable backend name, stamped into tape/start-state
+# provenance sidecars on save (see src/training/tape_provenance.py,
+# 2026-12-17 H2) so a nes-py-recorded tape replayed through nes_core
+# can be named at consumption time instead of silently diverging.
+if _os.environ.get("NES_PY_BACKEND") == "1":
+    _BACKEND_NAME = "nes-py"
+else:
+    _BACKEND_NAME = "nes_core"
+
 
 # Qt key -> NES button bitmask
 _KEYMAP = {
@@ -100,7 +110,15 @@ _KEYMAP = {
     Qt.Key.Key_X: BUTTON_B,
     Qt.Key.Key_Return: BUTTON_START,
     Qt.Key.Key_Enter: BUTTON_START,
-    Qt.Key.Key_Shift: BUTTON_SELECT,  # right shift on macOS reports as Shift
+    # L6 (2026-12-17): BOTH physical shift keys land here as Key_Shift
+    # on macOS (observed, original comment receipt: "right shift on
+    # macOS reports as Shift"), so both drive SELECT. Qt does define
+    # Key_ShiftRight, but binding only it would leave left-shift users
+    # with no Select at all whenever macOS still reports Key_Shift --
+    # the ambiguity is documented rather than resolved because we have
+    # no measured basis that Key_ShiftRight is reliably delivered on
+    # this macOS + Qt 6.11 combination.
+    Qt.Key.Key_Shift: BUTTON_SELECT,
 }
 
 _KEYMAP_HELP = (
@@ -139,7 +157,10 @@ class PlayWindow(QMainWindow):
         # convention: one action byte, N emulator frames. With a
         # start_state_path the env boots at that save-state (e.g. drop
         # straight into 1-4 to record a focused demo of just that level);
-        # reset() restores to it rather than cold-booting (verified).
+        # reset() restores to it rather than cold-booting (verified on the
+        # nes_core backend only). The nes-py backend cannot load
+        # savestates and refuses at construction
+        # (src/emulation/nespy_adapter.py).
         self._recorder = TapeRecorder(frame_skip=frame_skip, player=player)
         if start_state_path:
             self.env = _NESEnvironment(rom_path=rom_path, frame_skip=frame_skip,
@@ -274,7 +295,7 @@ class PlayWindow(QMainWindow):
             try:
                 self._trace_fh = open("/tmp/playwindow_trace.txt", "w")
                 self._trace_fh.write(
-                    "# frame mask $10 $11 $84 $70 $86 $CE $1D $657 $770 $772\n"
+                    "# frame mask $10 $11 $84 $70 $86 $CE $1D $770 $772\n"
                 )
             except OSError:
                 self._trace_fh = None
@@ -284,7 +305,7 @@ class PlayWindow(QMainWindow):
                 self._trace_fh.write(
                     f"{frame_index:>6d} {self._current_mask:02X} "
                     f"{r[0x10]:02X} {r[0x11]:02X} {r[0x84]:02X} {r[0x70]:02X} "
-                    f"{r[0x86]:02X} {r[0xCE]:02X} {r[0x1D]:02X} {r[0x657]:02X} "
+                    f"{r[0x86]:02X} {r[0xCE]:02X} {r[0x1D]:02X} "
                     f"{r[0x770]:02X} {r[0x772]:02X}\n"
                 )
                 if frame_index % 60 == 0:
@@ -309,6 +330,18 @@ class PlayWindow(QMainWindow):
             f"recording: {len(self._recorded)} frames "
             f"({len(self._recorded) / 60:.1f}s)"
         )
+        # M6 (2026-12-17), documented rather than "fixed": this
+        # auto-pause only ever fires on the nes-py backend. nes_core's
+        # NESEnvironment.done is a field that step() merely reads back --
+        # it is initialised false (python.rs lines 361/732/980) and
+        # NOTHING in the core ever sets it true, so under nes_core
+        # `done` is always False and the recording continues through
+        # the death animation until the user pauses. Deriving game-over
+        # from RAM here would need per-game dispatch (SMB $xxxx vs
+        # Zelda $xxxx), which this file deliberately has none of -- so
+        # the behaviour stays explicit: nes-py pauses at game over;
+        # nes_core records through death. Trim the tail after saving if
+        # you don't want the death frames in the tape.
         if done:
             self._paused = True
             self.pause_btn.setText("Resume (game over)")
@@ -384,6 +417,26 @@ class PlayWindow(QMainWindow):
         self._paused = not self._paused
         self.pause_btn.setText("Resume" if self._paused else "Pause")
 
+    @contextmanager
+    def _modal_dialog(self):
+        # M1 (2026-12-17): a modal dialog runs a nested event loop, and
+        # this window's ~60 fps QTimer keeps firing inside it -- each
+        # tick steps the emulator and appends `self._current_mask` to
+        # the recording, so a state/tape saved after the dialog was
+        # actually from dialog-CLOSE time, not keypress time. (The
+        # dialog doesn't stop gravity either -- focusOutEvent already
+        # clears the held-button mask -- but stopping the timer stops
+        # the recorded time base.) Stop the timer across the dialog
+        # and restart it only if it was running before.
+        was_running = self._timer.isActive()
+        if was_running:
+            self._timer.stop()
+        try:
+            yield
+        finally:
+            if was_running:
+                self._timer.start()
+
     def _save_state(self) -> None:
         if not self._recorded:
             self.status_label.setText("nothing recorded yet")
@@ -391,14 +444,15 @@ class PlayWindow(QMainWindow):
 
         from src.gui.file_dialogs import remembered_save
         default_name = Path(self._rom_path).stem + "_start.state.bin"
-        path = remembered_save(
-            self,
-            key="play_save_state",
-            title="Save start state",
-            default_filename=default_name,
-            file_filter="Start state (*.state.bin);;All files (*)",
-            default_dir=str(Path(self._rom_path).parent),
-        )
+        with self._modal_dialog():
+            path = remembered_save(
+                self,
+                key="play_save_state",
+                title="Save start state",
+                default_filename=default_name,
+                file_filter="Start state (*.state.bin);;All files (*)",
+                default_dir=str(Path(self._rom_path).parent),
+            )
         if not path:
             return
 
@@ -443,9 +497,27 @@ class PlayWindow(QMainWindow):
             except OSError:
                 pass
             return
-        self.status_label.setText(
-            f"saved: {Path(path).name} ({len(data)} frames)"
+        # Stamp provenance (2026-12-17 H2): which backend produced this
+        # state/tape, the ROM it belongs to, and whether it was made
+        # warm-started. Sidecar only -- the artifact bytes are untouched.
+        from src.training.tape_provenance import write_provenance
+        write_provenance(
+            path,
+            kind="start_state",
+            backend=_BACKEND_NAME,
+            rom_path=self._rom_path,
+            warm_start=self._start_state_path,
+            frame_count=len(self._recorded),
         )
+        # L1 (2026-12-17): the saved payload is only "frames" on the
+        # nes-py fallback (legacy action-replay tape). On nes_core it's
+        # a NCST state blob -- report bytes, not a fictitious frame
+        # count.
+        if hasattr(self.env, "save_state"):
+            unit = f"{len(data)} bytes (state)"
+        else:
+            unit = f"{len(data)} frames (action tape)"
+        self.status_label.setText(f"saved: {Path(path).name} ({unit})")
         self._saved_at_len = len(self._recorded)
 
     def _save_bc_tape(self) -> None:
@@ -461,14 +533,17 @@ class PlayWindow(QMainWindow):
 
         from src.gui.file_dialogs import remembered_save
         default_name = Path(self._rom_path).stem + ".bc_demo.state.bin"
-        path = remembered_save(
-            self,
-            key="play_save_bc_tape",
-            title="Save BC demo tape",
-            default_filename=default_name,
-            file_filter="BC demo tape (*.state.bin);;All files (*)",
-            default_dir=str(Path(self._rom_path).parent),
-        )
+        # Same M1 rule as _save_state: the timer must not step the
+        # emulator (and append frames) while the modal file dialog runs.
+        with self._modal_dialog():
+            path = remembered_save(
+                self,
+                key="play_save_bc_tape",
+                title="Save BC demo tape",
+                default_filename=default_name,
+                file_filter="BC demo tape (*.state.bin);;All files (*)",
+                default_dir=str(Path(self._rom_path).parent),
+            )
         if not path:
             return
 
@@ -492,6 +567,19 @@ class PlayWindow(QMainWindow):
             except OSError:
                 pass
             return
+        # Stamp provenance (2026-12-17 H2): backend + ROM + warm-start
+        # so build_dataset can refuse to replay this tape under the
+        # wrong boot state, and can name a nes-py↔nes_core mismatch.
+        # The tape bytes stay exactly one mask byte per frame.
+        from src.training.tape_provenance import write_provenance
+        write_provenance(
+            path,
+            kind="bc_tape",
+            backend=_BACKEND_NAME,
+            rom_path=self._rom_path,
+            warm_start=self._start_state_path,
+            frame_count=len(self._recorded),
+        )
         self.status_label.setText(
             f"saved BC tape: {Path(path).name} ({len(data)} frames)"
         )
@@ -542,17 +630,25 @@ class PlayWindow(QMainWindow):
                 | QMessageBox.StandardButton.Cancel
             )
             box.setDefaultButton(QMessageBox.StandardButton.Save)
-            choice = box.exec()
-            if choice == QMessageBox.StandardButton.Cancel:
-                event.ignore()
-                return
-            if choice == QMessageBox.StandardButton.Save:
-                self._save_state()
-                # If user cancelled the save dialog, abort the close
-                # too — better than silently dropping the recording.
-                if len(self._recorded) > getattr(self, "_saved_at_len", 0):
+            # M1 (2026-12-17): the prompt is modal; without stopping the
+            # timer the emulator keeps stepping (and the recording
+            # keeps growing) while the user decides, so the Save path
+            # below would snapshot dialog-CLOSE state, not keypress
+            # state. _save_state's own dialog is covered by the same
+            # manager. On Cancel the window stays open and the timer
+            # must come back.
+            with self._modal_dialog():
+                choice = box.exec()
+                if choice == QMessageBox.StandardButton.Cancel:
                     event.ignore()
                     return
+                if choice == QMessageBox.StandardButton.Save:
+                    self._save_state()
+                    # If user cancelled the save dialog, abort the close
+                    # too -- better than silently dropping the recording.
+                    if len(self._recorded) > getattr(self, "_saved_at_len", 0):
+                        event.ignore()
+                        return
         # Teardown must never raise out of closeEvent — that would abort
         # the app on window close. Each step is independently guarded.
         try:
@@ -568,6 +664,16 @@ class PlayWindow(QMainWindow):
             self._trace_fh = None
         try:
             self.env.close()
-        except Exception:
+        except AttributeError:
+            # L4 (2026-12-17): legacy env objects without close() --
+            # nothing to release, staying non-fatal is correct.
             pass
+        except Exception as exc:
+            # Real close failures (Rust pool drop, nes-py teardown) are
+            # worth seeing in the log, but must still never abort the
+            # window close on PyQt6.
+            import logging as _logging
+            _logging.getLogger(__name__).warning(
+                "play env close failed: %s: %s", type(exc).__name__, exc,
+            )
         super().closeEvent(event)

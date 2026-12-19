@@ -102,8 +102,17 @@ impl Mapper for Mapper3 {
             // incorrectly on carts with unequal PRG/CHR sizes
             // (Legend of Kage: 32 KB PRG / 16 KB CHR → bank 3 was
             // reachable even though only 2 CHR banks exist). Store
-            // the raw value; chr_address masks at fetch time.
-            self.chr_bank = value;
+            // the masked value; chr_address masks at fetch time.
+            //
+            // 2026-12-17 audit: CNROM bus conflict. The CHR bank
+            // register shares the data bus with the PRG ROM at the
+            // addressed location, so hardware latches the AND of the
+            // written value and the ROM byte (same mapper-2 pattern
+            // applied this session). The raw value was latched before;
+            // conflict-free writes (value AND rom == value, the common
+            // case with 0xFF ROM bytes) are unchanged.
+            let rom_byte = self.prg_peek_byte(address);
+            self.chr_bank = value & rom_byte;
         }
     }
 
@@ -122,6 +131,22 @@ impl Mapper for Mapper3 {
         // down the whole trainer on a single buggy write — silently
         // ignore instead, matching behaviour of other read-only CHR
         // mappers.
+        //
+        // 2026-12-17 audit: this silent write-drop is a documented gap,
+        // NOT an emulation of hardware -- it is correct only for
+        // CHR-RAM-homebrew CNROM-shaped carts. On a true CHR-ROM cart a
+        // PPU write is a physical no-op anyway, so the drop only mis-
+        // serves titles whose header misdeclares CHR size (i.e. CHR-RAM
+        // homebrew territory). Left as-is.
+        //
+        // 2026-12-18 (open item #12 follow-up): `Cartridge::chr_is_ram`
+        // now exists and could refine this -- accept the write only when
+        // `chr_is_ram` is set instead of dropping unconditionally --
+        // which would turn this from "drop for everyone" into
+        // "correct for both flavors". Behavior deliberately unchanged
+        // pending evidence that a CHR-RAM CNROM homebrew title in the
+        // library actually needs the writes; the drop direction
+        // (deny-when-unsure) stays the conservative one.
     }
 
     fn mirroring(&self) -> Mirroring {
@@ -155,20 +180,26 @@ mod tests {
     use super::*;
 
     fn test_cart(prg_16k_banks: u8, chr_8k_banks: u8) -> Cartridge {
-        Cartridge {
+        // 2026-12-17 audit: PRG is 0xFF-filled so CHR bank-select writes
+        // through $8000+ are bus-conflict-free (value & 0xFF == value) --
+        // the mapper-2 test discipline. The conflict itself is pinned by
+        // cnrom_bank_write_takes_bus_conflict_value below.
+        let mut cart = Cartridge {
             mapper: 3,
             sub_mapper: 0,
             mirroring: Mirroring::Horizontal,
             default_mirroring: Mirroring::Horizontal,
             prg_rom_num_banks: prg_16k_banks,
-            prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
+            prg_rom: vec![0xFF; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
             md5: String::new(),
-        }
+        };
+        cart
     }
 
     // Stamp byte 0 of every 8 KB CHR bank with a distinct marker.
@@ -203,6 +234,21 @@ mod tests {
         // 4 banks => 32 KB, mask 0x7FFF; 6*0x2000 & 0x7FFF = 0x4000 => bank 2.
         m.prg_write_byte(0x8000, 6);
         assert_eq!(m.chr_read_byte(0x0000), 0xC2);
+    }
+
+    // 2026-12-17 audit: the CNROM bank write ANDs the data bus with the
+    // PRG ROM byte at the addressed location. $8000 = 0x82 over a ROM
+    // byte 0xF0 latches 0x82 & 0xF0 = 0x80. (Conflict-free writes --
+    // rom byte 0xFF -- still latch the written value; every other test
+    // writes through the 0xFF fill.)
+    #[test]
+    fn cnrom_bank_write_takes_bus_conflict_value() {
+        let mut cart = test_cart(2, 4);
+        stamp_chr_banks(&mut cart);
+        cart.prg_rom[0] = 0xF0; // byte physically at $8000
+        let mut m = Mapper3::new(cart);
+        m.prg_write_byte(0x8000, 0x82);
+        assert_eq!(m.chr_bank, 0x80, "0x82 & 0xF0 must latch 0x80");
     }
 
     // 32 KB PRG maps linearly; reads below $8000 are open bus.

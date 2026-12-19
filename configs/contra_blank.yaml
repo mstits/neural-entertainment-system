@@ -137,7 +137,10 @@ reward_weights:
   # clear_screen: <unset → disabled>. Read vanilla_ppo_max_screen off a
   # run to find the real stage-1-end screen, then set it to arm the win.
   weapon_upgrade:   5.0     # getting a better weapon
-  enemy_kill:       1.5     # NOTE: not wired into ContraReward (score_delta is the kill proxy)
+  # enemy_kill removed 2026-12-17: it was never wired into ContraReward
+  # (score_delta is the kill proxy) and the fail-closed reward vocabulary
+  # (nes_core/src/python.rs) now rejects unknown keys -- leaving it here
+  # made every Contra profile load raise ValueError.
   death_penalty:   -25.0
   time_penalty:    -0.005
 
@@ -244,17 +247,14 @@ solve:
   #     cell. Owed a controlled A/B, not a silent swap.
   y: 0x031A
   level_key: []
-  # WIN-CONDITION: level_key is empty (coverage baseline — Contra has no
-  # clean stage counter), so without this a "clear" can never fire. The
-  # multi-modal confluence detector (clear_detect.StreamingConfluenceDetector)
-  # votes on two purely-RAM-derivable signals — a timer->score tally cadence
-  # and a position-reset-with-entity-wipe (a fresh room/level loading in) —
-  # and only fires when BOTH agree in the same rolling window, so an ordinary
-  # in-level score tick or scroll can't fake it. Untried on a real Contra
-  # clear to date; if it never fires, raise stride/window before assuming
-  # the signals don't apply to this game's actual level-transition RAM
-  # shape.
-  clear: {mode: confluence}
+  # No clear predicate. This profile used to declare `clear: {mode:
+  # confluence}`, which voted on `tally` and `coord` with both required.
+  # Neither signal's null fire-rate has ever been measured on this game,
+  # and an unmeasured signal casts no vote, so the hook could not fire.
+  # It was never seen to fire on a genuine clear either. Rearming it takes
+  # measured rates under solve.null_rates; a better route is to capture
+  # one clear and derive the predicate from that.
+  no_clear_predicate: "no witnessed clear exists for this game and the confluence signals' null fire-rates are unmeasured, so no predicate can be validated. `solutions: 0` here is a compile-time constant, never a search result."
   # RE-VERIFIED 2026-08-10: the 3-probe protocol independently re-derives
   # $0032 as the lives byte (start 2, decrements on death, churn 1.11) —
   # top-ranked of 4 candidates. This is the ONLY death signal actually

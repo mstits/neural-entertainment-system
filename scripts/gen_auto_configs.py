@@ -131,13 +131,18 @@ reward_weights:
   # Generic exploration profile. The Rust GenericReward auto-detects
   # which RAM bytes look like score counters (monotonically increasing
   # during a warmup window) and rewards positive deltas on those.
-  motion: 0.05
-  survival: 0.01
+  # 2026-12-18 (pool/FFI audit F2): keys renamed to the generic arm's
+  # fail-closed vocabulary names (motion→motion_weight,
+  # survival→survival_weight, score→score_weight) and
+  # activity_timeout_steps dropped (zelda-only, no generic mapping);
+  # values unchanged. The old names were silently inert under
+  # GenericReward and are now rejected by the vocabulary gate.
+  motion_weight: 0.05
+  survival_weight: 0.01
   time_penalty: -0.001
-  score: 1.0
+  score_weight: 1.0
   stuck_steps: 240
   warmup_steps: 600
-  activity_timeout_steps: 600
 
 # Default action space — covers all 8 buttons + common combos.
 # Trim per-game once you know what controls matter.

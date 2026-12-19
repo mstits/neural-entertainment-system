@@ -1,12 +1,23 @@
 // Namco 163 (mapper 19). Wide feature set — 8 KB × 4 PRG banks,
 // 1 KB × 12 CHR slots (8 pattern + 4 nametable), battery RAM,
-// scanline IRQ, and an 8-channel wavetable synth. Audio is left
-// as a follow-up; banking + IRQ are sufficient to boot the N163
-// catalog: Rolling Thunder, Mappy Land, Family Tennis, Warrior's
-// Legend, Famista '89, Dragon Buster II, etc.
+// scanline IRQ, and an 8-channel wavetable synth. The synth is
+// implemented in n163_audio.rs per docs/design/
+// expansion_audio_2026-12-18.md §2.1 (2026-12-18); banking + IRQ were
+// already sufficient to boot the N163 catalog: Rolling Thunder,
+// Mappy Land, Family Tennis, Warrior's Legend, Famista '89,
+// Dragon Buster II, etc.
+//
+// 2026-12-18 audio migration note (design §5.5 / risk #2): $4800-$4FFF
+// previously read as a constant 0 (audio deferred); it now returns the
+// N163 RAM byte at the $F800-latched address -- hardware-true readback.
+// That is a CPU-observable change. Before shipping beyond this tree,
+// trace the catalog ROM set for reads of $4800-$4FFF and confirm no
+// title depends on the old wrong-but-shipping 0-return (deferred to the
+// live session). The synth state travels in `mapper::StateExt`, so a blob
+// minted before it existed still loads and restores a silent chip.
 //
 // Register layout is address-sparse but falls into four groups:
-//   $4800-$4FFF: sound register data port (audio; deferred)
+//   $4800-$4FFF: sound register data port (N163 RAM read/write)
 //   $5000-$57FF: IRQ counter low 8 bits
 //   $5800-$5FFF: IRQ counter high 7 bits + enable
 //   $6000-$7FFF: optional PRG RAM (write protect via $F800)
@@ -27,7 +38,7 @@
 //   $F800-$FFFF: sound register select + PRG RAM protection
 
 use crate::cartridge::{self, Cartridge, Mirroring};
-use crate::mapper::{self, Mapper};
+use crate::mapper::{self, n163_audio::N163Audio, Mapper};
 
 use serde_derive::{Deserialize, Serialize};
 
@@ -44,6 +55,11 @@ pub struct Mapper19 {
     irq_pending: bool,
     prg_ram_protect: u8,
     sound_reg_addr: u8,
+    // 2026-12-18 (design §2.1): Namco 163 wavetable synth. The chip
+    // owns the $F800 address latch (incl. the bit-7 auto-increment
+    // flag); `sound_reg_addr` above predates it and keeps mirroring
+    // value & 0x7F for its original state-blob shape.
+    audio: N163Audio,
     prg_asm_window: Vec<u8>,
 }
 
@@ -58,6 +74,12 @@ pub struct State {
     pub irq_pending: bool,
     pub prg_ram_protect: u8,
     pub sound_reg_addr: u8,
+    /// Expansion-audio state. Skipped here and carried in
+    /// `mapper::StateExt`, because a field written in this positional
+    /// struct would break every blob minted before it existed. A blob
+    /// without the trailer restores a silent chip.
+    #[serde(skip)]
+    pub audio: N163Audio,
 }
 
 impl Mapper19 {
@@ -72,6 +94,7 @@ impl Mapper19 {
             irq_pending: false,
             prg_ram_protect: 0,
             sound_reg_addr: 0,
+            audio: N163Audio::new(),
             prg_asm_window: vec![0u8; 32 * 1024],
         };
         m.rebuild_asm_window();
@@ -109,7 +132,11 @@ impl Mapper19 {
 impl Mapper for Mapper19 {
     fn prg_peek_byte(&self, address: u16) -> u8 {
         match address {
-            0x4800..=0x4FFF => 0, // sound data read — audio deferred
+            // 2026-12-18 (design §2.1): data-port readback. CPU-
+            // observable change vs the old constant-0 stub -- gated on
+            // the live-session trace check (§5.5 / risk #2), see the
+            // header migration note.
+            0x4800..=0x4FFF => self.audio.read_data(),
             0x5000..=0x57FF => (self.irq_counter & 0xFF) as u8,
             0x5800..=0x5FFF => (((self.irq_counter >> 8) & 0x7F) as u8)
                 | if self.irq_enabled { 0x80 } else { 0 },
@@ -132,7 +159,10 @@ impl Mapper for Mapper19 {
 
     fn prg_write_byte(&mut self, address: u16, value: u8) {
         match address {
-            0x4800..=0x4FFF => { /* sound register data — deferred */ }
+            // 2026-12-18 (design §2.1): data-port write into the N163
+            // RAM at the $F800-latched address; auto-increments when
+            // the latch's bit 7 flag is set.
+            0x4800..=0x4FFF => self.audio.write_data(value),
             0x5000..=0x57FF => {
                 self.irq_counter = (self.irq_counter & 0xFF00) | value as u16;
                 self.irq_pending = false;
@@ -177,6 +207,11 @@ impl Mapper for Mapper19 {
             0xF800..=0xFFFF => {
                 self.sound_reg_addr = value & 0x7F;
                 self.prg_ram_protect = value >> 6;
+                // 2026-12-18 (design §2.1): the full byte also latches
+                // into the chip -- bit 7 is the data-port auto-increment
+                // flag, bits 0-6 the RAM address. The chip's latch is
+                // what $4800 reads/writes go through.
+                self.audio.write_address_latch(value);
             }
             _ => {}
         }
@@ -210,6 +245,11 @@ impl Mapper for Mapper19 {
         self.irq_pending = false;
         self.prg_ram_protect = 0;
         self.sound_reg_addr = 0;
+        // 2026-12-18 (design §2.1): the chip's RAM/latch are left as-is
+        // -- a console reset does not clear cartridge RAM, and the next
+        // $F800 write re-syncs both latches. Zeroed-RAM power-on
+        // silence is covered by N163Audio::default for fresh
+        // construction and legacy savestate restore.
         self.cartridge.mirroring = self.cartridge.default_mirroring;
         self.rebuild_asm_window();
     }
@@ -218,19 +258,39 @@ impl Mapper for Mapper19 {
         if !self.irq_enabled {
             return;
         }
-        // N163 IRQ counter increments every CPU cycle; fires when it
-        // reaches 0x7FFF. Scanline approximation: +113 per scanline.
+        // N163 IRQ counter increments every CPU cycle; the IRQ asserts
+        // when the 15-bit counter wraps past 0x7FFF. Scanline
+        // approximation: +113 per scanline.
+        //
+        // 2026-12-17 audit (M6): the previous code clamped the counter
+        // at 0x7FFF when it fired. Hardware WRAPS the 15-bit counter and
+        // keeps counting -- acking via a low-byte write ($5000-$57FF)
+        // leaves the high byte intact, so under hardware the IRQ
+        // re-fires a full counter period later, while the clamp parked
+        // the counter at 0x7FFF and changed that follow-up behavior.
+        // Wrap and continue (new & 0x7FFF).
         let new = self.irq_counter.wrapping_add(113);
-        if new >= 0x7FFF && self.irq_counter < 0x7FFF {
+        if new > 0x7FFF {
             self.irq_pending = true;
-            self.irq_counter = 0x7FFF;
-        } else {
-            self.irq_counter = new & 0x7FFF;
         }
+        self.irq_counter = new & 0x7FFF;
     }
 
     fn irq_pending(&self) -> bool {
         self.irq_pending
+    }
+
+    // 2026-12-18 (design §3): one N163 channel serviced per CPU cycle
+    // (round-robin); fires from Apu::tick, already gated on
+    // `sample_output_enabled` so muted workers skip it. Same documented
+    // stale-state caveat as MMC5: while muted the chip's phases freeze,
+    // so $4800 readback of r5-r7 lags -- training workloads don't poll.
+    fn tick_audio(&mut self) {
+        self.audio.tick_cpu_cycle();
+    }
+
+    fn audio_mix(&self) -> f32 {
+        self.audio.mix()
     }
 
     fn prg_asm_ptr(&self) -> Option<*const u8> {
@@ -252,6 +312,7 @@ impl Mapper for Mapper19 {
             irq_pending: self.irq_pending,
             prg_ram_protect: self.prg_ram_protect,
             sound_reg_addr: self.sound_reg_addr,
+            audio: self.audio.clone(),
         })
     }
 
@@ -267,6 +328,13 @@ impl Mapper for Mapper19 {
                 self.irq_pending = s.irq_pending;
                 self.prg_ram_protect = s.prg_ram_protect;
                 self.sound_reg_addr = s.sound_reg_addr;
+                // 2026-12-18 (design §4): the audio field carries its
+                // own 128-byte RAM inside the state, so the restore is a
+                // straight assignment. `rebuild_asm_window()` below is
+                // unrelated to the audio field: the ASM window is derived
+                // state (not in `State` at all) and is re-derived from
+                // the restored bank registers.
+                self.audio = s.audio.clone();
                 self.rebuild_asm_window();
             }
             _ => panic!("Invalid mapper state variant for N163"),
@@ -288,6 +356,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -425,6 +494,9 @@ mod tests {
     }
 
     // Snapshot/restore returns bank and IRQ state to the captured values.
+    // 2026-12-18 (design §4/§5.3): extended to cover the appended N163
+    // audio field -- RAM contents, phase and round-robin pointer all
+    // survive the round trip.
     #[test]
     fn state_round_trip() {
         let mut m = build();
@@ -432,18 +504,96 @@ mod tests {
         m.prg_write_byte(0x8000, 7); // chr slot 0 -> bank 7
         m.prg_write_byte(0x5000, 0x11);
         m.prg_write_byte(0x5800, 0x82); // enable + high bits
+        // Program the N163 through the real port path: latch $F800 with
+        // auto-increment, stream channel 0's registers, one 1-channel
+        // count byte, then let the phase advance over some CPU cycles.
+        m.prg_write_byte(0xF800, 0x80); // latch 0x00 + auto-increment
+        for v in [0x00u8, 0x40, 0xC0, 0x40, 0x0F] {
+            m.prg_write_byte(0x4800, v);
+        }
+        m.prg_write_byte(0xF800, 0x7F); // latch 0x7F, no increment
+        m.prg_write_byte(0x4800, 0x10); // count field 1 at byte 0x7F
+        for _ in 0..11 {
+            m.tick_audio(); // advances phase + service pointer
+        }
         let snap = m.get_state();
+        let mix_at_snap = m.audio_mix();
 
         m.prg_write_byte(0xE000, 1);
         m.prg_write_byte(0x8000, 0);
         m.prg_write_byte(0x5000, 0x00);
         m.prg_write_byte(0x5800, 0x00);
+        // Mutate the chip after the snapshot: reprogram registers and
+        // advance the phase/pointer further.
+        m.prg_write_byte(0xF800, 0x80);
+        for v in [0xFFu8, 0xFF, 0xFF, 0x7F, 0x00] {
+            m.prg_write_byte(0x4800, v);
+        }
+        for _ in 0..9 {
+            m.tick_audio();
+        }
 
         m.apply_state(&snap);
         assert_eq!(m.prg_read_byte(0x8000), 3);
         assert_eq!(m.chr_read_byte(0x0000), 7);
         assert_eq!(m.prg_read_byte(0x5000), 0x11);
         assert_eq!(m.prg_read_byte(0x5800), 0x82);
+        // Audio state restored: identical mix from identical chip RAM,
+        // and the data port reads back the snapshotted latch contents.
+        assert_eq!(m.audio_mix(), mix_at_snap);
+        m.prg_write_byte(0xF800, 0x00); // latch 0x00 (freq lo byte)
+        assert_eq!(m.prg_read_byte(0x4800), 0x00);
+        m.prg_write_byte(0xF800, 0x04); // latch 0x04 (volume byte)
+        assert_eq!(m.prg_read_byte(0x4800), 0x0F);
+    }
+
+    // Full-envelope bincode roundtrip through the real savestate
+    // machinery (2026-12-18, design §4). Deliberately NOT a serde_json
+    // test: the savestate payload is untagged bincode (serialize/mod.rs)
+    // and `nes::State` is field-order-positional, so a self-describing
+    // codec would silently paper over the exact hazard this field
+    // carries (see the `State::audio` doc comment for legacy-blob
+    // semantics). A full `Nes` IS constructible from a unit test
+    // (`Nes::new` takes the raw Cartridge and `system_bus().write_byte`
+    // reaches the mapper registers), so this drives the chip through
+    // the CPU bus, encodes the v6 envelope, and decodes it back via
+    // `serialize::decode_state`.
+    #[test]
+    fn audio_field_survives_full_envelope_bincode_roundtrip() {
+        use crate::nes::Nes;
+        use crate::serialize::{decode_state, encode_state_with};
+
+        let mut nes = Nes::new(test_cart(4, 2));
+        {
+            let mut bus = nes.system_bus();
+            // Program the chip through the real CPU bus: latch $F800
+            // with auto-increment, stream channel-0 registers, one wave
+            // byte, then the 1-channel count byte at 0x7F.
+            bus.write_byte(0xF800, 0x80); // latch 0x00 + auto-increment
+            for v in [0x00u8, 0x00, 0xC0, 0x40, 0x0F] {
+                bus.write_byte(0x4800, v); // freq 0, L=3, wave 0x40, vol 15
+            }
+            bus.write_byte(0xF800, 0x40); // latch 0x40, no increment
+            bus.write_byte(0x4800, 0xAB); // wave byte (low nibble 0x0B)
+            bus.write_byte(0xF800, 0x7F); // latch 0x7F
+            bus.write_byte(0x4800, 0x10); // count field 1 at byte 0x7F
+        }
+
+        let before = nes.get_state();
+        let blob = encode_state_with(&nes, true).expect("v6 envelope encode");
+        let (after, _oam, _odo, _filter) =
+            decode_state(&blob).expect("v6 envelope decode");
+
+        let (src_audio, dst_audio) = match (&before.mapper, &after.mapper) {
+            (mapper::State::State19(a), mapper::State::State19(b)) => (&a.audio, &b.audio),
+            _ => panic!("fixture must carry mapper-19 state"),
+        };
+        assert_eq!(src_audio.active_channel_count(), 1);
+        // Chip content survived the positional payload: phase 0 with
+        // L=3 → pos 0 → low nibble of wave byte 0xAB (0x0B) times
+        // volume 15 is non-silent, and the decoded mix is identical.
+        assert!(src_audio.mix() > 0.0);
+        assert_eq!(src_audio.mix(), dst_audio.mix());
     }
 
     // reset returns to power-on banking (bank 0 at $8000) with IRQ disabled.

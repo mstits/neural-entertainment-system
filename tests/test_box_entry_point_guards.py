@@ -90,6 +90,7 @@ LIGHT_MAKE_TARGETS = {
     "unsafe-inventory-check", "adoption-check", "extension-fresh-check",
     "self-matching-wait-check", "lineage-check",
     "worktree-census", "git-safe-selftest", "census-selftest", "box-free",
+    "diagnose",
 }
 
 # The heavy entry points themselves, keyed by the name each passes to

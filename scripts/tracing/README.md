@@ -13,7 +13,7 @@ of nes_py-8.2.1 for research purposes).
 Instrumented files:
 
 - `nes_py/nes/src/emulator.cpp`: per-frame FRAME_START / FRAME_END
-  banners including `$06`, `$11`, `$84`, `$70`, `$657` snapshots
+  banners including `$06`, `$11`, `$84`, `$70` snapshots
 - `nes_py/nes/src/cpu.cpp`: `NMI_ENTRY` log including PC and SP
 - `nes_py/nes/src/ppu.cpp`: `PPU_STATUS` read log including returned
   byte and vblank/sprite-0 state

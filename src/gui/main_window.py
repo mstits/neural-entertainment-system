@@ -186,9 +186,13 @@ class MainWindow(QMainWindow):
         profile_row.addWidget(self.profile_dropdown, stretch=1)
         profile_row.addSpacing(12)
         # Trainer mode picker. `(profile)` falls through to whatever
-        # the YAML's `training_mode` key says (or `ga_ppo` if absent),
-        # so existing profiles keep their default behavior. Selecting
-        # an explicit value overrides the profile at run time.
+        # the YAML's `training_mode` key says (falling back to `ga_ppo`
+        # only as the absent-key default here -- that value routes
+        # dreamer vs everything-else; the Trainer itself defaults
+        # vanilla_ppo via its own `trainer_mode` key and warns ga_ppo
+        # is the legacy plateaued path), so existing profiles keep
+        # their default behavior. Selecting an explicit value
+        # overrides the profile at run time.
         profile_row.addWidget(QLabel("Trainer:"))
         self.trainer_mode_dropdown = QComboBox()
         self.trainer_mode_dropdown.addItem("(profile)", "")

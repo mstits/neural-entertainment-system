@@ -50,6 +50,12 @@ def bench_nes_py_single(frame_skip: int) -> float:
 
     env = NESEnv(ROM)
     env.reset()
+    # NOTE (symmetric laziness, deliberate): first-frame lazy init is
+    # INSIDE the timed region for both single-env arms below -- nes-py
+    # pays its mapper/APU warm-up on its first timed step and nes_core
+    # pays the equivalent on its first timed step. So the ratio is
+    # fair even though both absolute fps numbers include one lazy
+    # frame. Don't "fix" one arm without the other.
     t0 = time.perf_counter()
     steps = FRAMES_SINGLE // frame_skip
     for _ in range(steps):

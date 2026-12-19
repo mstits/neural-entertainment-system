@@ -25,6 +25,18 @@ executed action" is whatever the tracker holds (0/no-op at process start)
 
 Not persisted in the iter checkpoint (a resumed campaign restarts the
 adversary fresh; the protagonist's robustness is the artifact that matters).
+
+WHAT THE ADVERSARY OPTIMIZES AGAINST (2026-12-17 audit): `update()` receives
+the trainer's `reward_buf` AFTER the core-PPO folds -- i.e. the SHAPED reward
+stream, not the raw game reward (trainer.py's kernel-adversary update site
+passes the same folded buffer PPOUpdater returned: RND intrinsic reward and
+the gx count bonus are already added, and the KL-anchor reward-level penalty
+is already subtracted, before the fold). Consequence: the adversary is
+rewarded for suppressing states that carry EXPLORATION BONUS -- repeating the
+protagonist's action on a high-intrinsic-reward step steals the shaped return
+even where the game reward is unaffected -- not merely for suppressing game
+reward. Any reading of `adversary_repeat_frac` / its policy loss has to
+remember the objective includes the shaping terms.
 """
 from __future__ import annotations
 
@@ -218,7 +230,7 @@ class KernelStickyAdversary:
         act_all = torch.from_numpy(self.action_buf.reshape(-1)).to(self.device)
         lp_old_all = torch.from_numpy(self.logp_buf.reshape(-1)).to(self.device)
         last_pl = None
-        for _ in range(self.epochs):
+        for _epoch in range(self.epochs):
             perm = np.random.permutation(valid_rows)
             for mb0 in range(0, perm.shape[0], mb_size):
                 mb = perm[mb0:mb0 + mb_size]
@@ -231,7 +243,16 @@ class KernelStickyAdversary:
                     st = torch.from_numpy(
                         np.ascontiguousarray(obs_flat[mb])
                     ).to(self.device).float()
-                    if not self.preprocess_f16:
+                    # 2026-12-17 audit: the /255 normalization guard is
+                    # now LOCAL -- tile features are raw int8 feature
+                    # vectors, never [0,255] pixels, so they must never
+                    # be divided by 255 regardless of why a tile-mode
+                    # obs ended up on the raw path. Today `obs_all` is
+                    # only built in tile mode (ppo_updater builds it iff
+                    # `t._is_tile_mode and not t._recurrent`), so this
+                    # raw branch is unreachable in tile mode -- but the
+                    # guard must not depend on that remote fact.
+                    if not self.preprocess_f16 and not self.is_tile_mode:
                         st = st.div_(255.0)
                 lg, vp = self.net.forward_ac(st)
                 l, pl, vl, en = ppo_losses(
@@ -243,6 +264,21 @@ class KernelStickyAdversary:
                     value_loss_kind=self.value_loss_kind,
                 )
                 if not torch.isfinite(l):
+                    # 2026-12-17 audit: was a silent skip -- a non-finite
+                    # loss dropped the minibatch with zero signal.
+                    # Mirrors the protagonist's NaN backstop
+                    # (ppo_updater.update): log.error naming the
+                    # epoch/minibatch and stating the update is skipped;
+                    # the zero_grad + continue behavior is unchanged
+                    # (clip_grad_norm_ on a non-finite loss yields a
+                    # NaN clip coefficient that would NaN every weight,
+                    # so skipping is the correct action -- it just must
+                    # not be silent).
+                    log.error(
+                        "[kernel_adv] non-finite loss (%s) at epoch %d "
+                        "minibatch starting row %d -- skipping this "
+                        "minibatch's optimizer step", l.item(), _epoch, mb0,
+                    )
                     self.opt.zero_grad(set_to_none=True)
                     continue
                 self.opt.zero_grad()

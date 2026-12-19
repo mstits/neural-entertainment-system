@@ -77,6 +77,7 @@ requires the verdict to move.
 
 from __future__ import annotations
 
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,7 +109,22 @@ def _detect_const(name: str, exc: type[RuntimeError] | None = None):
     checkout with no Rust build, and a guard nobody can run is a guard
     nobody runs. The AST walk reads the same single assignment the import
     would have bound, and tests/test_clear_reachability.py asserts the two
-    agree whenever nes_core IS available."""
+    agree whenever nes_core IS available.
+
+    VESTIGIAL-CONSTANT HAZARD (2026-12-17, defect D2's one-directional
+    coupling, named where it lives). The coupling here is ONE-WAY: this
+    module adjudicates from clear_detect's constants, but clear_detect
+    never reads back. If a constant this file reads (COORD_RESET_DROP_MIN,
+    WEIGHTS, THRESHOLD) goes VESTIGIAL in clear_detect -- renamed out of
+    the vote, kept only as a museum piece, or still assigned but no longer
+    consulted by any fold -- the AST read keeps succeeding and this
+    adjudicator keeps certifying quorums against a number the detector no
+    longer uses. The AST read cannot see usage, only assignment. So any
+    change to one of these constants in clear_detect must be grepped for
+    here (`_detect_const("`) in the same commit, and a constant whose
+    consumer dies should be DELETED from clear_detect rather than left
+    assigned -- the rename-raise path below is the tripwire that forces
+    the conversation."""
     import ast
     src = (REPO / "scripts" / "clear_detect.py").read_text()
     for node in ast.parse(src).body:
@@ -305,6 +321,11 @@ def _coord_status(solve: dict) -> tuple[bool, str]:
 #     mistake again. So absent a measurement a signal is
 #     ALIVE-but-unseparated, and the receipt says `null_rate: null` rather
 #     than a number somebody guessed.
+#     2026-12-17 CORRECTION: that leniency was itself the poison -- with no
+#     `solve.null_rates` writer anywhere, EVERY vote was unseparated, and
+#     the unseparated tally kept carrying clears into the claims ledger.
+#     Rule 2 is now fail-closed: an unmeasured modality is UNMEASURED,
+#     casts nothing, and is named in the reason. See UNMEASURED below.
 #   RULE 3 SLOTS          — LIVE as of the 2026-08-26 wire-up. Every slot
 #     but S_CADENCE now COLLAPSES: its contribution to the ceiling (and to
 #     the vote, in StreamingConfluenceDetector.push and in
@@ -394,6 +415,18 @@ MEASURED_VERDICTS = (CLEAR, NO_CLEAR)
 ALIVE = "ALIVE"
 DEAD = "DEAD"
 NOT_WIRED = "NOT_WIRED"
+#: 2026-12-17, Rule 2 made FAIL-CLOSED (the claims-ledger poison). The old
+#: stance -- recorded in the Rule 2 note above -- was that a signal with no
+#: measured null fire-rate is "ALIVE-but-unseparated" and still casts its
+#: full vote. That stance is what let `tally` (no `solve.null_rates` writer
+#: exists anywhere in the tree, so EVERY roster signal was unmeasured) sit
+#: at min_signals=2 next to a `coord` whose false-positive set includes
+#: attract/demo loads, and bank the resulting fires as clears. An
+#: UNMEASURED modality now drops out of the ceiling and the vote entirely:
+#: it cannot count toward the bar, and the quorum's reason names every one
+#: it ignored. A profile with populated null_rates behaves exactly as it
+#: did the day before this constant existed -- measured lineages are untouched.
+UNMEASURED = "UNMEASURED"
 #: DEGENERATE is reused from the hook-level vocabulary above: machinery that
 #: is trivially true fabricates clears rather than missing them.
 
@@ -497,6 +530,19 @@ REQUIRED_KNOBS = {
 #: exemption and is not in this set -- see the Rule 3 note above.
 COLLAPSING_SLOTS = frozenset(
     {"S_TRANSITION", "S_DESPAWN", "S_IRREVERSIBLE", "S_ARMING"})
+
+#: The two shelf signals whose vote IS a lock verdict -- the output of a
+#: differential input probe (differential_input_lock_probe /
+#: differential_input_probe_k). input_lock holds the verdict itself;
+#: lock_release_novelty composes against it (its window opens and closes on
+#: the locked rising/falling edge). When a caller's path produces no lock
+#: verdict, neither can ever vote -- arming them there constructs two
+#: objects that return 0 on every observation, the constructed-but-silent
+#: shape the eligibility mask exists to refuse. Used only when the caller
+#: SAYS its path produces no verdict (clear_quorum's lock_producer=False);
+#: a path that does produce them -- clear_detect.run_episode probes at
+#: probe_stride -- is adjudicated by arming alone, as before.
+_LOCK_VERDICT_SIGNALS = frozenset({"input_lock", "lock_release_novelty"})
 
 
 def shelf_specs(roster: str) -> tuple[SignalSpec, ...]:
@@ -630,6 +676,15 @@ class Quorum:
     def eligible_slots(self) -> tuple[str, ...]:
         return tuple(k for k, v in self.slots.items() if v)
 
+    @property
+    def unmeasured(self) -> tuple[str, ...]:
+        """Roster signals whose null fire-rate is unmeasured (2026-12-17,
+        fail-closed Rule 2). They cast nothing toward the bar; the
+        solver's banked-clear receipt carries this list as
+        `quorum_modality_basis` so the gap travels with the artifact."""
+        return tuple(n for n, s in self.signal_state.items()
+                     if s.state == UNMEASURED)
+
     def as_dict(self) -> dict:
         """Receipt form. Every writer of a clear result carries this."""
         return {
@@ -640,6 +695,7 @@ class Quorum:
             "reason": self.reason,
             "eligible": list(self.eligible),
             "eligible_slots": list(self.eligible_slots),
+            "unmeasured": list(self.unmeasured),
             "signals": {
                 n: {"state": s.state, "slot": s.slot, "weight": s.weight,
                     "null_rate": s.null_rate, "reason": s.reason}
@@ -706,8 +762,25 @@ def signal_config(profile_or_solve: dict, name: str) -> dict | None:
     return dict(cfg)
 
 
-def _shelf_state(spec: SignalSpec, solve: dict) -> tuple[str, str]:
-    """`(state, reason)` for one of the six, from this profile's arming."""
+def _shelf_state(spec: SignalSpec, solve: dict,
+                 lock_producer: bool | None = None,
+                 calibration: dict | None = None) -> tuple[str, str]:
+    """`(state, reason)` for one of the six, from this profile's arming.
+
+    `lock_producer` is the caller's answer to "does YOUR path produce a
+    lock verdict" (None = unknown, which adjudicates by arming alone).
+    False marks the two lock-natured signals DEAD however well armed --
+    arming configures the tracker, it does not conjure the probe that
+    feeds it.
+
+    `calibration` (2026-12-17, P7c) is the banked calibration receipt for
+    this profile when one is available, or None. Scene_cut's arming block
+    is checked for knob PRESENCE above and for knob VALUES here: a
+    declared scene_min/blank_min that sits below the receipt's measured
+    recommendation would fire on ordinary play the receipt already
+    measured, which is DEGENERATE-shaped. When no receipt is available the
+    gate is reported UNVERIFIED with that named in the reason -- a missing
+    receipt is never read as a measurement, and no value is invented."""
     clear = solve.get("clear")
     clear = clear if isinstance(clear, dict) else {}
     block = clear.get(SIGNALS_BLOCK)
@@ -728,10 +801,85 @@ def _shelf_state(spec: SignalSpec, solve: dict) -> tuple[str, str]:
         return DEAD, (f"{where} is armed but declares no "
                       f"{', '.join(missing)} — {why}. Refusing to inherit "
                       f"a default rather than measuring one.")
+    if lock_producer is False and spec.name in _LOCK_VERDICT_SIGNALS:
+        return DEAD, (f"{where} is armed but this path produces no lock "
+                      f"verdict: the differential input probe is a tier-2 "
+                      f"save/restore escalation (InputLockSignal's own "
+                      f"cost note) and nothing on this path runs it, so "
+                      f"the signal would be constructed and then vote 0 "
+                      f"on every observation. Arm it for the offline "
+                      f"harness (clear_detect.run_episode probes at "
+                      f"probe_stride) or wire an escalation that fills "
+                      f"ctx['_locked'].")
+    if spec.name == "scene_cut":
+        state, verdict = _check_scene_cut_gate(raw, calibration, where)
+        if state is not None:
+            return state, verdict
+        return ALIVE, (f"armed at {where}: {spec.note} Declared "
+                       f"scene_min/blank_min UNVERIFIED against a measured "
+                       f"null -- no calibration receipt recommendation was "
+                       f"available to compare them against, and this "
+                       f"adjudicator does not invent one.")
     return ALIVE, f"armed at {where}: {spec.note}"
 
 
-def _classify(spec: SignalSpec, solve: dict, rates: dict) -> SignalState:
+def _check_scene_cut_gate(raw: dict, calibration: dict | None,
+                          where: str) -> tuple[str | None, str]:
+    """`(state|None, reason)` comparing scene_cut's declared gate to its
+    banked measured-null receipt. None means "no receipt verdict available
+    -- leave the signal's state alone" (armed, knobs present). 2026-12-17,
+    P7c: knob presence was the only check; a scene_min of 1 measured
+    against a null whose max d_scene is 9 would pass presence and fire on
+    every window of ordinary play."""
+    if not isinstance(calibration, dict):
+        return None, ""
+    rec = calibration.get("recommendation")
+    src = str(calibration.get("profile", "")) or "<unsourced receipt>"
+    if not isinstance(rec, dict):
+        return None, ""
+    if rec.get("enabled") is False:
+        return DEAD, (
+            f"armed with scene_min={raw.get('scene_min')!r} "
+            f"blank_min={raw.get('blank_min')!r}, but the banked "
+            f"calibration receipt for {src} measured this null NOT "
+            f"SEPARABLE and recommended enabled: false "
+            f"({calibration.get('reason', 'no reason recorded')}). "
+            "Arming it anyway re-opens the gate the measurement refused.")
+    try:
+        rec_scene = rec["scene_min"]
+        rec_blank = rec["blank_min"]
+    except (KeyError, TypeError):
+        return None, ""
+    try:
+        d_scene = int(raw.get("scene_min"))
+        d_blank = int(raw.get("blank_min"))
+        r_scene, r_blank = int(rec_scene), int(rec_blank)
+    except (TypeError, ValueError):
+        return None, ""
+    too_low = [f"{k}={v} < measured {rv}"
+               for k, v, rv in (("scene_min", d_scene, r_scene),
+                                ("blank_min", d_blank, r_blank))
+               if v < rv]
+    if too_low:
+        return DEGENERATE, (
+            f"armed at {where} with "
+            + ", ".join(too_low)
+            + f" -- the declared gate sits BELOW the measured null "
+            f"recommendation in the calibration receipt for {src}, so it "
+            "would fire inside the ordinary play that receipt already "
+            "measured. Raise the gate above the measured null or decline "
+            "the signal; a lower number is a chosen one, not a measured "
+            "one.")
+    return ALIVE, (
+        f"armed at {where}: Declared scene_min={d_scene}/"
+        f"blank_min={d_blank} verified against the measured-null "
+        f"recommendation in the calibration receipt for {src} "
+        f"(scene_min>={r_scene}, blank_min>={r_blank}).")
+
+
+def _classify(spec: SignalSpec, solve: dict, rates: dict,
+              lock_producer: bool | None = None,
+              calibration: dict | None = None) -> SignalState:
     """One signal's state for one profile. Rule 1, then Rule 2."""
     rate = rates.get(spec.name)
     common = dict(name=spec.name, slot=spec.slot, weight=spec.weight,
@@ -741,9 +889,11 @@ def _classify(spec: SignalSpec, solve: dict, rates: dict) -> SignalState:
         return SignalState(state=NOT_WIRED,
                            reason=spec.note or "not wired", **common)
     if spec.name in _SHELF_NAMES:
-        state, why = _shelf_state(spec, solve)
+        state, why = _shelf_state(spec, solve, lock_producer, calibration)
         if state == DEAD:
             return SignalState(state=DEAD, reason=why, **common)
+        if state == DEGENERATE:
+            return SignalState(state=DEGENERATE, reason=why, **common)
         if rate is not None and rate >= MAX_NULL_RATE:
             return SignalState(
                 state=DEGENERATE,
@@ -751,6 +901,20 @@ def _classify(spec: SignalSpec, solve: dict, rates: dict) -> SignalState:
                         f"{MAX_NULL_RATE:g}: it fires on ordinary play, so "
                         "it carries no bits and cannot corroborate "
                         "anything"),
+                **common)
+        if rate is None:
+            # 2026-12-17, fail-closed Rule 2. Armed is not measured: the
+            # gate constants being real measurements says nothing about
+            # how often the signal FIRES. An armed signal with no
+            # measured fire-rate drops out of the vote rather than
+            # corroborating whatever the measured signals agree on.
+            return SignalState(
+                state=UNMEASURED,
+                reason=(f"{why} But its null FIRE-RATE is unmeasured (no "
+                        f"entry in solve.null_rates or the caller's "
+                        f"override), and an unmeasured modality cannot "
+                        "count toward the bar -- measure it and bank the "
+                        "rate, or accept that it casts nothing."),
                 **common)
         return SignalState(state=ALIVE, reason=why, **common)
     if spec.name == "apu" and spec.weight <= 0:
@@ -773,16 +937,23 @@ def _classify(spec: SignalSpec, solve: dict, rates: dict) -> SignalState:
                     f"{MAX_NULL_RATE:g}: it fires on ordinary play, so it "
                     "carries no bits and cannot corroborate anything"),
             **common)
-    measured = ("null fire-rate UNMEASURED (scripts/clear_calibrate.py "
-                "measures the scene_cut gate, not a per-signal fire-rate) "
-                "— alive is not the same as separating")
-    return SignalState(state=ALIVE,
-                       reason=f"{why}; {measured}" if why else measured,
-                       **common)
+    if rate is None:
+        # 2026-12-17, fail-closed Rule 2 (was: ALIVE-but-unseparated).
+        return SignalState(
+            state=UNMEASURED,
+            reason=("null fire-rate UNMEASURED (no entry in "
+                    "solve.null_rates or the caller's override -- scripts/"
+                    "clear_calibrate.py measures the scene_cut gate, not a "
+                    "per-signal fire-rate), so this modality casts nothing "
+                    "until its rate is measured and banked"),
+            **common)
+    return SignalState(state=ALIVE, reason=why, **common)
 
 
 def clear_quorum(profile: dict, null_rates: dict | None = None,
-                 roster: str = LIVE) -> Quorum:
+                 roster: str = LIVE,
+                 lock_producer: bool | None = None,
+                 calibration: dict | None = None) -> Quorum:
     """Per-signal eligibility and the bar, for one profile dict.
 
     The question is "can the CONFLUENCE vote reach its bar for this
@@ -801,8 +972,30 @@ def clear_quorum(profile: dict, null_rates: dict | None = None,
 
     `null_rates` are MEASURED fire-rates over that profile's own ordinary
     play (Rule 2). They are read from `solve.null_rates` and may be
-    overridden by the caller; a signal with no measurement is reported
-    ALIVE-but-unseparated rather than guessed at in either direction."""
+    overridden by the caller. 2026-12-17, FAIL-CLOSED: a signal with no
+    measurement is UNMEASURED, not ALIVE-but-unseparated -- it cannot count
+    toward the bar, and the quorum's reason names every unmeasured
+    modality that was ignored. Only a profile whose null_rates are
+    populated (here or on the profile) adjudicates as it did before this
+    rule; measured lineages are untouched.
+
+    `lock_producer` is the caller's answer to "does YOUR path produce a
+    LOCK VERDICT" -- the output of a differential input probe. None (the
+    default, and what every caller before this parameter existed passed
+    implicitly) means unknown: the two lock-natured shelf signals are
+    classified by arming alone. False marks input_lock and
+    lock_release_novelty DEAD with the reason named, because on a path
+    where nothing produces a lock verdict they would be constructed and
+    then vote 0 on every observation. The offline harness passes nothing
+    (run_episode probes at probe_stride, so its verdicts are real); the
+    live detector passes what resolve_clear_modalities resolved for the
+    hot loop it runs inside.
+
+    `calibration` (2026-12-17, P7c) is this profile's banked
+    scene_cut-null receipt when one is available (load_calibration_receipt
+    below); it upgrades scene_cut's arming check from knob presence to
+    knob value. None degrades the check to presence-only, with that named
+    in the reason."""
     solve = profile.get("solve")
     solve = solve if isinstance(solve, dict) else {}
     clear = solve.get("clear")
@@ -824,29 +1017,67 @@ def clear_quorum(profile: dict, null_rates: dict | None = None,
 
     states = {}
     for spec in _roster(roster, apu_w):
-        states[spec.name] = _classify(spec, solve, rates)
+        states[spec.name] = _classify(spec, solve, rates, lock_producer,
+                                      calibration)
 
     ceiling = slot_ceiling(states.values())
     dead_why = "; ".join(
         f"{n}={s.state} ({s.reason})" for n, s in states.items()
         if s.state in (DEAD, DEGENERATE))
+    unmeasured = tuple(n for n, s in states.items() if s.state == UNMEASURED)
+    # The vote's receipt must name every unmeasured modality that was
+    # IGNORED (2026-12-17, fail-closed Rule 2) -- a ceiling that quietly
+    # shrank is the Gradius failure in miniature: the number moved and
+    # nothing said why.
+    ignored_why = ""
+    if unmeasured:
+        ignored_why = (
+            " UNMEASURED, IGNORED (they cannot count toward the bar until "
+            "their null fire-rates are measured and banked under "
+            "solve.null_rates): " + ", ".join(sorted(unmeasured)) + ".")
 
     if ceiling + 1e-9 < required:
         return Quorum(
             UNREACHABLE, roster, required, ceiling,
             f"UNREACHABLE: the eligible signals top out at {ceiling:g} "
             f"against {bar_src}={required:g}, so no observation sequence "
-            f"can make this hook true. {dead_why}. A null from this "
-            "configuration is VOID, not a miss: it must not enter a hit-rate "
-            "denominator and must never be cited as \"searched and found "
-            "none\".",
+            f"can make this hook true. {dead_why}.{ignored_why} A null from "
+            "this configuration is VOID, not a miss: it must not enter a "
+            "hit-rate denominator and must never be cited as \"searched "
+            "and found none\".",
             states)
 
+    # Rule 5, tightened 2026-12-17 (P6). The rule's own stated intent is
+    # "at least one eligible signal must be TRANSITION EVIDENCE --
+    # corroborators alone cannot reach quorum however many of them
+    # agree." lock_release_novelty carries transition_evidence in the
+    # roster, but its own docstring refuses the sole-term role in so many
+    # words: "THIS SIGNAL CANNOT, BY ITSELF, TELL A CLEAR FROM AN
+    # OTHERWISE-ORDINARY ONE-WAY DOOR ... `progress_advance` remains a
+    # REQUIRED corroborator" -- its evidence is a lock window's shape, not
+    # a scene commitment, and the documented mitigation lives one layer up
+    # at exactly this check. So lock-class evidence alone no longer
+    # satisfies the required class: progress-grounded evidence (coord,
+    # scene_cut, room_fp_transition) must be eligible too.
     has_transition = any(
-        s.eligible and s.transition_evidence for s in states.values())
+        s.eligible and s.transition_evidence
+        and s.name not in _LOCK_VERDICT_SIGNALS
+        for s in states.values())
     if not has_transition:
         corroborators = ", ".join(sorted(sn for sn, s in states.items()
                                          if s.eligible))
+        lock_only = ""
+        lock_witnesses = sorted(
+            sn for sn, s in states.items()
+            if s.eligible and s.transition_evidence
+            and sn in _LOCK_VERDICT_SIGNALS)
+        if lock_witnesses:
+            lock_only = (
+                f" ({', '.join(lock_witnesses)} answered the class but is "
+                "lock-class evidence, which cannot satisfy it without "
+                "progress-grounded transition evidence alongside -- "
+                "LockReleaseNoveltyTrack's own progress_advance "
+                "requirement, enforced here as of 2026-12-17)")
         return Quorum(
             UNREACHABLE, roster, required, ceiling,
             "UNREACHABLE: no eligible signal is TRANSITION EVIDENCE, so the "
@@ -855,7 +1086,7 @@ def clear_quorum(profile: dict, null_rates: dict | None = None,
             "observed. Measured shape of that failure: "
             "runs/clear_control_2026-08-26/bb_offline_r99.json fired at "
             "frame 320 on audio+tally+lock with coord=0, 1736 frames before "
-            f"the true clear at 2056. {dead_why}",
+            f"the true clear at 2056.{lock_only} {dead_why}.{ignored_why}",
             states)
 
     return Quorum(
@@ -864,11 +1095,12 @@ def clear_quorum(profile: dict, null_rates: dict | None = None,
         f"{bar_src}={required:g}, with transition evidence among them. "
         "Whether the vote ever DOES fire on a real clear is an empirical "
         "question this module does not touch — FIREABLE is not evidence "
-        "that it works.",
+        "that it works." + ignored_why,
         states)
 
 
-def _confluence(solve: dict, clear: dict) -> Reachability:
+def _confluence(solve: dict, clear: dict,
+                calibration: dict | None = None) -> Reachability:
     """The confluence hook's verdict, delegated to `clear_quorum`.
 
     This used to compute its own ceiling as `1.0 + coord + apu` — `tally`
@@ -878,7 +1110,7 @@ def _confluence(solve: dict, clear: dict) -> Reachability:
     corroborator. There is now exactly one adjudicator and both layers ask
     it, so the hook-level verdict and the per-signal table can never
     disagree about what this profile can reach."""
-    q = clear_quorum({"solve": solve})
+    q = clear_quorum({"solve": solve}, calibration=calibration)
     if q.ok:
         return Reachability(REACHABLE, "confluence", q.reason)
     return Reachability(UNFIREABLE, "confluence", q.reason)
@@ -914,12 +1146,18 @@ def _finale(solve: dict, finale: dict) -> Reachability | None:
         f"with a {len(lk)}-entry level_key match")
 
 
-def clear_reachability(profile: dict) -> Reachability:
+def clear_reachability(profile: dict,
+                       calibration: dict | None = None) -> Reachability:
     """Classify one profile dict's clear machinery. No I/O, no ROM, no game.
 
     Checked in the order `GenericGame.is_clear` itself checks: the
     level_key advance first (it short-circuits every other hook), then the
-    configured WIN-CONDITION, then the separate `finale` hook."""
+    configured WIN-CONDITION, then the separate `finale` hook.
+
+    `calibration` (2026-12-17, P7c) is the banked scene_cut-null receipt
+    for this profile when one is banked; it feeds the confluence
+    adjudicator's scene_cut gate-value check. None degrades to
+    presence-only with the degradation named."""
     solve = profile.get("solve")
     if not isinstance(solve, dict):
         return Reachability(
@@ -943,7 +1181,7 @@ def clear_reachability(profile: dict) -> Reachability:
 
     mode = clear.get("mode")
     if mode == "confluence":
-        r = _confluence(solve, clear)
+        r = _confluence(solve, clear, calibration)
         if r.verdict != REACHABLE:
             return r
         return r
@@ -1004,12 +1242,62 @@ def clear_reachability(profile: dict) -> Reachability:
         "announced instead of inferred.")
 
 
+#: 2026-12-17 (P7c): where scripts/clear_calibrate.py banks its measured
+#: null receipts. The scene_cut gate's `scene_min`/`blank_min` are knobs a
+#: hand can mistype; a banked receipt's `recommendation` is the measurement
+#: they should agree with.
+CALIBRATION_RECEIPT_DIR = Path(__file__).resolve().parent.parent / "docs" / "receipts" / "clear_control"
+
+
+def load_calibration_receipt(profile_path: str | None) -> dict | None:
+    """This profile's latest banked scene_cut-null receipt, or None.
+
+    Receipts live in CALIBRATION_RECEIPT_DIR as `*_null_*.json` with a
+    `profile` field recording the path clear_calibrate was handed and a
+    `generated_at` stamp; the latest one wins. Match is on the recorded
+    profile path against the consuming profile's path -- exact string
+    first, then resolved-path, then filename, because the same file gets
+    launched by relative path from the repo root and by absolute path
+    from elsewhere, and a receipt that cannot be found by either spelling
+    is not evidence.
+
+    Returns None (never raises, never invents) when there is no receipt,
+    no match, or an unparseable file -- `None` is the adjudicator's
+    "UNVERIFIED, degrade with the reason named" input, and an unparseable
+    receipt must degrade exactly like an absent one rather than half-apply."""
+    if not profile_path:
+        return None
+    if not CALIBRATION_RECEIPT_DIR.is_dir():
+        return None
+    target = str(profile_path)
+    target_name = Path(target).name
+    best = None
+    best_at = ""
+    for rec_path in sorted(CALIBRATION_RECEIPT_DIR.glob("*_null_*.json")):
+        try:
+            rec = json.loads(rec_path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        rec_profile = str(rec.get("profile", ""))
+        matched = rec_profile == target or (
+            rec_profile and Path(rec_profile).name == target_name)
+        if not matched:
+            continue
+        stamp = str(rec.get("generated_at", ""))
+        if stamp >= best_at:
+            best, best_at = rec, stamp
+    return best if isinstance(best, dict) else None
+
+
 def launch_banner(profile: dict, profile_path: str | None = None) -> str | None:
     """The line a solve run prints before it spends an hour, or None.
 
     Returned rather than printed so the caller decides the stream, and so
     tests can assert on it without capturing stdout."""
-    r = clear_reachability(profile)
+    calibration = load_calibration_receipt(profile_path)
+    r = clear_reachability(profile, calibration=calibration)
     where = f" [{profile_path}]" if profile_path else ""
     if r.verdict in (NONE, NONE_SILENT):
         return (f"[clear]{where} NO REACHABLE CLEAR PREDICATE — {r.reason} "
@@ -1023,7 +1311,8 @@ def launch_banner(profile: dict, profile_path: str | None = None) -> str | None:
         # ran eighteen days at a ceiling of 1 because nothing ever printed
         # the table; printing it costs one screenful and no emulator
         # seconds.
-        return f"[clear]{where}\n" + clear_quorum(profile).table()
+        return f"[clear]{where}\n" + clear_quorum(
+            profile, calibration=calibration).table()
     return None
 
 
@@ -1034,8 +1323,12 @@ def enforce(profile: dict, profile_path: str | None = None) -> Reachability:
     profile defect in go_explore_solve aborts before the pool is built, so
     a bad profile costs zero emulator seconds. Returns the Reachability
     otherwise, including for NONE: a coverage baseline is allowed to run,
-    it is just required to announce itself."""
-    r = clear_reachability(profile)
+    it is just required to announce itself. Consults the banked
+    calibration receipt when one exists for this profile path (2026-12-17,
+    P7c), so a scene_cut gate set below its measured recommendation is a
+    refusal, not a silent disarm."""
+    r = clear_reachability(
+        profile, calibration=load_calibration_receipt(profile_path))
     if not r.ok:
         where = f" {profile_path}" if profile_path else ""
         raise SystemExit(

@@ -31,6 +31,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from src.utils.run_lock import acquire as _acquire_run_lock  # noqa: E402
+from src.utils.run_lock import release as _release_run_lock  # noqa: E402
 
 
 def _checkpoint_path(seed_dir: Path, it: int) -> Path:
@@ -133,7 +134,13 @@ def main(argv: list[str] | None = None) -> int:
               f"{_holder.pid} ({_lock}). Refusing to run two ladder "
               "drivers on one --out-dir.", file=sys.stderr)
         return 75
-    atexit.register(lambda: _lock.exists() and _lock.unlink())
+    # 2026-12-18 (external audit F4): release through run_lock.release's
+    # ownership check, not a raw atexit unlink -- the raw unlink deletes
+    # whatever file sits at the path when this process exits, including
+    # a live holder's lock that reclaimed this path after a kill/restart
+    # race. release() refuses to unlink a lock naming a live PID that is
+    # not ours, and never raises.
+    atexit.register(lambda: _release_run_lock(_lock))
 
     n_ok = n_fail = 0
     with cf.ThreadPoolExecutor(max_workers=max(1, args.parallel)) as ex:

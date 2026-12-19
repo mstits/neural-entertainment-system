@@ -125,6 +125,15 @@ impl Mapper for Mapper10 {
                 self.prg_bank = value & 0x0F;
                 self.rebuild_asm_window();
             }
+            // 2026-12-17 audit (M16, annotate-only): the four CHR bank
+            // registers below mask the written value to 5 bits (0x1F).
+            // Documented MMC4 (mapper 10) hardware latches only the low
+            // 4 bits (0x0F) -- bit 4 is not connected. The extra bit
+            // changes behavior only for values >= 0x10, but those DO
+            // occur in the wild, and changing the mask risks perturbing
+            // FE1/FE2 (Fire Emblem) bank selection either way; settling
+            // 5-bit vs 4-bit needs a Mesen oracle run against the FE
+            // titles. No behavior change made here.
             0xB000..=0xBFFF => {
                 self.chr_fd_0000_bank = value & 0x1F;
             }
@@ -238,6 +247,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -494,6 +495,7 @@ def test_engine_journal_byte_identical_without_forge_flag(tmp_path, monkeypatch)
     monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
     monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
     monkeypatch.setattr(ed, "STALL_RECEIPTS", engine_dir / "stall_receipts.jsonl")
+    monkeypatch.setattr(ed, "emulator_busy", lambda: None)
     monkeypatch.setattr(ed, "plan", lambda state, repo=ed.REPO, emulator_only=None: None)
     # Freeze journal()'s timestamp so the "byte-identical" claim below is
     # a literal byte comparison, not a same-shape-minus-clock one.
@@ -560,6 +562,7 @@ def test_stall_check_survives_malformed_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
     monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
     monkeypatch.setattr(ed, "STALL_RECEIPTS", engine_dir / "stall_receipts.jsonl")
+    monkeypatch.setattr(ed, "emulator_busy", lambda: None)
     monkeypatch.setattr(ed, "plan", lambda state, repo=ed.REPO, emulator_only=None: None)
     monkeypatch.setattr(ed.time, "time", lambda: 1735689600.0)
 
@@ -601,6 +604,249 @@ def test_stall_check_survives_malformed_manifest(tmp_path, monkeypatch):
     # exception guard would have stopped the loop before reaching it,
     # and the journal would carry no trace it was ever read.
     assert "fixture_good" not in state.get("stalled_notified", {})
+
+
+# ------------------------------------------------------- engine consumers
+
+def test_a_newly_stalled_wall_routes_its_diagnosis_brief(tmp_path, monkeypatch):
+    """The STALLED stream's first consumer. forge=True, plan exhausted, a
+    wall reads STALLED for the first time: tick() routes
+    stall_diag_<wall_id> (scripts/diagnose_stall.py --run <member>
+    --out runs/engine/stall_brief_<wall_id>.md) and the journal carries
+    the routing row. The diagnosis is the read-only token work a
+    stalled wall earns instead of another burst into the same wall.
+
+    Revert-verify: delete the `if action is None and forge and stalled`
+    routing block in tick() -- the tick reads "idle" and no
+    stall_diag_routed row is journaled.
+    """
+    import scripts.engine_driver as ed
+
+    engine_dir = tmp_path / "engine"
+    monkeypatch.setattr(ed, "ENGINE_DIR", engine_dir)
+    monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
+    monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
+    monkeypatch.setattr(ed, "STALL_RECEIPTS", engine_dir / "stall_receipts.jsonl")
+    monkeypatch.setattr(ed, "emulator_busy", lambda: None)
+    monkeypatch.setattr(ed, "plan", lambda state, repo=ed.REPO, emulator_only=None: None)
+    notified: list[tuple[str, str]] = []
+    monkeypatch.setattr(ed, "_notify", lambda t, m: notified.append((t, m)))
+
+    walls_dir = tmp_path / "runs" / "forge" / "walls"
+    walls_dir.mkdir(parents=True)
+    (walls_dir / "fixture_wall.json").write_text(json.dumps({
+        "wall_id": "fixture_wall", "prior_best": 767,
+        "prior_best_replay_verified": True,
+        "members": [
+            {"dir": "m1", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+            {"dir": "m2", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+            {"dir": "m3", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+        ],
+    }))
+    for name in ("m1", "m2", "m3"):
+        _write_receipt_member(tmp_path / name, "r.json",
+                               {"beat": False, "score": 700})
+
+    state = {"attempts": {}, "consecutive_failures": 0, "halted": None,
+             "running": None, "completed": {}}
+    rec = ed.tick(state, repo=tmp_path, dry=True, forge=True)
+
+    assert rec["decision"] == "dry-run"
+    assert rec["action"] == "stall_diag_fixture_wall"
+    rows = [json.loads(l) for l in ed.JOURNAL.read_text().splitlines()]
+    routed = [r for r in rows if r.get("type") == "stall_diag_routed"]
+    assert len(routed) == 1 and routed[0]["wall_id"] == "fixture_wall"
+    # The verdict reached the receipt stream AND the owner's screen --
+    # write-only streams are how receipts die.
+    assert ed.STALL_RECEIPTS.exists()
+    assert any("fixture_wall" in t for t, _ in notified)
+    # The latch governs journal/receipt/notify, not routing: a
+    # transition tick that found the plan busy must not cost the wall
+    # its brief, so a steady-STALLED wall whose brief still does not
+    # exist is routed again on the next exhausted tick. (Dry-run never
+    # consumes attempts, so the retry here is unbounded exactly the way
+    # a real run's is not.)
+    rec2 = ed.tick(state, repo=tmp_path, dry=True, forge=True)
+    assert rec2["decision"] == "dry-run"
+    assert rec2["action"] == "stall_diag_fixture_wall"
+    routed2 = [json.loads(l) for l in ed.JOURNAL.read_text().splitlines()
+               if json.loads(l).get("type") == "stall_diag_routed"]
+    assert len(routed2) == 2
+
+    # Once the brief exists, the wall is done: no re-route, and the
+    # tick reads idle again.
+    brief = engine_dir / "stall_brief_fixture_wall.md"
+    brief.write_text("# fixture brief\n")
+    rec3 = ed.tick(state, repo=tmp_path, dry=True, forge=True)
+    assert rec3["decision"] == "idle"
+
+    # A diagnosis that kept failing walks into the attempts cap and
+    # stops routing -- bounded retry, not an unbounded crash-loop.
+    brief.unlink()
+    state["attempts"] = {"stall_diag_fixture_wall": ed.MAX_ATTEMPTS_PER_ACTION}
+    rec4 = ed.tick(state, repo=tmp_path, dry=True, forge=True)
+    assert rec4["decision"] == "idle"
+
+
+def test_the_diagnosis_never_displaces_the_plan(tmp_path, monkeypatch):
+    """Plan has work and a wall newly reads STALLED in the same tick:
+    the plan's action launches and the diagnosis waits -- a stalled wall
+    routes its own arm when the plan is exhausted; it never preempts the
+    pipeline the engine already chose.
+
+    Revert-verify: move the routing block above the
+    `if not launchable(action)` fallback (or drop the
+    `action is None` guard) -- tick() launches stall_diag_* here.
+    """
+    import scripts.engine_driver as ed
+
+    engine_dir = tmp_path / "engine"
+    monkeypatch.setattr(ed, "ENGINE_DIR", engine_dir)
+    monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
+    monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
+    monkeypatch.setattr(ed, "STALL_RECEIPTS", engine_dir / "stall_receipts.jsonl")
+    monkeypatch.setattr(ed, "emulator_busy", lambda: None)
+    monkeypatch.setattr(ed, "_notify", lambda t, m: None)
+    planned = ed.Action(id="plan_action", kind="suite",
+                        cmd=["scripts/suite_check.py"],
+                        needs_emulator=False, gate="suite")
+    monkeypatch.setattr(ed, "plan",
+                        lambda state, repo=ed.REPO, emulator_only=None: planned)
+
+    walls_dir = tmp_path / "runs" / "forge" / "walls"
+    walls_dir.mkdir(parents=True)
+    (walls_dir / "fixture_wall.json").write_text(json.dumps({
+        "wall_id": "fixture_wall", "prior_best": 767,
+        "prior_best_replay_verified": True,
+        "members": [
+            {"dir": "m1", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+            {"dir": "m2", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+            {"dir": "m3", "shape": "receipt", "receipt": "r.json",
+             "terminal_field": "beat", "best_field": "score",
+             "root_family": "x"},
+        ],
+    }))
+    for name in ("m1", "m2", "m3"):
+        _write_receipt_member(tmp_path / name, "r.json",
+                               {"beat": False, "score": 700})
+
+    state = {"attempts": {}, "consecutive_failures": 0, "halted": None,
+             "running": None, "completed": {}}
+    rec = ed.tick(state, repo=tmp_path, dry=True, forge=True)
+
+    assert rec["decision"] == "dry-run"
+    assert rec["action"] == "plan_action"
+
+
+def test_stall_diagnosis_action_needs_no_member_dirs_to_exist():
+    """A STALLED wall whose member dirs are all gone routes nothing --
+    the verdict stays journaled and notified, and no action is
+    fabricated around paths that do not exist."""
+    import scripts.engine_driver as ed
+    a = ed.stall_diagnosis_action(
+        {"wall_id": "w", "member_dirs": ["nope_a", "nope_b"]},
+        repo=Path("/nonexistent"))
+    assert a is None
+
+
+def test_landing_candidates_skip_landed_and_missing_entries(tmp_path, monkeypatch):
+    """PROPOSED's read half, and -- since F5 (2026-12-17) -- run_landing's
+    consumption check. Of three queued rows: one already consumed (its
+    frozen_sha256 recorded in landed_proposed), one whose rendered
+    entry file is gone, one whose commit anchor IS readable in
+    CLAIMS.md, and one whose commit anchor is NOT (the human's landing
+    never happened). Only the proven one is consumed; the unproven one
+    re-surfaces on the next call. The queue itself is never rewritten.
+
+    Before F5, run_landing marked a row landed on NOTIFY alone, so a
+    row the human never landed was consumed the moment it was printed
+    and never re-surfaced.
+
+    Revert-verify: make run_landing consume every surfaced row without
+    reading CLAIMS.md -- the unproven row's sha lands in
+    landed_proposed and the re-surface assertion below fails.
+    """
+    import scripts.engine_driver as ed
+
+    engine_dir = tmp_path / "engine"
+    monkeypatch.setattr(ed, "ENGINE_DIR", engine_dir)
+    monkeypatch.setattr(ed, "PROPOSED", engine_dir / "proposed_claims.jsonl")
+    monkeypatch.setattr(ed, "STATE_PATH", engine_dir / "state.json")
+    monkeypatch.setattr(ed, "JOURNAL", engine_dir / "journal.jsonl")
+    monkeypatch.setattr(ed, "_notify", lambda t, m: None)
+
+    live_entry = tmp_path / "CLAIMS_ENTRY_live.md"
+    live_entry.write_text("entry")
+    (engine_dir).mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"wall_id": "w1", "arm": "a1", "status": "MECHANISM_VALIDATED",
+         "frozen_sha256": "sha-consumed", "commit": "aaaaaaa",
+         "entry_path": str(tmp_path / "CLAIMS_ENTRY_gone.md")},
+        {"wall_id": "w2", "arm": "a2", "status": "MECHANISM_VALIDATED",
+         "frozen_sha256": "sha-landed", "commit": "bbbbbbb",
+         "entry_path": str(live_entry)},
+        {"wall_id": "w3", "arm": "a3", "status": "MECHANISM_VALIDATED",
+         "frozen_sha256": "sha-not-yet", "commit": "ccccccc",
+         "entry_path": str(live_entry)},
+    ]
+    ed.PROPOSED.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # The ledger: only bbbbbbb's entry has actually been landed by the
+    # human. The rendered entry header carries its own commit anchor,
+    # so a landed entry puts the anchor here.
+    (tmp_path / "CLAIMS.md").write_text(
+        "## Claims\n\n**FORGE-VALIDATED-MECHANISM ... commit `bbbbbbb`,"
+        " 2026-12-17.** ...\n")
+
+    state = {"landed_proposed": ["sha-consumed"]}
+    cands = ed.landing_candidates(state, repo=tmp_path)
+    assert [c["frozen_sha256"] for c in cands] == ["sha-landed",
+                                                   "sha-not-yet"]
+
+    # run_landing surfaces both, but consumes only the one CLAIMS.md
+    # proves; the unproven row stays queued and re-surfaces next call.
+    n = ed.run_landing(state, repo=tmp_path)
+    assert n == 2
+    assert sorted(state["landed_proposed"]) == ["sha-consumed",
+                                                "sha-landed"]
+    still = ed.landing_candidates(state, repo=tmp_path)
+    assert [c["frozen_sha256"] for c in still] == ["sha-not-yet"]
+    assert ed.PROPOSED.read_text() == "".join(
+        json.dumps(r) + "\n" for r in rows)
+
+
+def test_forge_timestamps_are_utc_and_carry_an_explicit_zone():
+    """F7 (2026-12-17): the forge had two clocks -- loop.py's cycle
+    receipts read gmtime (UTC) while stall.py's verdict ``t`` read
+    naive LOCAL time, and neither carried a zone suffix, so a verdict
+    an hour off the receipt it cites could not be told from a timezone
+    bug. Both ``_now_iso`` functions must return UTC with an explicit
+    suffix.
+
+    Corrupt: revert stall.py's ``_now_iso`` to the naive local
+    ``time.strftime`` -- the suffix assertion fails (and on a machine
+    set off UTC, the parsed hour disagrees with UTC too).
+    """
+    from src.forge import stall as stall_mod
+    from src.forge import loop as loop_mod
+
+    for now_iso in (stall_mod._now_iso(), loop_mod._now_iso()):
+        assert now_iso.endswith("+00:00"), now_iso
+        parsed = datetime.fromisoformat(now_iso)
+        assert parsed.tzinfo is not None
+        assert parsed.utcoffset() == timedelta(0)
+        # The wall clock and the forge clock agree to the minute: the
+        # timestamp is UTC, not local-with-a-label.
+        assert abs(parsed - datetime.now(timezone.utc)) < timedelta(minutes=2)
 
 
 def test_stall_check_refuses_a_degraded_verdict(tmp_path, monkeypatch):

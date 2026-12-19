@@ -3,12 +3,18 @@
 > **⚠ HISTORICAL: PRE-MIGRATION COMPARISON DOCUMENT.**
 >
 > This document compared `nes-py` vs `nesrs` (tetanes-core) during
-> the backend-evaluation phase. **Both backends are now deleted.**
-> The live core is the in-tree Rust crate at `nes_core/`, a
+> the backend-evaluation phase. **The training path's backends are
+> gone**: the live core is the in-tree Rust crate at `nes_core/`, a
 > purpose-built NES emulator, not a wrapper around anything external.
+> nes-py itself survives only quarantined to comparison paths --
+> `src/emulation/nespy_adapter.py`, the GUI PlayWindow under
+> `NES_PY_BACKEND=1`, and `requirements-legacy-bakeoff.txt` (which
+> exists solely to reproduce the historical benchmarks) -- per the
+> bake-off file.
 >
 > **Current state (2026-04-20)**:
-> - Single backend: `nes_core` (in-tree Rust).
+> - Single training backend: `nes_core` (in-tree Rust; nes-py
+>   quarantined to the comparison paths noted above).
 > - 2.0× faster than the old nes-py baseline pre-PGO; 3.6× faster
 >   post-PGO (710 → 1289 worker-steps/sec on the hot-path bench).
 > - Real APU audio (deleted chiptune/NSF fallback paths).

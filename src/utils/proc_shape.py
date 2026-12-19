@@ -208,7 +208,7 @@ LIGHT = {
     "check_learned_lineage.py",
     "check_mechanism_receipt.py", "check_self_matching_wait.py",
     "check_unsafe_inventory.py",
-    "clear_reachability.py", "engine_status.py", "main.py",
+    "clear_reachability.py", "diagnose_stall.py", "engine_status.py", "main.py",
     "mistakes_tally.py", "provenance_check.py", "scoreboard.py",
     "show_launcher.py", "worktree_census.py",
 }

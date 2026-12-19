@@ -49,6 +49,11 @@ from src.emulation.frame_utils import (
 
 NESEnvironment = nes_core.NESEnvironment
 
+from src.training.tape_provenance import (  # noqa: E402
+    BACKEND_NES_CORE,
+    check_tape_provenance,
+)
+
 
 log = logging.getLogger(__name__)
 
@@ -123,11 +128,16 @@ def build_dataset(
     weight imitation: actions taken during high-return moments matter
     more than idle or mistake moments.
 
-    The recording is always replayed from a cold reset — the demo IS the
-    action sequence from power-on, so applying a start-state before it
-    would put the env at the wrong place and the captured states wouldn't
-    match what the recording's actions were originally taken under. The
-    trainer uses start_state for runtime resets; BC uses the raw demo.
+    The recording is replayed from a cold reset by default -- the demo IS
+    the action sequence from power-on. EXCEPTION (2026-12-17, H3): a
+    tape recorded warm-started (Play window opened with --start-state)
+    must be replayed from that SAME start state -- the trainer threads
+    its run's start_state_path here for exactly that reason -- otherwise
+    the tape's first bytes (recorded at the 1-4 entrance, say) get
+    paired against title-screen frames. Provenance sidecars
+    (`<tape>.provenance.json`, see src/training/tape_provenance.py)
+    let this function verify the pairing and refuse a mismatch loudly;
+    tapes without a sidecar are trusted as-is with a one-time log note.
 
     `demo_path` may be a single path OR an iterable of paths. When it's
     a list, each demo is replayed independently from its own cold-reset
@@ -170,6 +180,19 @@ def build_dataset(
         if not demo_bytes:
             log.warning("BC demo %s is empty; skipping.", single_demo)
             continue
+
+        # Provenance gate (2026-12-17 H2/H3), BEFORE any env is built.
+        # This replay always runs on nes_core, so a tape recorded under
+        # the nes-py backend is named loudly; a tape whose sidecar
+        # records a warm start different from `start_state_path` (in
+        # either direction -- warm tape replayed cold is exactly the H3
+        # title-screen pairing bug) is REFUSED outright. Legacy tapes
+        # without a sidecar get a one-time log note and proceed.
+        check_tape_provenance(
+            single_demo,
+            consumer_backend=BACKEND_NES_CORE,
+            start_state_path=start_state_path,
+        )
 
         # Fresh reward fn per demo — its internal "first step" anchors
         # bake in the demo's own initial state, not state from the

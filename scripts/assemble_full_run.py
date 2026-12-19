@@ -65,7 +65,15 @@ def settle_to_stable_wd(step, settle=SETTLE_NOOPS, stable_for=STABLE_FOR,
     for `stable_for` consecutive steps (capped at `settle_cap`). Mirrors
     go_explore_chain.extract_next_entrance's settle exactly, so this
     splice lands on the same frame an extracted entrance blob would have
-    been snapshotted on. Returns the final ram."""
+    been snapshotted on. Returns the final ram.
+
+    2026-12-17 audit (S11): also sets `.stabilized` on this function --
+    True only when stability was actually reached within the cap, False
+    when the cap was exhausted first, in which case the returned ram is
+    UNstabilized and the caller must say so in the receipt. (An
+    attribute rather than a tuple return, so the existing
+    `ram = settle_to_stable_wd(step)` call shape -- and the test that
+    pins it -- stays valid.)"""
     ram = None
     for _ in range(settle):
         ram = step(0)
@@ -80,6 +88,7 @@ def settle_to_stable_wd(step, settle=SETTLE_NOOPS, stable_for=STABLE_FOR,
             stable += 1
         else:
             key, stable = k, 0
+    settle_to_stable_wd.stabilized = stable >= stable_for
     return ram
 
 
@@ -121,11 +130,17 @@ def check_recorded_profile(sol: Path, bm, profile: str) -> None:
         return
     rp_bm = action_space_to_bitmasks(
         yaml.safe_load(Path(rp).read_text())["action_space"])
-    assert tuple(rp_bm) == tuple(bm), (
-        f"{sol}: recorded solved under profile {rp!r} whose action_space "
-        f"bitmasks {rp_bm} disagree with this run's --profile {profile!r} "
-        f"bitmasks {bm} — decoding it through the wrong table would "
-        f"silently splice a wrong-but-plausible button tape")
+    # 2026-12-17 audit (S10): explicit raise, not `assert` -- `python -O`
+    # strips assert statements, and this gate is load-bearing. Raised as
+    # AssertionError to keep the contract tests/test_assemble_full_run.py
+    # pins (an explicit raise is not stripped by -O either way).
+    if tuple(rp_bm) != tuple(bm):
+        raise AssertionError(
+            f"assemble_full_run: profile mismatch: {sol}: recorded solved "
+            f"under profile {rp!r} whose action_space bitmasks {rp_bm} "
+            f"disagree with this run's --profile {profile!r} bitmasks "
+            f"{bm} -- decoding it through the wrong table would silently "
+            f"splice a wrong-but-plausible button tape")
 
 
 def check_recorded_frame_mode(sol: Path, frame_mode: str) -> None:
@@ -185,7 +200,11 @@ def main():
 
     levels = level_dirs()
     print(f"[assemble] {len(levels)} level solutions on the chain")
-    assert len(levels) == 32, f"expected 32 levels, found {len(levels)}"
+    # 2026-12-17 audit (S10): explicit raise -- `python -O` strips asserts
+    # and the level inventory is load-bearing.
+    if len(levels) != 32:
+        raise SystemExit(f"assemble_full_run: level inventory: expected "
+                         f"32 levels, found {len(levels)}")
 
     # The profile's solve.hw_flags, applied before reset_all exactly as
     # scripts/go_explore_solve.py's apply_hw_flags does (reset_alignment
@@ -226,7 +245,11 @@ def main():
         ram = step(m)
     wd = (int(ram[0x75F]), int(ram[0x75C]))
     print(f"[assemble] after boot: wd={wd}")
-    assert wd == (0, 0), f"boot did not reach 1-1: {wd}"
+    # 2026-12-17 audit (S10): explicit raise -- `python -O` strips asserts
+    # and the boot watchdog is load-bearing.
+    if wd != (0, 0):
+        raise SystemExit(f"assemble_full_run: boot watchdog: boot did "
+                         f"not reach 1-1: {wd}")
     ram = step(0)                         # solver rooting convention no-op
 
     for name, sol in levels:
@@ -250,12 +273,29 @@ def main():
                              "verify": "opermode==2", "ok": bool(ok)})
             print(f"[assemble] {name}: FINALE opermode={int(ram[0x770])} "
                   f"{'VERIFIED' if ok else '*** FAILED ***'}")
-            assert ok, "finale did not reach the victory mode"
+            # 2026-12-17 audit (S10): explicit raise -- `python -O`
+            # strips asserts and the finale check is load-bearing.
+            if not ok:
+                raise SystemExit("assemble_full_run: finale: did not "
+                                 "reach the victory mode")
             break
-        assert transitioned, f"{name}: solution did not transition on-chain"
+        # 2026-12-17 audit (S10): explicit raise -- `python -O` strips
+        # asserts and the on-chain transition check is load-bearing.
+        if not transitioned:
+            raise SystemExit(f"assemble_full_run: transition: {name}: "
+                             f"solution did not transition on-chain")
         ram = settle_to_stable_wd(step)   # settle (mirrors entrance extraction)
+        # 2026-12-17 audit (S11): record whether the settle actually
+        # reached stability; an entrance spliced from an exhausted-cap
+        # settle is not a stabilized one.
+        if not settle_to_stable_wd.stabilized:
+            print(f"[assemble] WARNING {name}: settle cap exhausted "
+                  f"before stability; receipt records "
+                  f"settle_stabilized=false", file=sys.stderr)
         receipts.append({"level": name, "end_step": len(tape),
                          "wd_after": [int(ram[0x75F]), int(ram[0x75C])],
+                         "settle_stabilized":
+                             bool(settle_to_stable_wd.stabilized),
                          "ok": True})
         print(f"[assemble] {name}: cleared -> wd={(int(ram[0x75F]), int(ram[0x75C]))} "
               f"@step {len(tape)}")
@@ -289,7 +329,10 @@ def main():
     try:
         parity = parity_gate.require_parity_receipt(
             sha, len(tape) * fs, label="the full-run tape",
-            frame_mode=frame_mode)
+            frame_mode=frame_mode,
+            # The tape hash covers the actions, not the cartridge, so the
+            # gate also pins which ROM the receipt ran on.
+            rom_sha256=hashlib.sha256(Path(ROM).read_bytes()).hexdigest())
     except parity_gate.ParityReceiptError as exc:
         (outdir / "PARITY_REQUIRED.json").write_text(json.dumps({
             "tape": str(outdir / "full_tape.npy"),

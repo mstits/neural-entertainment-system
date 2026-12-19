@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
+import types
 from pathlib import Path
 
 import pytest
@@ -222,6 +224,107 @@ def test_gate_reports_control_crossing_as_falsifier():
     assert gate["control_crossed"] is True
     assert gate["falsifier"] is True
     assert gate["verdict"] == "MECHANISM_FAIL"
+
+
+def test_gate_reports_premise_unmeasured_not_stale():
+    """``stage3_true=None`` means the extractor evaluated no premise
+    clause; the gate must report PREMISE_UNMEASURED, not PREMISE_STALE
+    -- STALE is a measured negative, and reporting it for a premise
+    nothing was measured about is a constructed signal. Corrupt: revert
+    to ``bool(pilot_reading.get("stage3_true"))`` -- a None reading
+    then reports PREMISE_STALE and this fails.
+    """
+    proposal = _gate_proposal(threshold=8)
+    pilot = {"n_obs": 5, "metric_value": 18, "stage3_true": None}
+    control = {"n_obs": 5, "metric_value": 10, "stage3_true": None}
+    gate = loop_mod.forge_gate(proposal, pilot, control)
+    assert gate["stage3"] == "PREMISE_UNMEASURED"
+    assert gate["control_crossed"] is None
+    assert gate["falsifier"] is False
+    assert gate["verdict"] == "MECHANISM_VALIDATED"  # stage 2 unaffected
+
+
+def test_default_reading_fn_honesty(tmp_path):
+    """The real-use extractor's two honesty contracts. Missing file or
+    metric-less rows -> ``metric_value: None`` and
+    ``stage3_true=None`` (never a fabricated 0/False); rows carrying the
+    metric -> the last row's value, and stage 3 crosses iff ANY row's
+    metric reaches the pre-registered threshold -- the one numeric
+    clause the extractor can evaluate, with its basis named.
+
+    Corrupt: revert _default_reading_fn to the last-row-only reversed
+    tail with hardcoded ``stage3_true: False`` -- the crossing row below
+    is reported as PREMISE_STALE-through-False and the metric-less file
+    reports a metric_value of 0.
+    """
+    arm = types.SimpleNamespace(activity_counter="n_steps")
+
+    # No file at all: nothing measured, nothing claimed.
+    reading = loop_mod._default_reading_fn({}, arm=arm,
+                                           prop=_gate_proposal(threshold=8),
+                                           out_dir=tmp_path / "absent")
+    assert reading["metric_value"] is None
+    assert reading["stage3_true"] is None
+    assert "not evaluated" in reading["stage3_basis"]
+
+    # Rows exist but never carry the metric: same honest absence.
+    progress = tmp_path / "nometric"
+    progress.mkdir()
+    (progress / "progress.jsonl").write_text(
+        json.dumps({"n_steps": 120}) + "\n")
+    reading = loop_mod._default_reading_fn({}, arm=arm,
+                                           prop=_gate_proposal(threshold=8),
+                                           out_dir=progress)
+    assert reading["metric_value"] is None
+    assert reading["stage3_true"] is None
+
+    # Metric present, crossing in an EARLIER row only: stage 3 crosses.
+    progress = tmp_path / "crossed"
+    progress.mkdir()
+    (progress / "progress.jsonl").write_text(
+        json.dumps({"elapsed_s": 10, "n_steps": 10,
+                    "ortho_cols_improved": 9}) + "\n"
+        + json.dumps({"elapsed_s": 20, "n_steps": 20,
+                      "ortho_cols_improved": 2}) + "\n")
+    reading = loop_mod._default_reading_fn({}, arm=arm,
+                                           prop=_gate_proposal(threshold=8),
+                                           out_dir=progress)
+    assert reading["metric_value"] == 2  # the LAST row's value, as before
+    assert reading["stage3_true"] is True
+    assert "max ortho_cols_improved" in reading["stage3_basis"]
+
+    # The same crossing in a PREVIOUS process's rows (elapsed_s
+    # restarts across the resume boundary) is not this block's
+    # evidence: the scan is the trailing contiguous segment, and a
+    # stale crossing claims nothing.
+    progress = tmp_path / "stale_crossing"
+    progress.mkdir()
+    (progress / "progress.jsonl").write_text(
+        json.dumps({"elapsed_s": 3600, "n_steps": 10,
+                    "ortho_cols_improved": 9}) + "\n"
+        + json.dumps({"elapsed_s": 5, "n_steps": 20,
+                      "ortho_cols_improved": 2}) + "\n")
+    reading = loop_mod._default_reading_fn({}, arm=arm,
+                                           prop=_gate_proposal(threshold=8),
+                                           out_dir=progress)
+    assert reading["metric_value"] == 2
+    assert reading["stage3_true"] is False  # this segment never crossed
+
+    # A non-numeric threshold is an unevaluated comparison, not a
+    # measured negative.
+    prop = _gate_proposal()
+    prop["gate"]["stage2"]["threshold"] = None
+    reading = loop_mod._default_reading_fn({}, arm=arm, prop=prop,
+                                           out_dir=progress)
+    assert reading["stage3_true"] is None
+    assert "not a number" in reading["stage3_basis"]
+
+    # The interval rule registers no threshold, so there is no numeric
+    # premise clause to evaluate. Reading it as >= 0 would cross always.
+    del prop["gate"]["stage2"]["threshold"]
+    reading = loop_mod._default_reading_fn({}, arm=arm, prop=prop,
+                                           out_dir=progress)
+    assert reading["stage3_true"] is None
 
 
 def test_stage2_is_unreachable_from_the_five_committed_pilot_readings():
@@ -588,8 +691,6 @@ def test_a_registered_pool_arm_reaches_the_interval_rule_through_its_own_proposa
     gate = loop_mod.forge_gate(threshold_prop, scalar_pilot, scalar_control)
     assert gate["verdict"] == "MECHANISM_VALIDATED"
     assert "stage2_interval" not in gate
-
-
 # ---------------------------------------------------------------------
 # refute_proposal -- the four fixed refuter checks
 # ---------------------------------------------------------------------
@@ -641,7 +742,8 @@ def test_cycle_void_when_null_candidate_not_void(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c1", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=always_armed_reading)
+        block_runner=runner, reading_fn=always_armed_reading,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "VOID"
     assert result["stop_reason"] == "null_candidate_not_void"
@@ -682,7 +784,8 @@ def test_cycle_stops_after_two_repair_rounds(tmp_path, monkeypatch):
         "cv_hall", BUNDLE, [FIXTURE_ARM_NO_SECONDARY_KNOBS], 0, cycle_id="c2",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
         block_runner=runner, reading_fn=null_reads_void,
-        arms_tried=arms_tried, k=1, max_repair_rounds=2)
+        arms_tried=arms_tried, k=1, max_repair_rounds=2,
+        allow_placeholder_commit=True)
 
     assert calls["n"] == 3  # 1 initial + 2 repair rounds
     assert len(runner.calls) == 3  # control + null + matched control
@@ -722,7 +825,8 @@ def test_arms_tried_at_arm_level_does_not_block_knob_reparameterization(tmp_path
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c6", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=reading_fn, arms_tried=arms_tried, k=3)
+        block_runner=runner, reading_fn=reading_fn, arms_tried=arms_tried,
+        k=3, allow_placeholder_commit=True)
 
     assert len(runner.calls) == 4  # control + null + matched control + pilot
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
@@ -749,7 +853,8 @@ def test_refuter_checks_arm_history_not_only_arms_tried(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM_WITH_HISTORY], 0, cycle_id="c7",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
         block_runner=runner, reading_fn=null_reads_void,
-        arms_tried=[], k=1, max_repair_rounds=2)
+        arms_tried=[], k=1, max_repair_rounds=2,
+        allow_placeholder_commit=True)
 
     assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "refuter"
@@ -790,7 +895,8 @@ def test_arm_proposal_requires_inertness_mirror_before_pilot(tmp_path, monkeypat
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c3", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=null_reads_void, k=1)
+        block_runner=runner, reading_fn=null_reads_void, k=1,
+        allow_placeholder_commit=True)
 
     assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "arm_precheck"
@@ -833,7 +939,8 @@ def test_arm_proposal_with_no_patch_never_reaches_pilot(tmp_path, monkeypatch):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c3b", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=null_reads_void, k=1)
+        block_runner=runner, reading_fn=null_reads_void, k=1,
+        allow_placeholder_commit=True)
 
     assert len(runner.calls) == 3  # control + null + matched control
     assert result["proposals"][0]["discard_stage"] == "arm_precheck"
@@ -859,7 +966,8 @@ def test_gate_discard_rows_also_carry_forge_void_marker(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c11", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=reading_fn, k=1)
+        block_runner=runner, reading_fn=reading_fn, k=1,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "ALL_VOID_OR_FAIL"
     discards_path = tmp_path / "cv_hall" / "c11" / "discards.jsonl"
@@ -913,7 +1021,8 @@ def test_cycle_registers_first_validated_proposal_and_stops(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c4", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=reading_fn, k=3)
+        block_runner=runner, reading_fn=reading_fn, k=3,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
     assert len(runner.calls) == 4  # control + null + matched + one pilot
@@ -963,7 +1072,8 @@ def test_freeze_verify_raises_on_mutation_during_pilot(tmp_path, monkeypatch):
         loop_mod.forge_cycle(
             "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c5", budget=BUDGET,
             cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-            block_runner=tampering_runner, reading_fn=null_reads_void, k=1)
+            block_runner=tampering_runner, reading_fn=null_reads_void, k=1,
+            allow_placeholder_commit=True)
 
 
 def test_null_and_control_are_frozen_before_their_pilots(tmp_path):
@@ -985,7 +1095,8 @@ def test_null_and_control_are_frozen_before_their_pilots(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c9", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=null_reads_void, k=1)
+        block_runner=runner, reading_fn=null_reads_void, k=1,
+        allow_placeholder_commit=True)
 
     assert result["null"]["frozen_sha256"]
     assert result["control"]["frozen_sha256"]
@@ -1028,7 +1139,8 @@ def test_null_candidate_freeze_verify_raises_on_mutation(tmp_path, monkeypatch):
         loop_mod.forge_cycle(
             "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c10", budget=BUDGET,
             cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-            block_runner=tampering_runner, reading_fn=reading_fn, k=1)
+            block_runner=tampering_runner, reading_fn=reading_fn, k=1,
+            allow_placeholder_commit=True)
 
 
 def test_knob_registration_writes_receipt_file(tmp_path):
@@ -1051,7 +1163,8 @@ def test_knob_registration_writes_receipt_file(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c8", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path,
-        block_runner=runner, reading_fn=reading_fn, k=1)
+        block_runner=runner, reading_fn=reading_fn, k=1,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
     receipt_path = Path(result["registration"]["history_receipt_path"])
@@ -1068,8 +1181,9 @@ def test_arm_registration_appends_row_to_proposed_claims_queue(tmp_path):
     ``scripts/engine_driver.py``'s own ``PROPOSED`` constant names.
     ``_register`` wrote only the entry file and never that row
     (FORGE-FIX-25). Corrupt: drop the
-    ``with open(proposed_claims_path, "a")`` append in ``_register`` --
-    the queue file would not exist, failing the first assertion below.
+    ``_append_line_fsynced(proposed_claims_path, ...)`` append in
+    ``_register`` -- the queue file would not exist, failing the first
+    assertion below.
     """
     prop = {
         "kind": "arm", "arm_index": 0,
@@ -1087,7 +1201,7 @@ def test_arm_registration_appends_row_to_proposed_claims_queue(tmp_path):
 
     registration = loop_mod._register(
         prop, FIXTURE_ARM, 0, gate, wall_id="cv_hall", cycle_id="c1",
-        cycle_dir=cycle_dir, commit="abc123", date="2026-09-02",
+        cycle_dir=cycle_dir, commit="abc1234", date="2026-09-02",
         frozen_sha256="deadbeef", proposed_claims_path=queue_path)
 
     assert queue_path.exists()
@@ -1110,7 +1224,7 @@ def test_arm_registration_appends_row_to_proposed_claims_queue(tmp_path):
     # not a single-slot file.
     loop_mod._register(
         prop, FIXTURE_ARM, 0, gate, wall_id="cv_hall", cycle_id="c2",
-        cycle_dir=tmp_path / "runs" / "cv_hall" / "c2", commit="abc124",
+        cycle_dir=tmp_path / "runs" / "cv_hall" / "c2", commit="abc1245",
         date="2026-09-02", frozen_sha256="deadbeef2",
         proposed_claims_path=queue_path)
     lines = queue_path.read_text().splitlines()
@@ -1137,7 +1251,7 @@ def test_knob_registration_does_not_queue_a_proposed_claims_row(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c11", budget=BUDGET,
         cmd_prefix=["python3", "fixture.py"], out_base=tmp_path / "runs",
         block_runner=runner, reading_fn=reading_fn, k=1,
-        proposed_claims_path=queue_path)
+        proposed_claims_path=queue_path, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "MECHANISM_VALIDATED"
     assert result["registration"]["kind"] == "knob"
@@ -1265,7 +1379,7 @@ def test_cycle_result_keeps_every_block_receipt_field(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_fields",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     for where in (result["null"], result["control"]):
         for field in ("attended_hours", "run_lock_hours", "banked",
@@ -1408,7 +1522,7 @@ def test_cycle_refuses_an_unauditable_arm_before_any_block_launches(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM_NO_COUNTER], 0, cycle_id="c1",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner,
-        reading_fn=always_armed_reading)
+        reading_fn=always_armed_reading, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == "VOID"
     assert result["stop_reason"] == "arm_unauditable"
@@ -1432,7 +1546,8 @@ def test_cycle_refuses_an_arm_with_a_counter_but_no_armed_signal(tmp_path):
     result = loop_mod.forge_cycle(
         "cv_hall", BUNDLE, [FIXTURE_ARM_NO_SIGNAL], 0, cycle_id="c1",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
-        out_base=tmp_path, block_runner=runner)
+        out_base=tmp_path, block_runner=runner,
+        allow_placeholder_commit=True)
 
     assert result["stop_reason"] == "arm_unauditable"
     assert runner.calls == []
@@ -1552,7 +1667,7 @@ def test_cycle_voids_when_the_positive_control_is_not_caught(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_miss",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
@@ -1593,7 +1708,7 @@ def test_cycle_voids_when_the_positive_control_injection_never_fired(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_inert",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
@@ -1627,7 +1742,7 @@ def test_cycle_voids_when_the_control_receipt_disagrees_with_its_own_fields(tmp_
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_pc_liar",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_CONTROL_DISAGREES
@@ -1676,7 +1791,8 @@ def test_positive_control_block_does_not_count_against_the_grant(tmp_path):
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
         grant_blocks_allowed=5,
-        root_state_sha="00a93d0aae5b27d2", k=1)
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        allow_placeholder_commit=True)
 
     receipt = json.loads(
         (Path(tmp_path) / "cv_hall" / "c_grant" / "cycle_receipt.json").read_text())
@@ -1723,7 +1839,7 @@ def test_cycle_voids_when_the_leverage_ratio_is_under_the_floor(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_ratio",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
@@ -1877,7 +1993,7 @@ def test_cycle_voids_when_no_attended_hour_was_logged(tmp_path):
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_unattended",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1)
+        k=1, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_RATIO_UNMEASURED
@@ -1916,7 +2032,7 @@ def test_a_validated_proposal_does_not_register_when_leverage_fails(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path / "runs", block_runner=runner,
         reading_fn=_validating_reading, k=1,
-        proposed_claims_path=queue_path)
+        proposed_claims_path=queue_path, allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_RATIO_BELOW_FLOOR
@@ -1956,7 +2072,7 @@ def test_cycle_can_stop_after_the_positive_control_with_no_block_under_grant(
         grant_entry="CLAIMS.md#FORGE-GRANT-cv_hall-2026-09-01",
         grant_blocks_allowed=5,
         root_state_sha="00a93d0aae5b27d2", k=1,
-        stop_after_positive_control=True)
+        stop_after_positive_control=True, allow_placeholder_commit=True)
 
     assert len(runner.calls) == 1
     assert runner.calls[0]["inject_wrongful_reset"] is True
@@ -2008,12 +2124,235 @@ def test_stopping_after_the_control_cannot_carry_a_control_that_failed(tmp_path)
         "cv_hall", BUNDLE, [FIXTURE_ARM], 0, cycle_id="c_only_dead",
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
-        k=1, stop_after_positive_control=True)
+        k=1, stop_after_positive_control=True,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_CONTROL_NOT_CAUGHT
     assert result["stop_reason"] != loop_mod.STOP_CONTROL_ONLY
     assert len(runner.calls) == 1
+
+
+# ---------------------------------------------------------------------
+# 2026-12-17 findings: queue/entry ordering, atomic writes, commit
+# validation, discard retry marking (F5, F6, F9, F14, F15)
+# ---------------------------------------------------------------------
+
+def test_register_queues_the_row_before_writing_the_entry_file(tmp_path,
+                                                                 monkeypatch):
+    """F5 (2026-12-17): ``_register`` appended the proposed-claims queue
+    row AFTER writing ``CLAIMS_ENTRY.md``, so a crash between the two
+    left an orphaned rendered entry no reader can surface -- the
+    engine's landing step reads only the queue, and nothing in the tree
+    scans for CLAIMS_ENTRY.md files no queue row points at. The queue
+    row must land FIRST: an orphaned queue row is a durable record
+    (recoverable by re-rendering from the cycle directory), an orphaned
+    entry file is not recoverable by any reader.
+
+    Corrupt: move the entry write back above the queue append -- the
+    simulated crash below (patched at the entry-write helper, so it
+    fires exactly between the two writes) then leaves the entry file
+    written and NO queue row, failing the assertions below.
+    """
+    prop = {
+        "kind": "arm", "arm_index": 0,
+        "knobs": {"--ortho-pin-secs": 120.0, "--ortho-bias": 0.30},
+        "gate": {"stage2": {"metric": "ortho_cols_improved",
+                             "threshold": 8}},
+        "inertness_mirror": FIXTURE_ARM.inertness_test,
+    }
+    gate = {"stage1": "ARMED", "stage2": "MECHANISM_VALIDATED",
+            "stage3": "PREMISE_STALE", "control_crossed": False,
+            "falsifier": False, "verdict": "MECHANISM_VALIDATED",
+            "reason": None}
+    cycle_dir = tmp_path / "runs" / "cv_hall" / "c1"
+    queue_path = tmp_path / "engine" / "proposed_claims.jsonl"
+
+    def crashing_entry_write(path, text):
+        raise RuntimeError("simulated crash after the queue append")
+
+    monkeypatch.setattr(loop_mod, "_atomic_write_text",
+                        crashing_entry_write)
+    with pytest.raises(RuntimeError):
+        loop_mod._register(
+            prop, FIXTURE_ARM, 0, gate, wall_id="cv_hall", cycle_id="c1",
+            cycle_dir=cycle_dir, commit="abc1234", date="2026-09-02",
+            frozen_sha256="deadbeef", proposed_claims_path=queue_path)
+
+    # The queue row survived the crash; the entry file did not get
+    # written -- the recoverable half. (In the old order the same crash
+    # simulation lands after the entry write, leaving the orphaned file
+    # and NO queue row -- unrecoverable.)
+    lines = queue_path.read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["cycle_id"] == "c1"
+    assert not (cycle_dir / "CLAIMS_ENTRY.md").exists()
+
+
+def test_cycle_receipt_write_leaves_no_tmp_file_behind(tmp_path):
+    """F6 (2026-12-17): the receipt writes went through bare
+    ``Path.write_text``, so a crash mid-write left a truncated file
+    indistinguishable from a complete shorter one. ``_atomic_write_text``
+    (the play_window.py save shape: tmp + fsync + os.replace) makes the
+    rename atomic, so the target only ever holds a complete document
+    and no ``.tmp`` sibling survives a successful write.
+
+    Corrupt: revert ``write_cycle_receipt`` to ``path.write_text`` --
+    this still passes (the corruption is atomicity, not content), so
+    the load-bearing assertion is the second one below: rename the
+    ``os.replace`` call in ``_atomic_write_text`` back to a plain
+    ``shutil.copy`` of the tmp file and the ``.tmp`` leftover fails it.
+    """
+    result = {"wall_id": "cv_hall", "cycle_id": "c_atom", "arm": "ortho",
+              "cycle_verdict": "VOID", "stop_reason": "test",
+              "null": None, "control": None, "proposals": [],
+              "registration": None, "leverage": None}
+    cycle_dir = tmp_path / "cv_hall" / "c_atom"
+    path = loop_mod.write_cycle_receipt(
+        result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+        commit="abc1234", date="2026-09-02")
+    assert json.loads(path.read_text())["cycle_id"] == "c_atom"
+    assert not list(cycle_dir.glob("*.tmp"))
+
+
+def test_commit_validation_refuses_the_placeholder_by_default(tmp_path):
+    """F14 (2026-12-17): ``commit`` defaulted to "PENDING" and reached
+    cycle receipts and rendered ledger entries unvalidated -- a
+    provenance anchor no mechanism ever measured, written as if it
+    meant something. Both receipt sites now refuse anything that is
+    not a full 40-hex sha or an explicit short sha (7-40 hex), and the
+    placeholder passes only behind the explicit
+    ``allow_placeholder``/``allow_placeholder_commit`` flag.
+
+    Corrupt: return ``commit`` unvalidated from ``validate_commit`` --
+    every ``pytest.raises`` below stops raising.
+    """
+    result = {"wall_id": "cv_hall", "cycle_id": "c_sha", "arm": "ortho",
+              "cycle_verdict": "VOID", "stop_reason": "test",
+              "null": None, "control": None, "proposals": [],
+              "registration": None, "leverage": None}
+    cycle_dir = tmp_path / "cv_hall" / "c_sha"
+
+    # The default placeholder, unflagged: refused at the receipt site.
+    with pytest.raises(ValueError):
+        loop_mod.write_cycle_receipt(
+            result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+            commit=loop_mod.COMMIT_PLACEHOLDER, date="2026-09-02")
+    # A branch-name-shaped string is not an anchor either.
+    with pytest.raises(ValueError):
+        loop_mod.write_cycle_receipt(
+            result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+            commit="main", date="2026-09-02")
+    # Six hex chars is git's old minimum abbreviation, below the 7 the
+    # check accepts; 7 and 40 both pass.
+    with pytest.raises(ValueError):
+        loop_mod.write_cycle_receipt(
+            result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+            commit="abc123", date="2026-09-02")
+    short = loop_mod.write_cycle_receipt(
+        result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+        commit="abc1234", date="2026-09-02")
+    assert json.loads(short.read_text())["commit"] == "abc1234"
+    full = loop_mod.write_cycle_receipt(
+        result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+        commit="a" * 40, date="2026-09-02", allow_placeholder=True)
+    assert json.loads(full.read_text())["commit"] == "a" * 40
+    # The placeholder, explicitly flagged, is recorded as itself --
+    # visible in the receipt, never silent.
+    flagged = loop_mod.write_cycle_receipt(
+        result, [], cycle_dir, grant_entry=None, root_state_sha=None,
+        commit=loop_mod.COMMIT_PLACEHOLDER, date="2026-09-02",
+        allow_placeholder=True)
+    assert json.loads(flagged.read_text())["commit"] == "PENDING"
+
+    # The ledger-entry site refuses too, independently.
+    prop = {"kind": "arm", "arm_index": 0, "knobs": {},
+            "gate": {"stage2": {"metric": "m", "threshold": 8}},
+            "inertness_mirror": "t"}
+    gate = {"stage1": "ARMED", "stage2": "MECHANISM_VALIDATED",
+            "stage3": "PREMISE_STALE", "control_crossed": False,
+            "falsifier": False, "verdict": "MECHANISM_VALIDATED",
+            "reason": None}
+    with pytest.raises(ValueError):
+        loop_mod._register(
+            prop, FIXTURE_ARM, 0, gate, wall_id="cv_hall", cycle_id="c_sha2",
+            cycle_dir=tmp_path / "cv_hall" / "c_sha2", commit="PENDING",
+            date="2026-09-02", frozen_sha256="deadbeef",
+            proposed_claims_path=tmp_path / "q.jsonl")
+
+
+def test_rendered_gate_line_marks_the_mirror_presence_only(tmp_path):
+    """F9 (2026-12-17): the rendered entry's gate line cited
+    ``inertness_mirror=<name>`` as if the mirror had been verified, but
+    the cycle's precheck is PRESENCE-ONLY -- it confirms the proposal
+    carries the field and never runs the named test. A ledger reader
+    must be able to tell the difference; the marker follows the
+    stage3_basis precedent of naming the basis a claim stands on.
+
+    Corrupt: drop the ``PRESENCE-ONLY`` wrapper in ``_register``'s gate
+    field -- the substring assertion below fails.
+    """
+    prop = {
+        "kind": "arm", "arm_index": 0, "knobs": {},
+        "gate": {"stage2": {"metric": "m", "threshold": 8}},
+        "inertness_mirror": FIXTURE_ARM.inertness_test,
+    }
+    gate = {"stage1": "ARMED", "stage2": "MECHANISM_VALIDATED",
+            "stage3": "PREMISE_STALE", "control_crossed": False,
+            "falsifier": False, "verdict": "MECHANISM_VALIDATED",
+            "reason": None}
+    rendered = {}
+    loop_mod._register(
+        prop, FIXTURE_ARM, 0, gate, wall_id="cv_hall", cycle_id="c9f",
+        cycle_dir=tmp_path / "cv_hall" / "c9f", commit="abc1234",
+        date="2026-12-17", frozen_sha256="deadbeef",
+        proposed_claims_path=tmp_path / "q.jsonl",
+        render_entry_fn=lambda entry: rendered.setdefault("text", json.dumps(
+            {k: entry[k] for k in ("gate", "review")})))
+    assert "inertness_mirror=PRESENCE-ONLY(" in rendered["text"]
+    # The Review section carries the same admission in prose, so the
+    # overclaim cannot survive in either place.
+    assert "presence-checked only" in rendered["text"]
+
+
+def test_discard_rows_on_a_retried_cycle_are_marked_not_reappended():
+    """F15 (2026-12-17): a retried cycle (same wall/cycle/arm) used to
+    re-append discard rows identical to the first attempt's except for
+    ``t``, so no reader could dedupe a genuine repeat from a retry's
+    copy. Cycle receipts handle a retry by overwriting; discards stay
+    append-only and MARK the retry instead: ``retry: true`` plus
+    ``prior_rows``, the count of prior rows with the same identity.
+
+    Corrupt: delete the identity scan in ``_write_discard`` -- the
+    ``retry``/``prior_rows`` assertions below fail on the second and
+    third rows.
+    """
+    discards = Path(tempfile.mkdtemp()) / "cv_hall" / "c1" / "discards.jsonl"
+    row = {"proposal_index": 0, "stage": "refuter",
+           "reason": ["redundancy"], "rounds": 1,
+           "wall_id": "cv_hall", "cycle_id": "c1", "arm": "ortho",
+           "t": "2026-12-17T00:00:00+00:00"}
+    loop_mod._write_discard(discards, row)
+    rows = [json.loads(l) for l in discards.read_text().splitlines()]
+    assert len(rows) == 1 and "retry" not in rows[0]
+    # Same identity again (the retry): marked, with the prior count.
+    loop_mod._write_discard(discards, dict(row, t="2026-12-17T00:01:00+00:00"))
+    rows = [json.loads(l) for l in discards.read_text().splitlines()]
+    assert rows[1]["retry"] is True and rows[1]["prior_rows"] == 1
+    # A third attempt counts both priors, so a reader can drop exactly
+    # the copies.
+    loop_mod._write_discard(discards, dict(row, t="2026-12-17T00:02:00+00:00"))
+    rows = [json.loads(l) for l in discards.read_text().splitlines()]
+    assert rows[2]["prior_rows"] == 2
+    # A different arm in the same cycle is a different identity: never
+    # marked as the other arm's retry.
+    loop_mod._write_discard(discards, dict(row, arm="lock"))
+    rows = [json.loads(l) for l in discards.read_text().splitlines()]
+    assert "retry" not in rows[3]
+    # Nor is the same cycle's next discarded proposal a retry.
+    loop_mod._write_discard(discards, dict(row, proposal_index=1))
+    rows = [json.loads(l) for l in discards.read_text().splitlines()]
+    assert "retry" not in rows[4]
 
 
 # ---------------------------------------------------------------------
@@ -2061,7 +2400,8 @@ def test_a_cycle_under_a_spent_grant_launches_nothing_at_all(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
-        root_state_sha="00a93d0aae5b27d2", k=1)
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_GRANT_EXHAUSTED
@@ -2084,7 +2424,8 @@ def test_a_cycle_under_a_spent_grant_launches_nothing_at_all(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=_room, block_runner=runner2, reading_fn=_inert_reading,
         grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
-        root_state_sha="00a93d0aae5b27d2", k=1)
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        allow_placeholder_commit=True)
 
     assert result2["stop_reason"] != loop_mod.STOP_GRANT_EXHAUSTED
     assert runner2.calls, "a grant with room left must still run its blocks"
@@ -2109,7 +2450,8 @@ def test_a_cycle_naming_a_grant_with_no_block_count_refuses(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry=CV_HALL_GRANT,
-        root_state_sha="00a93d0aae5b27d2", k=1)
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        allow_placeholder_commit=True)
 
     assert result["cycle_verdict"] == loop_mod.CYCLE_VOID
     assert result["stop_reason"] == loop_mod.STOP_GRANT_CEILING_UNSET
@@ -2137,7 +2479,8 @@ def test_every_plan_a_cycle_builds_carries_the_grants_block_ceiling(tmp_path):
         budget=BUDGET, cmd_prefix=["python3", "fixture.py"],
         out_base=tmp_path, block_runner=runner, reading_fn=_inert_reading,
         grant_entry=CV_HALL_GRANT, grant_blocks_allowed=5,
-        root_state_sha="00a93d0aae5b27d2", k=1)
+        root_state_sha="00a93d0aae5b27d2", k=1,
+        allow_placeholder_commit=True)
 
     assert [p["cycle_id"].rsplit("-", 1)[-1] for p in runner.calls] == [
         "positive_control", "null", "control", "pilot_0"]

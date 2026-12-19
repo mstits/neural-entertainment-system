@@ -73,6 +73,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from src.utils.run_lock import acquire as _acquire_run_lock  # noqa: E402
+from src.utils.run_lock import release as _release_run_lock  # noqa: E402
 from src.utils.disk_floor import DISK_FLOOR_GB  # noqa: E402
 from src.utils import disk_floor as _disk_floor  # noqa: E402
 
@@ -401,7 +402,21 @@ def apply_campaign_config(path) -> dict:
     PHASES is rebound at module scope. Returns the raw document so the
     caller can log what was applied.
     """
-    doc = _load_yaml(path) or {}
+    # 2026-12-18 (external audit F6): an empty override document is a
+    # broken file, not an optional one. `--campaign-config` is only ever
+    # passed to RETARGET the pinned campaign, so None/empty here would
+    # silently run the pinned 1-2 schedule under a file the operator
+    # believes retargeted it -- the pre-registration discipline treats a
+    # silently-ignored document as a threshold that does not exist at
+    # 3 a.m. There is no legitimate empty case to preserve: every caller
+    # gates the flag itself, and merge_campaign_config would accept {}
+    # without a word.
+    doc = _load_yaml(path)
+    if not doc:
+        raise ValueError(
+            f"campaign config {path} parsed to {doc!r} (empty or null "
+            "YAML) -- refusing to run the pinned campaign under an empty "
+            "override document")
     cfg, phases = merge_campaign_config(CONFIG, PHASES, doc)
     CONFIG.clear()
     CONFIG.update(cfg)
@@ -425,6 +440,31 @@ def build_phase_profile(base: dict, phase: dict, cum_env_steps: float) -> dict:
     every phase must resume the same checkpoint dir.
     """
     prof = deep_merge(base, phase.get("overrides", {}))
+    # 2026-12-18 (external audit F3): the docstring above asserts two
+    # invariants the deep-merge never enforced. run_campaign derives the
+    # checkpoint dir from `name` (cross-phase resume) and every
+    # budget/kill computation -- steps_per_iter -> iters, KillMonitor's
+    # env-step axis, probe scheduling -- from the BASE profile's
+    # rollout_steps x num_envs, so an override touching either silently
+    # re-based the arithmetic while every receipt kept printing PASS.
+    # The pinned phases touch neither; a campaign that wants a different
+    # step geometry is a new pre-registration, not an override.
+    label = f"phase {phase.get('idx')} ({phase.get('name')})"
+    if prof.get("name") != base.get("name"):
+        raise ValueError(
+            f"{label}: override sets `name` ({base.get('name')!r} -> "
+            f"{prof.get('name')!r}) -- every phase must resume the same "
+            "checkpoint dir; the profile `name` is never touched")
+    base_rl = base.get("reinforce") or {}
+    prof_rl = prof.get("reinforce") or {}
+    for key in ("rollout_steps", "num_envs"):
+        if prof_rl.get(key) != base_rl.get(key):
+            raise ValueError(
+                f"{label}: override sets reinforce.{key} "
+                f"({base_rl.get(key)!r} -> {prof_rl.get(key)!r}) -- "
+                "steps_per_iter and every budget/kill computation are "
+                "derived from the BASE profile's rollout_steps x "
+                "num_envs; changing it mid-campaign invalidates them")
     prof.setdefault("reinforce", {})["entropy_coef"] = round(
         entropy_coef_at(cum_env_steps), 6)
     return prof
@@ -865,8 +905,19 @@ def load_checkpoint_payload(ckpt_dir: Path) -> Optional[dict]:
     import torch
     for p in sorted(ckpt_dir.glob("vanilla_ppo_iter_*.pt"), reverse=True):
         try:
-            return torch.load(str(p), map_location="cpu", weights_only=False)
-        except Exception:
+            payload = torch.load(str(p), map_location="cpu",
+                                 weights_only=False)
+            # 2026-12-18 (external audit F6): name the checkpoint that
+            # actually loaded. The walk-back used to be silent, so a
+            # resume that landed behind the newest checkpoint (torn
+            # save, ENOSPC) left no trace anywhere.
+            print(f"[checkpoints] loaded {p.name}", flush=True)
+            return payload
+        except Exception as e:
+            # One line per skip: which checkpoint and why (2026-12-18,
+            # external audit F6 -- the silent `except: continue` made a
+            # torn newest file indistinguishable from a clean resume).
+            print(f"[checkpoints] skipping {p.name}: {e!r}", flush=True)
             continue
     return None
 
@@ -1216,7 +1267,13 @@ def run_campaign(start_phase: int = 0) -> int:
             "one run_dir. Stop the other run or pick a different "
             "campaign config.\n")
         return 2
-    atexit.register(lambda: _lock.exists() and _lock.unlink())
+    # 2026-12-18 (external audit F4): release through run_lock.release's
+    # ownership check, not a raw atexit unlink -- the raw unlink deletes
+    # whatever file sits at the path when this process exits, including
+    # a live holder's lock that reclaimed this path after a kill/restart
+    # race. release() refuses to unlink a lock naming a live PID that is
+    # not ours, and never raises.
+    atexit.register(lambda: _release_run_lock(_lock))
 
     ok_ladder, ladder_notes = preflight_restart_ladders(base, CONFIG)
     if not ok_ladder:

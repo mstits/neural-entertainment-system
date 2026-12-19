@@ -168,6 +168,17 @@ because a stalled wall routes that wall's next action and does not halt the engi
 5). Latched per wall in `state["stalled_notified"][wall_id]` as `state["blocked_notified"]`
 latches (`:1323-1329`); journaled via `journal()` (`:130`) before anything acts on it;
 appended to `runs/engine/stall_receipts.jsonl`. Default-off behind `--forge`: flag absent, journal byte-identical to today.
+(Wired-consumer addendum, 2026-12-17: the stream gained its read halves --
+`stall_check` notifies on the STALLED transition and returns the newly-stalled walls;
+`tick` routes `scripts/diagnose_stall.py --run <member>` into the token lane as
+`stall_diag_<wall>` when the plan is exhausted and the lane is free, writing
+`runs/engine/stall_brief_<wall>.md`; `--stall-report` reads the receipts plus brief
+status. Likewise `runs/engine/proposed_claims.jsonl` gained the consumer its writer's
+docstring always claimed: `--landing` surfaces queued rows whose rendered
+CLAIMS_ENTRY.md exists, notifies, and marks their `frozen_sha256` in
+`state["landed_proposed"]`; landing into CLAIMS.md stays the separate human commit.
+Without these, both files were write-only queues -- the one defect class this spec
+exists to refuse.)
 
 **Tests** (`tests/test_forge_stall.py`, 7 + 2 registry entries, each revert-verified):
 - `test_archive_verdict_stalled_at_threshold` — 12 flat rows, steps ≥ 250k → STALLED.

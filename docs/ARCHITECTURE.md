@@ -30,7 +30,7 @@ Rust owns what runs every step:
 - Worker pool (rayon par_iter, zero IPC).
 - Audio mixer (cpal stereo, 5-channel pan matrix, per-channel resampler).
 - Depth tracker and narrator hot logic (RAM-delta detection).
-- Versioned save state (`NCST\x01` magic, bincode body).
+- Versioned save state (`NCST\x01` magic, versioned bincode envelope).
 
 The split is deliberate: anything in the inner loop is Rust, anything in
 the outer loop or the UI is Python. The PyO3 boundary is crossed once per
@@ -95,7 +95,11 @@ trainer step via `pool.step_all(actions)`.
   MMC1 (`mapper1.rs`) implements the consecutive-write filter:
   `INC $FFFF` and other RMW opcodes do dummy-write + real-write on
   back-to-back CPU cycles; real MMC1 hardware ignores the second
-  write, and we now match that.
+  write, and we now match that. Expansion-audio chip modules follow the same
+  split (`mmc5_audio.rs`, `vrc6_audio.rs`): `n163_audio.rs` (Namco 163) has
+  landed, and the Sunsoft-5B (`sunsoft5b.rs`) and VRC7 (`vrc7_audio.rs`)
+  modules are in flight behind the design doc
+  `docs/design/expansion_audio_2026-12-18.md`.
 
 ### Pool, FFI, preprocess
 - `pool.rs` — rayon worker pool. Holds `Vec<UnsafeCell<Worker>>` behind a
@@ -111,14 +115,30 @@ trainer step via `pool.step_all(actions)`.
 - `sink.rs` + `sink/` — frame + audio sink abstractions so the GUI can hand
   in a callback and receive frames without copying through Python.
 
+### The rest of the crate (not covered above)
+- `nes.rs` -- the top-level machine: owns CPU, PPU, APU, bus, mapper and
+  DMA, runs the cycle-locked `advance_one_frame` loop, and assembles the
+  state that `serialize/` envelopes.
+- `serialize/mod.rs` -- the versioned savestate envelope (`SAVE` magic +
+  u32 version around bincode payloads; see *Memory and safety* below).
+- `smb_tile_extract.rs` -- native Rust port of the SMB tile-feature
+  extractor (companion to `src/emulation/tile_observations/smb.py`),
+  exposed via PyO3 as `extract_smb_tiles` / `extract_smb_tiles_v2`; moved
+  out of the per-step Python hot path.
+- `game_genie.rs` -- Game Genie cheat-code parsing (`address:data:compare`)
+  applied at the bus read layer.
+
 ### Training-side helpers (still in Rust)
 - `rewards.rs` — per-game reward functions for 16 games (Mario, Zelda, Contra,
   Mega Man, Castlevania, Metroid, Tetris, Bubble Bobble, Punch-Out, Kung Fu,
   Gradius, Excitebike, Ghosts'n Goblins, DuckTales, Kid Icarus, Double Dragon),
   each with dense shaping + a real `episode_success()` win predicate over
   RAM validated live against the emulator; a `GenericReward` fallback covers
-  any other ROM. Dispatch via `build_reward` (name.contains) /
-  `build_reward_function(profile)`.
+  any other ROM. Dispatch via `build_reward` on the profile's declared
+  `reward_id` only (never its display name -- the substring dispatch on
+  the name handed Zelda's win predicate to any 'Zelda'-titled profile,
+  so it was removed; `build_reward_function(profile)` is the PyO3
+  factory over the same dispatch).
 - `narrator.rs` — RAM-delta event detection (first dungeon entry,
   triforce pickup, depth record, etc.).
 - `depth_tracker.rs` — per-genome deepest-RAM-key record for
@@ -296,9 +316,14 @@ trainer can skip it without stalling. `pool.set_panic_isolation(False)` turns
 this off for production runs where a panic should fail loud rather than be
 papered over.
 
-Save states carry a `NCST\x01` magic prefix; version bumps refuse to load old
-blobs with a clear `PyValueError` rather than silently corrupting trainer
-state.
+Save states carry a `NCST\x01` magic prefix (the pool-level wrapper) followed
+by a versioned bincode envelope (`serialize/mod.rs`). The reader accepts every
+known envelope version (1-6) plus legacy untagged blobs; only an unknown
+version number or a missing `NCST` prefix is refused, and that refusal is a
+loud `PyValueError` rather than silently corrupting trainer state. v6 (default
+as of 2026-12-18) adds a fourth payload component -- the APU filter state
+(`apu::FilterState`) -- as a dedicated envelope component rather than a field
+on `Apu::State`, so legacy blobs decode positionally unchanged.
 
 ## Training side
 
@@ -307,6 +332,12 @@ Three independent axes of training configuration, all per-profile:
 1. **Encoder** (`reinforce.encoder`): pixel CNN vs. tile MLP
 2. **Trainer mode** (`reinforce.trainer_mode`): `pure_ppo` vs. `ga_ppo`
 3. **Top-level trainer class** (`training_mode`): PPO/GA stack vs. Dreamer
+
+(`src/training/` is larger than the deep-dives below: among its other live
+modules are `backward_curriculum.py` -- the reverse start-state curriculum --
+`go_explore.py`, `plr.py`, `ppo_updater.py`, `gae.py`, `smdp_gae.py`,
+`checkpoint_manager.py`, `exploration_controller.py`, `tape_replay.py`, and
+`wave_shaping.py`.)
 
 ```mermaid
 flowchart LR
@@ -694,9 +725,11 @@ and sums into the stereo output.
 - Worker ring cap: ~150 ms of samples (~6.5 KB per worker) so fast-forward
   emulation cannot grow audio buffers unboundedly.
 
-The Python side (`src/audio/ram_music.py`) is a thin façade, 147 LOC down
-from 807 pre-migration. No chiptune synth or NSF playback; real APU audio
-only.
+The Python side (`src/audio/ram_music.py`) is a thin façade, 137 LOC
+(current count, 2026-12-17 -- 147 at migration time; the 807-figure
+pre-migration original predates this repo's history and can't be
+re-verified from git). No chiptune synth or NSF playback; real APU
+audio only.
 
 ## GUI
 
@@ -784,6 +817,10 @@ first one that fires names the bug-class layer.
 - `nes_core/SECURITY.md` — full `unsafe` audit, FFI error mapping, save
   state format, ASM fuzz results.
 - `nes_core/KNOWN_ISSUES.md` — per-mapper quirks and open bugs.
+- `docs/design/expansion_audio_2026-12-18.md` -- the design doc behind the
+  in-flight N163 / Sunsoft-5B / VRC7 expansion-audio modules.
+- `docs/REVIEW_PROCESS_2026-12-18.md` -- the review methodology that
+  produced the current tree, written as a repeatable runbook.
 - `docs/proposals/unified_rust_plan_v3.md` — the authoritative roadmap to
   public release.
 - `docs/proposals/archive/hot_path_baseline.md` — measured bottleneck percentages.

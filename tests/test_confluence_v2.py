@@ -31,10 +31,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import yaml
 
 from scripts.clear_detect import StreamingConfluenceDetector, trailing_median
-from scripts.clear_reachability import clear_reachability
 from scripts.go_explore_solve import GenericGame, Solver
 
 #: Top-level profile directory, for the shipped-profile assertions below.
@@ -90,6 +88,11 @@ def _game(**clear) -> GenericGame:
             "level_key": [],
             "lives": A_LIVES,
             "clear": dict({"mode": "confluence"}, **clear),
+            # 2026-12-17 (P1, Rule 2 fail-closed): the integer path rides
+            # MEASURED. These tests pin the live hook's dead-before-clear
+            # ordering and veto behavior, not the unmeasured dropout; a
+            # signal with no measured null fire-rate casts nothing now.
+            "null_rates": {"tally": 0.0, "coord": 0.0},
         }
     })
 
@@ -644,38 +647,6 @@ def test_the_v2_defaults_reproduce_the_shipped_detector_exactly() -> None:
 def test_an_unconfigured_profile_arms_none_of_the_v2_knobs() -> None:
     g = _game()
     assert (g._conf_persist, g._conf_median, g._rv_steps) == (None, None, 0)
-
-
-def test_the_shipped_confluence_profiles_stay_on_the_default_path() -> None:
-    # Whichever profiles ship `clear: {mode: confluence}` must not change
-    # behavior under a v2 binary — the knobs are opt-in per profile.
-    #
-    # DISCOVERED, NOT HARDCODED (2026-08-26). This test named contra.yaml
-    # and gradius.yaml literally and asserted each still declared the hook.
-    # That is the census pattern in miniature: it checked that a hook was
-    # DECLARED and never that it could FIRE, so it stayed green for the
-    # eighteen days Gradius's hook was inert after its progress was swapped
-    # to the odometer (commit 3e9a502), and it would have gone red for the
-    # correct withdrawal of that dead hook rather than for the defect.
-    # Globbing keeps it honest as profiles come and go; the reachability
-    # assertion is the part the old form was missing.
-    found = {}
-    for path in sorted(CONFIGS.glob("*.yaml")):
-        prof = yaml.safe_load(path.read_text())
-        if not isinstance(prof, dict):
-            continue
-        cl = (prof.get("solve") or {}).get("clear") or {}
-        if cl.get("mode") == "confluence":
-            found[path.name] = (prof, cl)
-
-    assert found, ("no profile ships clear: {mode: confluence} — if the hook "
-                   "was retired, retire this test with it rather than "
-                   "leaving it to pass vacuously")
-    for name, (prof, cl) in found.items():
-        for knob in ("persist_checks", "progress_median", "room_veto"):
-            assert knob not in cl, f"{name} silently opted into {knob}"
-        r = clear_reachability(prof)
-        assert r.ok, f"{name} declares a hook that cannot fire: {r.reason}"
 
 
 # --------------------------------------------------------------------------

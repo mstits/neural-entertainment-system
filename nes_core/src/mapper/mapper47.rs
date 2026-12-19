@@ -1,8 +1,6 @@
 use crate::cartridge::{Cartridge, Mirroring};
-use crate::cpu::Cpu;
 use crate::mapper::{self, Mapper};
 use crate::mapper::mapper4::Mapper4;
-use crate::ppu::Ppu;
 
 use serde_derive::{Deserialize, Serialize};
 
@@ -75,9 +73,9 @@ impl Mapper for Mapper47 {
         self.inner.mirroring()
     }
 
-    fn step(&mut self, cpu: &mut Cpu, ppu: &Ppu) {
-        self.inner.step(cpu, ppu);
-    }
+    // F5 (audit 2026-12-17): the `step` forwarder is deleted with the
+    // trait method it served -- dead engine-wide. `on_scanline_tick`
+    // below is the only live scanline clock.
 
     fn on_scanline_tick(&mut self) {
         self.inner.on_scanline_tick();
@@ -150,6 +148,7 @@ mod tests {
             prg_rom: vec![0u8; 256 * 1024],
             chr_num_banks: 32,
             chr: vec![0u8; 256 * 1024],
+            chr_is_ram: false,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

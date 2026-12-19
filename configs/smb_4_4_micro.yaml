@@ -1,10 +1,10 @@
 name: SMB 4-4 micro (full controller)
-# reward_id: explicit dispatch — preserves today's behaviour.
-# TODO: this profile declares nine MarioReward-only weights
-# (forward_progress, air_bonus, jump_clear_bonus, checkpoint_scale, ...)
-# which GenericReward ignores, and its level_id comes back "stage_1"
-# not "1-1". Switching to reward_id: mario is a real behaviour change
-# on a profile with banked live-show receipts — its own change.
+# reward_id: explicit dispatch, pinned to the arm this profile's banked
+# live-show receipts ran on.
+# The MarioReward-only weights it used to declare were never read by
+# GenericReward and are now a load error, so they are gone; the run is the
+# same. Moving to reward_id: mario is a real behaviour change and needs a
+# measured before/after.
 reward_id: generic
 rom_path: roms/Super Mario Bros. (World).nes
 rom_hashes:
@@ -28,15 +28,7 @@ ram_mapping:
   player_state: 14
   float_state: 29
 reward_weights:
-  forward_progress: 1.0
   time_penalty: -0.01
-  death_penalty: -15.0
-  completion_bonus: 50.0
-  score_delta: 0.0
-  air_bonus: 0.0
-  survival_bonus: 0.0
-  jump_clear_bonus: 0.0
-  checkpoint_scale: 0.0
 action_space:
 - []
 - - right

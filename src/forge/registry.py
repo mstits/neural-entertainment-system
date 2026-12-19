@@ -220,6 +220,25 @@ ARMS: tuple[Arm, ...] = (
             "tests/test_go_explore_solve.py::"
             "test_the_ortho_arm_stays_inert_at_the_shipped_cli_defaults"),
         forge_entry="CLAIMS.md:199", status="FORGE-PENDING-VALIDATION",
+        # KEY_BLIND here is the FORGE bundle vocabulary's class
+        # (src/forge/bundle.py MECHANISM_CLASSES, gate-opener receipt
+        # docs/proposals/gate_opener_arm_2026-08-11.md:139-215): the
+        # INTERACTION-blind key -- spatial projection live (cv_hall's
+        # boundary resolves 308 distinct positions), non-spatial axes
+        # constant, so the archive has "no memory in which an
+        # interaction could have been recorded". It is NOT
+        # wall_taxonomy.py's same-named class, which is the other
+        # disease: the key's SPATIAL projection itself degenerate
+        # (spatial_span < SPATIAL_SPAN_MIN), no coverage statistic over
+        # it meaningful. The bundle's classifier fires on
+        # interaction_blind regardless of which disease is present, so
+        # one name reaches this registry carrying both -- and this
+        # arm's premise (discover the missing interaction axis)
+        # presupposes positions are distinguishable at all. A
+        # spatially-degenerate wall needs its key's spatial axes fixed
+        # before any interaction arm means anything; no registered arm
+        # treats that disease yet, and an arm that did would declare
+        # the taxonomy class explicitly, not this one.
         wall_classes=("KEY_BLIND",),
         # The real, receipted cv_hall trial (CLAIMS.md:223-242): armed
         # (37,345 selections, FIRED), MECHANISM VALIDATED as a selection-
@@ -404,16 +423,32 @@ def audit_violations(arms: tuple[Arm, ...] = ARMS) -> list[str]:
     """Names of every arm that has no activity counter yet carries a
     ``status`` that does not admit it -- i.e. a status outside
     ``_HALTED_STATUSES``, which reads as a live/armed claim with no
-    counter behind it to audit. Empty on a well-formed registry; the
-    exact defect ``check_mechanism_receipt.py``'s UNAUDITABLE verdict
-    exists to catch, applied to the registry's own static entries
-    instead of a run's log. Reference arms are skipped for the same
-    reason ``is_auditable`` exempts them, and by the same test on
-    ``kind`` rather than on ``status``."""
+    counter behind it to audit, or that has no entry in
+    ``_DEFAULT_PRIMARY_VALUE`` (``missing_primary_value`` below). Empty
+    on a well-formed registry; the exact defect
+    ``check_mechanism_receipt.py``'s UNAUDITABLE verdict exists to
+    catch, applied to the registry's own static entries instead of a
+    run's log. Reference arms are skipped for the same reason
+    ``is_auditable`` exempts them, and by the same test on ``kind``
+    rather than on ``status``."""
     return [a.name for a in arms
             if a.kind != REFERENCE_KIND
-            and a.activity_counter is None
-            and a.status not in _HALTED_STATUSES]
+            and ((a.activity_counter is None
+                  and a.status not in _HALTED_STATUSES)
+                 or a.name not in _DEFAULT_PRIMARY_VALUE)]
+
+
+def missing_primary_value(arms: tuple[Arm, ...] = ARMS) -> list[str]:
+    """Names of every selectable arm with no registered primary value.
+
+    ``"mode"`` is the axis ``_knob_matches`` keys redundancy on. Without
+    a table entry ``select_arm`` would emit knobs that never match a
+    prior trial, and ``design_proposals`` raises. Reference arms hold
+    every arm at its off value and are never selected, so they have no
+    primary value to register."""
+    return [a.name for a in arms
+            if a.kind != REFERENCE_KIND
+            and a.name not in _DEFAULT_PRIMARY_VALUE]
 
 
 def gate_metric(arm: Arm) -> Optional[str]:
@@ -526,20 +561,89 @@ def _eligible(cls: str, arms: tuple[Arm, ...]) -> list[int]:
     return [i for i, a in enumerate(arms) if cls in a.wall_classes]
 
 
+#: Tolerance on a shared secondary numeric knob for two knob vectors to
+#: count as the same point in knob space (the designer is a
+#: deterministic table lookup, so a genuine repeat lands on the exact
+#: same value; this only absorbs float round-trip noise). Lives here
+#: since 2026-12-17 (F11) as the single home of the knob-space
+#: comparison -- see ``_knob_matches`` below.
+_REDUNDANCY_TOLERANCE = 1e-6
+
+
+def _knob_space_distance(a_knobs: dict,
+                          b_knobs: dict) -> Optional[float]:
+    """Distance between two knob vectors on the axes both actually
+    record (spec Section 3: "knob-space distance to arms_tried", not a
+    label match on `mode` alone). ``None`` means "not comparable / not
+    established as the same point":
+
+    - different ``mode`` -> ``None`` (a different arm setting entirely,
+      not a matter of degree).
+    - same ``mode`` and at least one shared secondary numeric knob ->
+      the max absolute difference over the knobs both sides specify.
+    - same ``mode``, no secondary knob shared -> ``0.0`` (the same
+      point) only if NEITHER side records any other knob either (an
+      arm with no secondary knob, like the registry's `gate_opener`
+      entry, has nothing else to vary); if either side has secondary
+      knobs the other lacks, ``None`` -- a coarse arm-level history
+      entry that recorded only `mode` (e.g. the seeded ortho
+      `CLAIMS.md:223-242` trial, ``knobs={"mode": "up"}``) is not
+      evidence any particular pin-secs/bias/band point was tried, so a
+      knob proposal that varies those must not be treated as the same
+      point merely because its primary label matches.
+
+    2026-12-17 (F11): this function moved here from proposal.py,
+    which imports it back -- it had TWO definitions of one judgment in
+    the tree, because this module's ``_knob_matches`` still said
+    same-mode = same trial regardless of secondary knobs, exactly the
+    reading the refuter's own check had rejected. One definition now:
+    ``_knob_matches`` defers to this function, and the refuter reads
+    the same function directly.
+    """
+    if a_knobs.get("mode") != b_knobs.get("mode"):
+        return None
+    a_secondary = {k: v for k, v in a_knobs.items() if k != "mode"}
+    b_secondary = {k: v for k, v in b_knobs.items() if k != "mode"}
+    shared = [k for k in a_secondary if k in b_secondary
+              and isinstance(a_secondary[k], (int, float))
+              and isinstance(b_secondary[k], (int, float))]
+    if not shared:
+        if a_secondary or b_secondary:
+            return None
+        return 0.0
+    return max(abs(a_secondary[k] - b_secondary[k]) for k in shared)
+
+
 def _knob_matches(a_knobs: dict, b_knobs: dict) -> bool:
-    """Exact match on the `"mode"` axis both `arms_tried`/`history`
-    entries and this module's own proposals key on -- the primary,
-    coarse-grained knob-space axis (LE rule 14: novelty against tried
-    arms). Two proposals with the same mode are the same trial for
-    redundancy purposes regardless of any secondary knob's value."""
-    return a_knobs.get("mode") == b_knobs.get("mode") and "mode" in a_knobs
+    """Whether a recorded trial's knobs already cover ``b_knobs`` as the
+    SAME point in knob space (LE rule 14: novelty against tried arms).
+
+    2026-12-17 (F11), reconciled with proposal.py's refuter check,
+    which always read knob-space DISTANCE while this predicate still
+    said same-mode = same trial regardless of any secondary knob's
+    value: a mode match counts as redundant only when the recorded
+    entry also covers the knob-space point -- distance ~0 over the
+    numeric knobs both sides share -- and a coarse mode-only entry
+    (like the seeded ortho `CLAIMS.md:223-242` history row) matches
+    only for an arm with no numeric knobs at all. The refuter's
+    ``_redundancy_violation`` reads the very same
+    ``_knob_space_distance`` this defers to; the selector and the
+    refuter cannot again hold two different opinions about whether a
+    prior trial blocks a new one."""
+    if a_knobs.get("mode") != b_knobs.get("mode"):
+        return False
+    distance = _knob_space_distance(a_knobs, b_knobs)
+    return distance is not None and distance <= _REDUNDANCY_TOLERANCE
 
 
 def _redundant_with(wall_id: Optional[str], arm: Arm, knobs: dict,
                      bundle: dict) -> list[str]:
     """Arm names whose recorded trial (bundle `arms_tried`, or this
-    arm's own registered `history` for the same wall) already carries
-    this exact `knobs["mode"]` selection. Checks both sources: the
+    arm's own registered `history` for the same wall) already covers
+    the same point in knob space -- via `_knob_matches`, which since
+    F11 (2026-12-17) defers to the refuter's `_knob_space_distance`
+    rather than matching the `mode` label alone. Checks both sources:
+    the
     bundle's own `arms_tried` (populated by piece (b) when a wall's
     manifest-derived history is wired in) and the registry's own
     per-arm `history` (populated here at seed time from CLAIMS.md,
@@ -567,6 +671,59 @@ def _pin_secs_flag(arm: Arm) -> Optional[str]:
         if flag.endswith("-pin-secs"):
             return flag
     return None
+
+
+def trailing_segment_span(rows: list) -> tuple[Optional[float], bool]:
+    """Span of the trailing CONTIGUOUS run of cell-rate rows, in
+    seconds, and whether a resume boundary or a hole truncated it.
+
+    ``progress.jsonl`` is opened append-mode (solver :9382) and a
+    resumed process restarts ``elapsed_s`` from ~0 while the file keeps
+    every earlier segment's rows. First-to-last across such a boundary
+    reads hours for a window that is minutes -- the pin-secs knob both
+    this module and ``design_proposals`` derive from the span would
+    then be set from clock time no run actually spent, the same
+    constructed-signal defect class as everywhere else. A boundary is a
+    row whose ``elapsed_s`` is strictly SMALLER than the row before it:
+    within one process the series is monotone nondecreasing (rows
+    inside the same second tie, which is not a restart). A NON-NUMERIC
+    stamp (a row missing ``elapsed_s``, or carrying null) is a hole the
+    contiguous run cannot be proven across, so it ends the run the same
+    way a boundary does -- conservative, and never a crash: the stamps
+    come straight off disk and any of them can be missing.
+
+    Returns ``(span, truncated)``: the contiguous span from the last
+    row back to the trailing segment's first row, and True when a
+    boundary or hole sat inside the passed window (the naive
+    first-to-last span was larger than the honest one). ``(None,
+    False)`` for fewer than two rows or a non-numeric LAST stamp --
+    callers already treat a missing span as "leave the registered
+    default".
+    """
+    if len(rows) < 2:
+        return None, False
+    stamps = [r.get("elapsed_s") if isinstance(r, dict) else None
+              for r in rows]
+    last = len(stamps) - 1
+    if not isinstance(stamps[last], (int, float)):
+        return None, False
+    # Walk backward from the last row: the trailing segment is the
+    # longest suffix that is numeric, nondecreasing read forward, and
+    # hole-free. Backward, that means: keep stepping left while the
+    # previous stamp is numeric and <= the current one; stop at a
+    # decrease (resume boundary) or a hole (missing stamp).
+    start = last
+    i = last
+    while i > 0:
+        prev, cur = stamps[i - 1], stamps[i]
+        if not isinstance(prev, (int, float)):
+            break
+        if prev > cur:
+            break
+        i -= 1
+        start = i
+    span = float(stamps[last]) - float(stamps[start])
+    return max(0.0, round(span, 1)), start > 0
 
 
 def select_arm(bundle: dict, arms: tuple[Arm, ...] = ARMS) -> dict:
@@ -629,12 +786,16 @@ def select_arm(bundle: dict, arms: tuple[Arm, ...] = ARMS) -> dict:
     crh = bundle.get("cell_rate_history") or {}
     rows = crh.get("data") or []
     if pin_flag and len(rows) >= 2:
-        first_t, last_t = rows[0].get("elapsed_s"), rows[-1].get("elapsed_s")
-        if isinstance(first_t, (int, float)) and isinstance(last_t, (int, float)):
-            span = round(max(0.0, last_t - first_t), 1)
-            if span > 0:
-                knobs[pin_flag] = span
-                reason_codes.append(f"knob_from_bundle:{pin_flag}={span}")
+        span, truncated = trailing_segment_span(rows)
+        if span:
+            knobs[pin_flag] = span
+            reason_codes.append(f"knob_from_bundle:{pin_flag}={span}")
+            if truncated:
+                # The window straddled a resume boundary; the span (and
+                # so the knob) is the trailing segment's, not the naive
+                # first-to-last one. Named so a reader of the reason
+                # codes can never mistake the two.
+                reason_codes.append("cell_rate_span_is_trailing_segment")
 
     wall_id = bundle.get("wall_id")
     redundant_with = _redundant_with(wall_id, arm, knobs, bundle)

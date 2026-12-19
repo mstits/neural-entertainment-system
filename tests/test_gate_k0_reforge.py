@@ -548,6 +548,201 @@ def test_the_arity_contract_the_frontier_readers_depend_on_is_checked():
     assert any("arity" in m for m in bad["mismatch"])
 
 
+def test_an_smb_archive_passes_the_audit_its_vsign_is_not_a_sig():
+    # 2026-12-17 (K1): SmbGame keys carry the vx-sign (0/1/2 from
+    # cell_fn) in the slot the generic adapter uses for state_sig, and
+    # SmbGame declares no state_sig at all. Reading that slot as a
+    # bitmask refused every valid SMB resume whose cells ever moved --
+    # vsign 1 or 2 read as "sig bits the run never declared".
+    from scripts.go_explore_solve import (key_schema_conflicts,
+                                          key_schema_from_keys)
+    smb_run = {"tb": 0, "kk": 1, "sig_arity": 0, "cell_fn": "SmbGame"}
+    # vsign 2 (leftward) and 1 (rightward) in slot 8, the whole spread a
+    # real SMB archive carries.
+    obs = key_schema_from_keys([_key(sig=2), _key(sig=1), _key(sig=0)])
+    assert obs["sig_bits"] == 2          # the misread that fired the refusal
+    out = key_schema_conflicts(obs, smb_run)
+    assert out == {"mismatch": [], "unverifiable": []}
+    # The control: the SAME keys against the generic adapter, whose slot
+    # 8 IS a state_sig -- a 2-bit sig against a declared arity of 0 is a
+    # real contradiction there, and must stay one.
+    gen_run = {"tb": 0, "kk": 1, "sig_arity": 0, "cell_fn": "GenericGame"}
+    assert any("state_sig" in m
+               for m in key_schema_conflicts(obs, gen_run)["mismatch"])
+
+
+# ---------------------------------------------------------------------
+# Resume-repair pins (K2/K4/K5/S3, 2026-12-17)
+# ---------------------------------------------------------------------
+
+def test_cell_counter_keys_round_trip_through_json():
+    from scripts.go_explore_solve import cell_key_from_json, cell_key_to_json
+    key = (1, 0, 3, (7, 8, 0, 0), 2, (1, 0), 0, 3, 1, 4, 10)
+    assert cell_key_from_json(cell_key_to_json(key)) == key
+    assert cell_key_from_json(cell_key_to_json(())) == ()
+
+
+def test_the_resume_restores_the_per_cell_counter_maps(tmp_path):
+    # S3 (2026-12-17): the stasis retirement/escalation tallies and the
+    # LEX-YIELD per-key counters were process-RAM only, so every resume
+    # re-selected retired absorbing cells and restarted every lock
+    # key's generativity at the Laplace prior.
+    # 2026-12-17 (H2): _resume_cell_counters is also the restore site
+    # for the two search RNG streams and the gate sweep's de-replication
+    # counter, so the harness namespaces carry live generators and the
+    # swept map the method now expects.
+    from scripts.go_explore_solve import (Solver, cell_key_to_json)
+    f = SimpleNamespace(_stasis_retired=set(), _stasis_rejects={},
+                        _stasis_kill_counts={}, _lock_bursts={},
+                        _lock_yields={},
+                        rng=np.random.default_rng(7),
+                        _gate_rng=np.random.default_rng(9),
+                        _gate_swept={})
+    f._resume_cell_counters = MethodType(Solver._resume_cell_counters, f)
+    key = (1, 0, 0, (7, 8), 0, (), 0, 0, 0, 1, 2)
+    (tmp_path / "cell_counters.json").write_text(json.dumps({
+        "stasis_retired": [cell_key_to_json(key)],
+        "stasis_rejects": [[cell_key_to_json(key), 2]],
+        "stasis_kill_counts": [[cell_key_to_json(key), 1]],
+        "lock_bursts": [[cell_key_to_json(key), 5]],
+        "lock_yields": [[cell_key_to_json(key), 3]],
+    }))
+    f._resume_cell_counters(tmp_path)
+    assert key in f._stasis_retired
+    assert f._stasis_rejects[key] == 2
+    assert f._stasis_kill_counts[key] == 1
+    assert f._lock_bursts[key] == 5 and f._lock_yields[key] == 3
+    # A missing (or torn) file degrades to the pre-S3 behavior: empty
+    # maps, no raise.
+    g = SimpleNamespace(_stasis_retired=set(), _stasis_rejects={},
+                        _stasis_kill_counts={}, _lock_bursts={},
+                        _lock_yields={},
+                        rng=np.random.default_rng(7),
+                        _gate_rng=np.random.default_rng(9),
+                        _gate_swept={})
+    g._resume_cell_counters = MethodType(Solver._resume_cell_counters, g)
+    g._resume_cell_counters(tmp_path / "absent")
+    assert g._stasis_retired == set() and g._lock_bursts == {}
+
+
+def test_the_resume_restores_the_search_rng_streams(tmp_path, capsys):
+    # H2 (2026-12-17, determinism audit): self.rng and self._gate_rng
+    # were never persisted, so every --resume-archive restarted both at
+    # seed-0 against a MID-STREAM archive -- every draw after the resume
+    # landed elsewhere than the never-interrupted run. The sidecar
+    # carries each stream's bit_generator state; a round-trip through
+    # it must reproduce the live stream's next N draws exactly, and a
+    # legacy sidecar (no keys) must degrade LOUDLY, naming the
+    # nearby-run divergence -- never silently.
+    from scripts.go_explore_solve import Solver
+    key = (1, 0, 0, (7, 8), 0, (), 0, 0, 0, 1, 2)
+    key_json = [1, 0, 0, [7, 8], 0, [], 0, 0, 0, 1, 2]
+    # The "live" run: advance both streams, snapshot their states the
+    # way the flush site does (dict(gen.bit_generator.state)), bank the
+    # sweep counter, write the sidecar.
+    live_rng = np.random.default_rng(7)
+    live_gate = np.random.default_rng(9)
+    for _ in range(50):
+        live_rng.random()
+        live_gate.random()
+    (tmp_path / "cell_counters.json").write_text(json.dumps({
+        "rng_state": dict(live_rng.bit_generator.state),
+        "gate_rng_state": dict(live_gate.bit_generator.state),
+        "gate_swept": [[key_json, 3]],
+    }))
+    # The resumed run: fresh streams at seed-0, restored by the method.
+    f = SimpleNamespace(rng=np.random.default_rng(7),
+                        _gate_rng=np.random.default_rng(9),
+                        _gate_swept={}, _stasis_retired=set(),
+                        _stasis_rejects={}, _stasis_kill_counts={},
+                        _lock_bursts={}, _lock_yields={})
+    f._resume_cell_counters = MethodType(Solver._resume_cell_counters, f)
+    f._resume_cell_counters(tmp_path)
+    live = [live_rng.random() for _ in range(20)]
+    gate_live = [live_gate.random() for _ in range(20)]
+    resumed = [f.rng.random() for _ in range(20)]
+    gate_resumed = [f._gate_rng.random() for _ in range(20)]
+    assert resumed == live
+    assert gate_resumed == gate_live
+    assert f._gate_swept == {key: 3}
+    # The state ints survived the JSON round trip as ints (the 128-bit
+    # PCG words are far past float precision -- a float round trip would
+    # NOT reproduce the draws above).
+    rec = json.loads((tmp_path / "cell_counters.json").read_text())
+    assert isinstance(rec["rng_state"]["state"]["state"], int)
+    # Legacy sidecar without the H2 keys: counters still restore, but
+    # the streams restart fresh AND the divergence is named loudly.
+    (tmp_path / "cell_counters.json").write_text(json.dumps({
+        "lock_bursts": [[key_json, 5]],
+    }))
+    g = SimpleNamespace(rng=np.random.default_rng(7),
+                        _gate_rng=np.random.default_rng(9),
+                        _gate_swept={}, _stasis_retired=set(),
+                        _stasis_rejects={}, _stasis_kill_counts={},
+                        _lock_bursts={}, _lock_yields={})
+    g._resume_cell_counters = MethodType(Solver._resume_cell_counters, g)
+    g._resume_cell_counters(tmp_path)
+    assert g._gate_swept == {}
+    out = capsys.readouterr().out
+    assert "rng_state" in out and "nearby run, not a continuation" in out
+
+
+def test_the_resume_names_a_missing_sidecar_as_a_divergence(tmp_path,
+                                                            capsys):
+    # H2 (2026-12-17): a resume with NO cell_counters.json at all (a
+    # pre-S3 archive) cannot restore the streams either -- the counters
+    # degrade silently as before, but the RNG case is loud, because a
+    # fresh stream against a mid-stream archive is a nearby run, not a
+    # continuation.
+    from scripts.go_explore_solve import Solver
+    g = SimpleNamespace(rng=np.random.default_rng(7),
+                        _gate_rng=np.random.default_rng(9),
+                        _gate_swept={}, _stasis_retired=set(),
+                        _stasis_rejects={}, _stasis_kill_counts={},
+                        _lock_bursts={}, _lock_yields={})
+    g._resume_cell_counters = MethodType(Solver._resume_cell_counters, g)
+    g._resume_cell_counters(tmp_path / "absent")
+    out = capsys.readouterr().out
+    assert "H2 WARNING" in out and "nearby run, not a continuation" in out
+
+
+def test_the_flush_sidecar_carries_the_stream_state():
+    # H2 (2026-12-17): source pins for the two flush sites -- the sync
+    # flush() and the async snapshot both must bank the bit_generator
+    # states and the swept map, and _resume_cell_counters must read
+    # them back; the unit tests above exercise the restore half, this
+    # pins the persist half a Solver cannot be constructed for without
+    # a ROM.
+    import scripts.go_explore_solve as ges
+    src = Path(ges.__file__).read_text()
+    assert '"rng_state": dict(self.rng.bit_generator.state)' in src
+    assert '"gate_rng_state": dict(self._gate_rng.bit_generator.state)' \
+        in src
+    assert '"gate_swept": [[cell_key_to_json(k), v]' in src
+    assert 'gen.bit_generator.state = st' in src
+
+
+def test_the_seed_resume_block_carries_the_three_repairs():
+    # Source pins for the seed()-side resume repairs, each of which runs
+    # only on a --resume-archive path a unit test cannot reach without a
+    # ROM and a multi-GB archive fixture:
+    #   K2 (2026-12-17): room_index.json is written LAST by the flush,
+    #     so an interrupt leaves it a generation older than archive.pkl;
+    #     resumed cells carrying ordinals the loaded index never
+    #     interned are refused, not silently unroomed for the run.
+    #   K4 (2026-12-17): an in-place resume restarts sol_counter at 0
+    #     and would overwrite the banked sol_NNN receipts; it numbers
+    #     past them instead.
+    #   K5 (2026-12-17): load() replaces the cell dict wholesale, which
+    #     dropped the entrance cell seed() banked moments earlier; the
+    #     pre-load cells are re-inserted (loaded cells win collisions).
+    import scripts.go_explore_solve as ges
+    src = Path(ges.__file__).read_text()
+    assert "resumed cell(s) carry a room ordinal" in src
+    assert "self.sol_counter = _max + 1" in src
+    assert "self.archive.cells.setdefault(_k, _c)" in src
+
+
 def test_the_post_load_audit_refuses_and_can_be_overridden():
     f = _resume_solver()
     with pytest.raises(SystemExit) as e:
@@ -606,7 +801,10 @@ def test_the_frontier_readers_stop_crowning_the_phantom(tmp_path):
     assert f._sel_topgx == 93                      # §12's true frontier
     # The cells are NOT deleted — only the frontier readers ignore them.
     assert len(f.archive.cells) == 2819
-    assert sum(1 for c in f._sel_deep if c.key[-1] == 95) == 0
+    # S7 (2026-12-17): _sel_deep (the whole deep pool) was a write-only
+    # cache and is gone; the band the deep arm actually samples is
+    # _sel_band24, so the exclusion is pinned there now.
+    assert sum(1 for c in f._sel_band24 if c.key[-1] == 95) == 0
     assert GX_BUCKET
 
 

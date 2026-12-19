@@ -29,6 +29,18 @@ pub struct Mapper105 {
     /// windows. Mirrors bit 0 of chr_bank_0 at the moment it was
     /// written. Applied as `outer_bank * 128 KB` atop the inner offset.
     outer_bank: u8,
+    /// 2026-12-17 audit (M18): RMW back-to-back-write guard, ported from
+    /// mapper1 (see mapper1.rs `last_register_write_cycle` and the
+    /// `Mapper::set_cpu_cycle` trait contract in mapper.rs). Without it,
+    /// an `INC $E000`-style read-modify-write issues a dummy write plus
+    /// the real write on consecutive CPU cycles and double-clocks the
+    /// MMC1 shift register, corrupting the 5-bit protocol. Not console
+    /// state -- excluded from get_state/apply_state, which park the
+    /// last-write cycle at the u64::MAX sentinel instead (same as
+    /// mapper1).
+    last_register_write_cycle: u64,
+    /// Most recent CPU cycle pushed via `set_cpu_cycle`.
+    cur_cpu_cycle: u64,
 }
 
 #[derive(Copy, Clone, Deserialize, Serialize)]
@@ -80,6 +92,8 @@ impl Mapper105 {
             shift: SHIFT_REGISTER_DEFAULT,
             regs: Regs::new(),
             outer_bank: 1,
+            last_register_write_cycle: u64::MAX,
+            cur_cpu_cycle: 0,
         }
     }
 
@@ -213,17 +227,44 @@ impl Mapper for Mapper105 {
                 let idx = (address - 0x6000) as usize % self.cartridge.prg_ram.len();
                 self.cartridge.prg_ram[idx] = value
             }
-        } else if (value & 0x80) == 0 {
-            let is_last_shift = (self.shift & 0x01) != 0;
-            self.shift = (self.shift >> 1) | ((value & 0x01) << 4);
-            if is_last_shift {
-                let shift = self.shift;
-                self.write_register(address, shift);
-                self.shift = SHIFT_REGISTER_DEFAULT;
-            }
+            // PRG-RAM writes don't go through the shift register, so
+            // they don't arm the consecutive-write filter either
+            // (mapper1 convention).
         } else {
-            self.shift = SHIFT_REGISTER_DEFAULT;
-            self.regs.control |= 0x0C;
+            // 2026-12-17 audit (M18): MMC1-style RMW back-to-back-write
+            // guard, ported from mapper1. If the previous bus operation
+            // was ALSO a register write on the immediately preceding
+            // CPU cycle (RMW dummy + real write back-to-back, e.g.
+            // `INC $E000`), this second one is ignored -- MMC1-class
+            // hardware ignores it, so an RMW must clock the shift
+            // register once, not twice. The u64::MAX sentinel means
+            // "no previous write yet"; without that guard,
+            // u64::MAX.wrapping_add(1) == 0 would collide with a
+            // freshly-restored, never-ticked machine's cur_cpu_cycle
+            // of 0 and drop its first write (same trap mapper1 hit --
+            // see its restore_consecutive_write_tests).
+            if self.last_register_write_cycle != u64::MAX
+                && self.cur_cpu_cycle == self.last_register_write_cycle.wrapping_add(1)
+            {
+                // RMW dummy + real write back-to-back: ignore the
+                // second. Update last_register_write_cycle so a 3rd
+                // consecutive write would also be filtered correctly.
+                self.last_register_write_cycle = self.cur_cpu_cycle;
+                return;
+            }
+            self.last_register_write_cycle = self.cur_cpu_cycle;
+            if (value & 0x80) == 0 {
+                let is_last_shift = (self.shift & 0x01) != 0;
+                self.shift = (self.shift >> 1) | ((value & 0x01) << 4);
+                if is_last_shift {
+                    let shift = self.shift;
+                    self.write_register(address, shift);
+                    self.shift = SHIFT_REGISTER_DEFAULT;
+                }
+            } else {
+                self.shift = SHIFT_REGISTER_DEFAULT;
+                self.regs.control |= 0x0C;
+            }
         }
     }
 
@@ -253,6 +294,12 @@ impl Mapper for Mapper105 {
         self.shift = SHIFT_REGISTER_DEFAULT;
         self.regs = Regs::new();
         self.outer_bank = 1;
+        // 2026-12-17 audit (M20): reset must restore the header-declared
+        // mirroring. write_register($8000-$9FFF) rewrites
+        // cartridge.mirroring at runtime; without this sync, a reset
+        // left the last game-selected mirroring latched instead of the
+        // cartridge default. (Same sync the mapper1 reset carries.)
+        self.cartridge.mirroring = self.cartridge.default_mirroring;
     }
 
     fn get_state(&self) -> mapper::State {
@@ -271,9 +318,22 @@ impl Mapper for Mapper105 {
                 self.shift = state.shift;
                 self.regs = state.regs;
                 self.outer_bank = state.outer_bank;
+                // The RMW back-to-back-write guard isn't persisted
+                // (mapper1 convention): park the last-write cycle at the
+                // sentinel so the next write after a state load is
+                // unconditionally honored.
+                self.last_register_write_cycle = u64::MAX;
             }
             _ => panic!("Invalid mapper state enum variant in apply_state"),
         }
+    }
+
+    // 2026-12-17 audit (M18): mapper1-convention per-CPU-cycle hook
+    // (see the `Mapper::set_cpu_cycle` trait contract in mapper.rs).
+    // Feeds the RMW back-to-back-write detector in `prg_write_byte` so
+    // an `INC $E000`-style read-modify-write double-clock is filtered.
+    fn set_cpu_cycle(&mut self, cpu_cycle: u64) {
+        self.cur_cpu_cycle = cpu_cycle;
     }
 }
 
@@ -291,6 +351,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -487,6 +548,57 @@ mod tests {
         m.reset();
         assert_eq!(m.prg_read_byte(0xC000), 15); // fix-last, outer 1
         assert_eq!(m.prg_read_byte(0x8000), 8); // prg_bank 0, outer 1
+    }
+
+    // 2026-12-17 audit (M18): an RMW-style back-to-back register write
+    // (two prg_write_byte calls on consecutive CPU cycles, as an
+    // `INC $E000` produces) must commit only the first: the second is
+    // the RMW's real write landing one cycle after the dummy, and
+    // MMC1-class hardware ignores it. Hand-traced: shift starts 0x10;
+    // the cycle-100 write of 0x01 shifts to 0x18; the cycle-101 write
+    // is dropped (shift stays 0x18); a write at cycle 103 (a gap, not
+    // back-to-back) is honored again and shifts to 0x0C.
+    #[test]
+    fn rmw_back_to_back_register_write_is_ignored() {
+        let mut m = build();
+        m.set_cpu_cycle(100);
+        m.prg_write_byte(0xE000, 0x01); // shift 0x10 -> 0x18
+        assert_eq!(m.shift, 0x18);
+        m.set_cpu_cycle(101);
+        m.prg_write_byte(0xE000, 0x00); // back-to-back: ignored
+        assert_eq!(m.shift, 0x18, "second of a back-to-back pair must be dropped");
+        m.set_cpu_cycle(103);
+        m.prg_write_byte(0xE000, 0x00); // not consecutive: honored
+        assert_eq!(m.shift, 0x0C);
+    }
+
+    // 2026-12-17 audit (M18): the first register write after a state
+    // load must be honored unconditionally -- apply_state parks the
+    // last-write cycle at the u64::MAX sentinel so it cannot collide
+    // with a restored-but-never-ticked machine's cur_cpu_cycle of 0
+    // (the same trap mapper1 documented in its
+    // restore_consecutive_write_tests).
+    #[test]
+    fn first_write_after_state_load_is_honored() {
+        let mut m = build();
+        m.apply_state(&m.get_state()); // parks last_register_write_cycle
+        m.set_cpu_cycle(0);
+        m.prg_write_byte(0xE000, 0x01); // must NOT be dropped
+        assert_eq!(m.shift, 0x18);
+    }
+
+    // 2026-12-17 audit (M20): reset() must restore the header-declared
+    // mirroring, discarding any mirroring the game programmed through
+    // the control register.
+    #[test]
+    fn reset_restores_header_mirroring() {
+        let mut cart = test_cart(16, 4);
+        cart.default_mirroring = Mirroring::Vertical;
+        let mut m = Mapper105::new(cart);
+        ser(&mut m, 0x8000, 0x03); // control low bits -> horizontal
+        assert_eq!(m.mirroring(), Mirroring::Horizontal);
+        m.reset();
+        assert_eq!(m.mirroring(), Mirroring::Vertical);
     }
 
     // The real cart's outer half 0 is dead padding at the FixLastBank

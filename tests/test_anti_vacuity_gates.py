@@ -227,6 +227,18 @@ def _behavioural_lives_verdict_negative():
     return behavioural_lives_verdict({"addr": _LIVES_ADDR}, probe)
 
 
+def _replay_judge_positive():
+    from scripts.replay_check import judge
+    # Reaches the wall, stays on it, keeps every life.
+    return judge([(0, 3, 0, 0, 0), (1, 3, 3072, 12, 0)], 3, 3072)
+
+
+def _replay_judge_negative():
+    from scripts.replay_check import judge
+    # Same path, one life lost on the way.
+    return judge([(0, 3, 0, 0, 0), (1, 2, 3072, 12, 0)], 3, 3072)
+
+
 # ===========================================================================
 # The registry itself: (file, qualname) -> (verdict key, positive, negative)
 # `file`/`func` must match anti_vacuity_scan.VacuityHit exactly.
@@ -242,6 +254,8 @@ REGISTRY = {
     ("scripts/discover_observables.py", "behavioural_lives_verdict"): (
         "passed", _behavioural_lives_verdict_positive,
         _behavioural_lives_verdict_negative),
+    ("scripts/replay_check.py", "judge"): (
+        "ok", _replay_judge_positive, _replay_judge_negative),
 }
 
 

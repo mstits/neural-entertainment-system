@@ -4,7 +4,6 @@ Performance benchmarks with regression thresholds.
 Measures:
   * Frame-preprocessing throughput (ops/sec)
   * Policy forward pass latency (ms) on CPU and MPS
-  * ParallelPool step throughput with FakeNESEnvironment
   * BC pretraining step time
 
 Each benchmark runs --reps times (default 1) and prints the mean,
@@ -26,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -44,6 +44,7 @@ from src.utils import box_lock  # noqa: E402
 
 
 BASELINE_PATH = Path(__file__).resolve().parent.parent / "bench_baseline.json"
+PROVENANCE_KEY = "provenance"
 REGRESSION_TOL = 0.10  # fail if the interval says 10% slower than baseline
 
 
@@ -91,23 +92,29 @@ def bench_policy_forward(device: torch.device) -> float:
     return (50.0 * 8) / t  # forward-pass-samples per second
 
 
-def bench_parallel_pool() -> float:
-    from src.emulation.parallel_pool import ParallelPool
-    pool = ParallelPool(
-        rom_path="/dev/null",
-        num_workers=4,
-        env_spec="src.emulation.fake_environment:FakeNESEnvironment",
-    )
-    pool.start()
-    try:
-        pool.reset_all()
-        def loop():
-            for _ in range(50):
-                pool.step_all([0, 0, 0, 0])
-        t = _time(loop, warmup=1, trials=3)
-    finally:
-        pool.shutdown()
-    return (50.0 * 4) / t  # per-worker steps/sec
+# Pool throughput is measured by `make bench-hot`, which drives the real
+# nes_core pool. The section that used to sit here imported two modules
+# that were never committed, so `make bench` died on every run.
+
+# A bench number has to be attributable to the code that produced it, so
+# every run records commit, branch and merge-base with main. A field is
+# None when git is absent.
+def _git_provenance() -> dict:
+    fields = {
+        "git_head": ("git", "rev-parse", "HEAD"),
+        "git_branch": ("git", "rev-parse", "--abbrev-ref", "HEAD"),
+        "git_merge_base_with_main": ("git", "merge-base", "HEAD", "main"),
+    }
+    out = {}
+    for name, cmd in fields.items():
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=10
+            )
+            out[name] = proc.stdout.strip() if proc.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            out[name] = None
+    return out
 
 
 def bench_bc_pretrain_step() -> float:
@@ -143,7 +150,6 @@ def collect(reps: int, use_mps: bool) -> dict:
         benches.append(("policy_forward_mps_samples_per_sec",
                         lambda: bench_policy_forward(torch.device("mps"))))
     benches += [
-        ("parallel_pool_steps_per_sec", bench_parallel_pool),
         ("bc_pretrain_steps_per_sec", bench_bc_pretrain_step),
     ]
     results = {}
@@ -161,6 +167,8 @@ def report(results: dict, baseline, tol: float = REGRESSION_TOL) -> list:
     print()
     print("Results:")
     for k, v in results.items():
+        if k == PROVENANCE_KEY:
+            continue
         print_summary(f"  {k}", v, digits=1, width=40)
     if baseline is None:
         return []
@@ -168,6 +176,8 @@ def report(results: dict, baseline, tol: float = REGRESSION_TOL) -> list:
     print()
     regressions = []
     for k, v in results.items():
+        if k == PROVENANCE_KEY:
+            continue
         base_raw = baseline.get(k)
         if base_raw is None:
             continue
@@ -198,6 +208,8 @@ def main() -> int:
         return 2
 
     results = collect(args.reps, torch.backends.mps.is_available())
+    # Rides in the same JSON as the metrics; report() skips it.
+    results[PROVENANCE_KEY] = _git_provenance()
 
     if args.update_baseline or not BASELINE_PATH.exists():
         report(results, None)

@@ -105,13 +105,13 @@ def test_run_trainer_captures_dreamer_construction_failure(monkeypatch):
     assert stop_event.is_set()
 
 
-def test_run_trainer_records_bad_reward_overrides_path(monkeypatch, tmp_path):
+def test_run_trainer_records_bad_reward_overrides_path(
+        monkeypatch, tmp_path, caplog):
     # A missing/unreadable/malformed reward_overrides_path must not be
     # swallowed silently: the run still proceeds on the profile's baseline
-    # weights (that fallback is fine), but the failure has to land in
-    # error_holder so the GUI can surface it -- otherwise a checkpoint
-    # later claimed to be "trained with reward config X" would be
-    # silently false.
+    # weights (that fallback is fine), but the failure has to be logged --
+    # otherwise a checkpoint later claimed to be "trained with reward
+    # config X" would be silently false.
     from src.training import trainer as trainer_mod
 
     monkeypatch.setattr(
@@ -147,11 +147,53 @@ def test_run_trainer_records_bad_reward_overrides_path(monkeypatch, tmp_path):
     # A bad overrides file must NOT abort the run.
     _call_run_trainer(config, error_holder, stop_event)
 
-    assert len(error_holder) == 1
-    assert isinstance(error_holder[0], OSError)
+    # It is logged. The holder is for errors that end the run, and an entry
+    # there makes a clean run report "Training stopped".
+    assert error_holder == []
+    assert "does_not_exist.yaml" in caplog.text
     assert len(captured_profiles) == 1
     # Baseline weights must be untouched -- the override never applied.
     assert captured_profiles[0]["reward_weights"] == {"progress": 1.0}
+
+
+@pytest.mark.parametrize("reward_id, gets_it", [
+    ("zelda", True), ("mario", False), ("generic", False)])
+def test_the_activity_timeout_reaches_only_an_arm_that_reads_it(
+        monkeypatch, tmp_path, reward_id, gets_it):
+    """The window sends activity_timeout_steps for every game, and the
+    reward builder refuses a key its arm does not read. Writing it into
+    every profile made each Start on any game but Zelda fail. The real
+    builder takes the resulting profile here, so this also fails if the
+    two lists of keys drift apart."""
+    import nes_core
+    from src.training import trainer as trainer_mod
+
+    seen: list = []
+
+    class _RecordingTrainer:
+        def __init__(self, *a, **kw):
+            seen.append(kw["game_profile"])
+            self.checkpoint_dir = str(tmp_path)
+
+        def run(self, **kw):
+            return
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(
+        trainer_mod, "load_game_profile",
+        lambda path: {"name": "test", "training_mode": "ga_ppo",
+                      "reward_id": reward_id, "reward_weights": {}})
+    monkeypatch.setattr(trainer_mod, "Trainer", _RecordingTrainer)
+
+    config = _base_config()
+    config["activity_timeout_steps"] = 600
+    _call_run_trainer(config, [], threading.Event())
+
+    weights = seen[0]["reward_weights"]
+    assert weights == ({"activity_timeout_steps": 600} if gets_it else {})
+    nes_core.build_reward_function(seen[0])
 
 
 def test_run_trainer_no_error_holder_still_raises(monkeypatch):
@@ -346,6 +388,7 @@ def test_on_start_dashboard_metrics_path_matches_trainer_checkpoint_dir(
         _frame_sink=lambda results: None,
         _on_tick=lambda: None,
         _drain_narrator=lambda: None,
+        _ingest_frames=lambda: None,
     )
 
     config = {

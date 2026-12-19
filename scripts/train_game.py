@@ -323,11 +323,21 @@ def resolve_rom(
     )
 
 
-def validate_rom_md5(rom_path: str, profile: dict) -> str:
+def validate_rom_md5(rom_path: str, profile: dict,
+                     *, strict: bool = False) -> str:
     """Compute the ROM's whole-file MD5 and check it against the profile's
-    declared hashes. Warns clearly on mismatch but never raises — a dirty
-    dump still boots, and the warning is the signal the user needs. Returns
-    the computed MD5 so callers can record it in the run manifest.
+    declared hashes. Warns clearly on mismatch but never raises in lenient
+    mode -- a dirty dump still boots, and the warning is the signal the user
+    needs. Returns the computed MD5 so callers can record it in the run
+    manifest.
+
+    2026-12-17 (external audit item S6): in strict mode (the launcher's
+    default since the fail-open fix), a DECLARED hash that the file
+    DISAGREES with is unambiguous -- the profile pins an exact dump and
+    this is not it, so the run refuses (fail-closed) instead of
+    training a reward against a possibly shifted RAM layout. When the
+    profile declares nothing to compare, there is nothing unambiguous
+    to refuse and the informational note is kept either way.
     """
     md5 = rom_md5(rom_path)
     declared = profile_rom_hashes(profile)
@@ -346,6 +356,15 @@ def validate_rom_md5(rom_path: str, profile: dict) -> str:
             "of %s. RAM addresses may be shifted — reward functions can "
             "silently operate on the wrong layout.", name, md5, declared,
         )
+        if strict:
+            raise SystemExit(
+                f"[launcher] refusing to run: ROM {name} md5={md5} does not "
+                f"match the profile's declared rom_hashes {declared}. The "
+                f"pin exists precisely so reward functions never operate "
+                f"on a different dump's RAM layout. Pass --lenient-config "
+                f"to override (recorded here so the override is loud), or "
+                f"fix the profile's rom_hashes / the roms/ dump."
+            )
     return md5
 
 
@@ -641,7 +660,17 @@ def main() -> int:
     parser.add_argument(
         "--strict-config", action="store_true",
         help="Reject (rather than warn on) unregistered profile keys — "
-             "catches typo'd/dead knobs that would be silently ignored.",
+             "catches typo'd/dead knobs that would be silently ignored. "
+             "Kept for compatibility: strict is already the default "
+             "since 2026-12-17 (external audit, fail-open fix stage c); "
+             "use --lenient-config to opt out.",
+    )
+    parser.add_argument(
+        "--lenient-config", action="store_true",
+        help="Downgrade the profile schema check to warnings (the "
+             "pre-2026-12-17 default). Strict-by-default refuses "
+             "profiles carrying unregistered keys; only opt out for a "
+             "known-good profile the registry hasn't caught up with.",
     )
     parser.add_argument(
         "--seed", type=int, default=0,
@@ -692,9 +721,12 @@ def main() -> int:
     # ROM resolution priority: --rom > profile rom_path > per-game default,
     # then a fuzzy scan of roms/ so a differently-named dump still resolves.
     rom_path = resolve_rom(args.game or "", args.rom, profile)
-    # Validate the resolved dump against the profile's declared MD5s (warns
-    # loudly on mismatch, never fatal); reuse the hash for the run manifest.
-    rom_md5_hex = validate_rom_md5(rom_path, profile)
+    # 2026-12-17 (external audit item S6): strict (the default) REFUSES a
+    # declared-but-disagreeing ROM hash; --lenient-config keeps the old
+    # warn-only behavior. Reuse the hash for the run manifest.
+    rom_md5_hex = validate_rom_md5(
+        rom_path, profile, strict=not args.lenient_config
+    )
 
     # Start state resolution. Without one, the emulator cold-boots to
     # the title screen and trains on the attract-mode demo (inputs
@@ -749,12 +781,29 @@ def main() -> int:
     )
 
     # Schema check: a misspelled reinforce knob is silently ignored
-    # otherwise (the parsed-but-inert bug class). Warn loudly at startup.
+    # otherwise (the parsed-but-inert bug class). 2026-12-17 (external
+    # audit, fail-open fix stage c): strict is now the DEFAULT -- the
+    # old default (warn) let every call site pass strict=False and the
+    # validator never refused anything. --lenient-config restores the
+    # warn-only behavior; --strict-config remains accepted as a no-op
+    # for compatibility. Schema-check machinery errors (a refactored
+    # registry, a broken import) still warn instead of blocking a
+    # launch -- but only in lenient mode; strict refuses on those too,
+    # because a validator that cannot run cannot vouch for anything.
+    _strict_schema = not args.lenient_config or args.strict_config
     try:
-        from src.training.config_schema import check_profile
-        check_profile(profile, strict=args.strict_config, logger=log)
+        from src.training.config_schema import (
+            check_profile, reward_rom_warnings,
+        )
+        check_profile(profile, strict=_strict_schema, logger=log)
+        # 2026-12-17 (external audit item 4b): ROM-vs-reward-map
+        # coherence. WARNING-only by design (never a refusal -- the
+        # generic fallback exists and some ids may be multi-game);
+        # logged in BOTH modes so it is not swallowed by strict.
+        for _rw in reward_rom_warnings(profile):
+            log.warning("[launcher] %s", _rw)
     except Exception as exc:
-        if args.strict_config:
+        if _strict_schema:
             raise
         log.warning("[launcher] config schema check errored: %s", exc)
 

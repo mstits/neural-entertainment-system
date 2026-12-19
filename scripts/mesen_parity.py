@@ -529,9 +529,27 @@ def main(argv: list | None = None) -> int:
             del theirs
             if not args.keep_dumps:
                 Path(rec["dump"]).unlink(missing_ok=True)
-        best = min(sweep, key=lambda s: (s["median"], s["p90"], s["max"]))
-        phase, row_offset = best["phase"], best["offset"]
-        phase_source = "swept"
+        # 2026-12-17 audit (S2): score_alignment returns rows=0 on an
+        # empty overlap; min() over those could crown a zero-row
+        # candidate as the "swept" winner. Score only candidates that
+        # actually overlapped; if none did, fall through to the
+        # non-swept default instead of recording a hollow measurement.
+        scored = [s for s in sweep if s["rows"] > 0]
+        if scored:
+            best = min(scored, key=lambda s: (s["median"], s["p90"],
+                                              s["max"]))
+            phase, row_offset = best["phase"], best["offset"]
+            phase_source = "swept"
+        else:
+            print("[mesen_parity] sweep measured zero overlapping rows "
+                  "on every candidate; keeping default phase",
+                  file=sys.stderr, flush=True)
+            phase = (args.emit_phase if args.emit_phase is not None
+                     else PHASE_CANDIDATES[0])
+            row_offset = (args.row_offset if args.row_offset is not None
+                          else 0)
+            best = None
+            phase_source = "default"
     else:
         phase, row_offset = args.emit_phase, args.row_offset
         best = None
@@ -623,7 +641,24 @@ def main(argv: list | None = None) -> int:
     boundary_rows = []
     for lv, step in zip(json.loads(boundary_src.read_text())["levels"]
                         if boundary_src else [], boundaries):
-        row = step * args.frame_skip  # ours row index: root row is 0
+        # 2026-12-18: the banked smb_full_2026-09-03 receipt
+        # (docs/receipts/parity/smb_full_2026-09-03/) predates both the S1
+        # materialize-offset correction below and the S2 zero-row sweep
+        # guard -- it was produced with the pre-S1 row indexing. Reproducing
+        # it requires matching that era's flags: under `--materialize`,
+        # boundary rows shift by the materialize offset, so this tool will
+        # index different rows than the receipt records.
+        # ours row index: root row is 0, so frame f lands in row f+1 --
+        # the boundary row is the one after stepping frame
+        # `step*frame_skip - 1`, which sits at tape offset `step*frame_skip`.
+        # 2026-12-17 audit (S1): `--materialize` inserts `materialize` NOOP
+        # rows after tape offset `materialize_at`
+        # (nes_core_ram_dump.materialize_tape), so that tape offset is
+        # post-insertion -- shifted by `materialize` rows in this dump --
+        # iff `step*frame_skip >= materialize_at`.
+        row = step * args.frame_skip + (
+            args.materialize if step * args.frame_skip >= args.materialize_at
+            else 0)
         if not (lo <= row < hi):
             continue
         o = bytes(ours[row])

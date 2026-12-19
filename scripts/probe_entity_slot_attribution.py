@@ -18,7 +18,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
+# 2026-12-18: was hardcoded to a foreign checkout
+# (/Users/stits/Documents/macos-emulation-and-training), so the attribution
+# read that tree's receipts instead of this repo's. Anchor to this repo the
+# way the sibling scripts (bench_*.py) do.
+_REPO = Path(__file__).resolve().parents[1]
+REPO = _REPO
 PROBES = REPO / "docs/receipts/probes"
 SRC = {"pin": "cv_entity_slots_2026-08-10.json",
        "site2": "cv_entity_slots_site2_2026-08-10.json"}
@@ -95,17 +100,49 @@ def main():
             "clears a slot. The correct instrument for that is a contact-"
             "conditioned differential (the arm doc's P1-P4), not --kill-key."),
     }
-    out["verdict"]["conclusion"] = (
-        "REFUTED as a kill axis / CONFIRMED as an occupancy axis: the 1->0 "
-        "edge is entirely locomotion-coupled. Every arm above the NOOP "
-        "baseline at both sites contains `right`; every arm without it sits "
-        "exactly at baseline, including `B` and `down+B`. Holding locomotion "
-        "constant, adding continuous attack moves the pooled rate by "
-        f"{c3[0]:+.3f} and {c3[1]:+.3f} per 1k -- the same order as the "
-        "non-attack negative control. The slots are real and agent-coupled, "
-        "but what the agent does to them is SCROLL them, and a count over "
-        "scroll-driven despawns is a positional alias that (a1)'s "
-        "farmability rule refuses.")
+    # 2026-12-18: the conclusion below used to be a fixed string that
+    # asserted the locomotion-only verdict no matter what the deltas
+    # computed to. It now branches on the two flags actually computed above
+    # (edge_is_locomotion_coupled, edge_is_attack_coupled), and each branch
+    # states only what its deltas show. Single held arms from one root per
+    # site -- an instrument reading, not an identity claim.
+    loco = out["verdict"]["edge_is_locomotion_coupled"]
+    atk = out["verdict"]["edge_is_attack_coupled"]
+    c4 = [out["sites"][s]["C4_negcontrol_jump_given_locomotion_rightA_vs_right"]
+          ["delta"] for s in SRC]
+    if loco and not atk:
+        out["verdict"]["conclusion"] = (
+            "Locomotion-coupled at these sites; the attack contrast is null: "
+            f"holding locomotion constant, adding continuous attack moves the "
+            f"pooled 1->0 rate by {c3[0]:+.3f} and {c3[1]:+.3f} per 1k, the "
+            f"same order as the non-attack negative control ({c4[0]:+.3f}, "
+            f"{c4[1]:+.3f}). On this evidence the edge tracks scroll, not "
+            "attack; a kill-axis reading of --kill-key is not supported by "
+            "this probe. Whether a count over scroll-driven despawns is "
+            "farmable is decided by (a1)'s farmability rule, not here.")
+    elif loco and atk:
+        out["verdict"]["conclusion"] = (
+            "Both contrasts positive at these sites: locomotion elevates the "
+            f"edge (C1 {c1[0]:+.3f}/{c1[1]:+.3f} per 1k) and so does attack "
+            f"given locomotion (C3 {c3[0]:+.3f}/{c3[1]:+.3f}). This probe "
+            "does not separate the two axes; the address stays "
+            "unattributed pending a contact-conditioned differential (the "
+            "arm doc's P1-P4).")
+    elif atk:
+        out["verdict"]["conclusion"] = (
+            "Attack-coupled at these sites; the locomotion contrast is null: "
+            f"attack-given-locomotion deltas are {c3[0]:+.3f} and "
+            f"{c3[1]:+.3f} per 1k while right-vs-NOOP is not elevated "
+            f"({c1[0]:+.3f}, {c1[1]:+.3f}). Attribution beyond this needs "
+            "the contact-conditioned differential.")
+    else:
+        out["verdict"]["conclusion"] = (
+            "No attribution established: neither flag computed true -- "
+            "locomotion is not consistently elevated above NOOP "
+            f"(C1 {c1[0]:+.3f}/{c1[1]:+.3f} per 1k) and the attack "
+            f"contrasts do not establish a lift (C2 {c2[0]:+.3f}/"
+            f"{c2[1]:+.3f}, C3 {c3[0]:+.3f}/{c3[1]:+.3f}). The address is "
+            "unattributed by this probe, not proven decoupled.")
 
     dst = PROBES / "cv_entity_slots_attribution_2026-08-10.json"
     dst.write_text(json.dumps(out, indent=2))

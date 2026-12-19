@@ -77,7 +77,8 @@ JOURNAL = ENGINE_DIR / "journal.jsonl"
 STATE_PATH = ENGINE_DIR / "state.json"
 PROPOSED = ENGINE_DIR / "proposed_claims.jsonl"
 # Sibling of PROPOSED: the Forge's STALLED-verdict stream, appended by
-# stall_check() below, default-off behind --forge.
+# stall_check() below, default-off behind --forge, read by
+# --stall-report (a stream with no reader is how receipts die).
 STALL_RECEIPTS = ENGINE_DIR / "stall_receipts.jsonl"
 
 CONSECUTIVE_FAILURE_LIMIT = 3
@@ -1109,12 +1110,48 @@ def plan(state: dict, repo: Path = REPO,
 
 # --------------------------------------------------------------- launch
 
+# 2026-12-18 (external audit F5): a detached child's exit status is
+# visible only to its parent, and detach.py's launcher exits immediately
+# -- so the reaper saw only "the process ended" and judged campaigns by
+# their done_marker alone. This shim wraps every engine launch: it runs
+# the action, writes the action's exit code atomically to <id>.rc, and
+# exits with the same code. The shim's pid is the pid the reaper tracks
+# (it outlives the child exactly as long, and start_new_session still
+# makes it the session leader, so the timeout killpg reaches the whole
+# group); the reaper reads the rc file once that pid is dead.
+_RC_SHIM = """\
+import os, subprocess, sys
+rc_path, cmd = sys.argv[1], sys.argv[2:]
+rc = subprocess.run(cmd).returncode
+tmp = f"{rc_path}.tmp{os.getpid()}"
+with open(tmp, "w") as f:
+    f.write(str(rc))
+os.replace(tmp, rc_path)
+sys.exit(rc)
+"""
+
+
+def rc_path_for(action_id: str) -> Path:
+    """Where launch() records an action's exit code for its reaper."""
+    return ENGINE_DIR / "logs" / f"{action_id}.rc"
+
+
 def launch(action: Action, repo: Path = REPO) -> int:
     """Start an action detached, in its own session. Returns pid."""
     sys.path.insert(0, str(repo))
     from scripts.detach import launch as detach_launch
     log = ENGINE_DIR / "logs" / f"{action.id}.log"
-    cmd = [str(repo / ".venv/bin/python")] + [
+    # 2026-12-18 (external audit F5): wrap the action in the rc shim so
+    # the exit code survives detachment (see _RC_SHIM). A stale rc from
+    # a previous attempt of the same id is removed first, so the reaper
+    # only ever reads the exit code of THIS launch.
+    rc_path = rc_path_for(action.id)
+    try:
+        rc_path.unlink()
+    except OSError:
+        pass  # no stale rc from a previous attempt
+    cmd = [str(repo / ".venv/bin/python"), "-c", _RC_SHIM, str(rc_path),
+           "--"] + [
         str(repo / c) if c.startswith("scripts/") else c for c in action.cmd]
     return detach_launch(cmd, log, cwd=repo)
 
@@ -1184,6 +1221,17 @@ def reap(state: dict, repo: Path = REPO) -> Optional[dict]:
     marker, an ended process is recorded as `finished` and treated as
     neither success nor failure, because claiming either would be an
     inference the engine cannot support.
+
+    2026-12-18 (external audit F5): the exit code, when launch()'s shim
+    captured one, IS an outcome and is no longer thrown away -- it is
+    recorded as `exit_code` on the reap record, and a nonzero exit is a
+    failure for `consecutive_failures` even when a done_marker exists
+    (an aborted campaign -- kill criteria fired, exit 2 -- used to be
+    recorded identically to a completed one and never armed the circuit
+    breaker). The marker keeps gating what it legitimately gated: a
+    verified success, and the completed-retirement that follows it,
+    still require the marker to exist; a zero exit with no marker stays
+    the honest "finished".
     """
     slots = running_slots(state)
     if not slots:
@@ -1248,6 +1296,21 @@ def _reap_one(state: dict, slots: dict, lane: str,
     else:
         ok, outcome = None, "finished"
 
+    # 2026-12-18 (external audit F5): consult the launch shim's exit-code
+    # receipt. A captured nonzero exit is a failure regardless of the
+    # marker -- the marker's existence cannot vouch for a process that
+    # aborted. No rc file (a legacy running record, or the shim itself
+    # was killed) means no exit-code discipline: the marker-only
+    # behavior above stands unchanged.
+    exit_code: Optional[int] = None
+    try:
+        exit_code = int(rc_path_for(running["id"]).read_text().strip())
+    except (OSError, ValueError):
+        exit_code = None
+    if exit_code is not None and exit_code != 0:
+        ok = False
+        outcome = "failed"
+
     slots[lane] = None
     if running.get("needs_emulator"):
         state["last_heavy_finish"] = time.time()
@@ -1270,7 +1333,7 @@ def _reap_one(state: dict, slots: dict, lane: str,
         state.setdefault("completed", {})[running["id"]] = {
             "status": outcome, "marker": marker}
     rec = {"type": "reap", "action": running["id"], "outcome": outcome,
-           "marker": marker}
+           "marker": marker, "exit_code": exit_code}
     journal(rec)
     return rec
 
@@ -1337,26 +1400,39 @@ def guard_reasons(state: dict, repo: Path = REPO) -> list[str]:
     return out
 
 
-def stall_check(state: dict, repo: Path = REPO) -> None:
+def stall_check(state: dict, repo: Path = REPO) -> list[dict]:
     """Sibling of guard_reasons(), not a member of it: a stalled wall
     routes that wall's next Forge action, it does not halt the SMB
-    pipeline plan() already chose, so this never returns a reason and is
-    called for its side effect only.
+    pipeline plan() already chose, so this never returns a reason.
 
     Reads every wall manifest under runs/forge/walls/*.json, computes
     each wall's campaign verdict (src/forge/stall.py::campaign_verdict),
     and journals the first time a wall reads STALLED -- latched per wall
     in state["stalled_notified"][wall_id], the same way blocked_notified
     latches above, so a steady STALLED wall does not re-journal every
-    tick. The verdict is also appended to STALL_RECEIPTS, sibling of
-    PROPOSED.
+    tick. The verdict is appended to STALL_RECEIPTS, sibling of PROPOSED,
+    and pushed to the owner through the same notification channel a
+    blocked engine uses -- a verdict that only ever reached a file on
+    disk was a stream with no reader, which is how receipts die.
+
+    RETURNS every wall currently reading STALLED as
+    ``[{"wall_id", "verdict", "member_dirs", "new"}]`` -- the routing
+    input tick() uses to give each one its diagnosis action
+    (stall_diagnosis_action below). ``new`` marks the transition INTO
+    STALLED (the tick that journals, receipts and notifies); the rest
+    are steady-STALLED walls, returned so tick() can keep trying to
+    route their brief on later ticks when the plan has exhausted and
+    the lane is free -- routing on the transition tick alone would drop
+    the brief whenever the pipeline had work that tick, and a promised
+    brief that nothing retries is a notification that lied. Empty when
+    nothing is stalled, including every non-STALLED verdict.
 
     A verdict whose "degraded" is true is refused before any of that: it
     is not STALLED-checked, never appended to STALL_RECEIPTS, and no
     stall_verdict row is journaled for it. Instead one
     stall_verdict_refused row is journaled the first time a wall reads
-    degraded -- latched per wall in state["degraded_notified"][wall_id],
-    the same latch discipline as stalled_notified above -- carrying the
+    degraded, latched per wall in state["degraded_notified"][wall_id],
+    the same latch discipline as stalled_notified above, carrying the
     wall_id and the verdict's own "missing" list, so a wall whose
     prior_best_replay_verified is false (or that has an UNMEASURED
     member) cannot silently seed a STALLED-triggered Forge action off an
@@ -1375,12 +1451,13 @@ def stall_check(state: dict, repo: Path = REPO) -> None:
         from src.forge.stall import campaign_verdict
     except Exception as e:
         journal({"type": "stall_check_error", "error": f"import failed: {e}"})
-        return
+        return []
 
     walls_dir = repo / "runs" / "forge" / "walls"
     if not walls_dir.exists():
-        return
+        return []
     notified = state.setdefault("stalled_notified", {})
+    stalled: list[dict] = []
     degraded_notified = state.setdefault("degraded_notified", {})
     for manifest_path in sorted(walls_dir.glob("*.json")):
         try:
@@ -1402,15 +1479,182 @@ def stall_check(state: dict, repo: Path = REPO) -> None:
             continue
         degraded_notified.pop(wall_id, None)
         if verdict["verdict"] == "STALLED":
-            if not notified.get(wall_id):
+            is_new = not notified.get(wall_id)
+            if is_new:
                 notified[wall_id] = True
                 journal({"type": "stall_verdict", "wall_id": wall_id,
                          "verdict": verdict})
                 STALL_RECEIPTS.parent.mkdir(parents=True, exist_ok=True)
                 with open(STALL_RECEIPTS, "a") as f:
                     f.write(json.dumps(verdict) + "\n")
+                _notify(f"Forge wall {wall_id} STALLED",
+                        f"{verdict.get('measure', '')} "
+                        f"(degraded: {verdict.get('degraded')}); a "
+                        f"diagnosis brief routes when the plan is "
+                        f"exhausted (--stall-report reads it)")
+            stalled.append({
+                "wall_id": wall_id, "verdict": verdict, "new": is_new,
+                "member_dirs": [m.get("dir") for m in
+                                manifest.get("members", [])
+                                if isinstance(m, dict)],
+            })
         else:
             notified.pop(wall_id, None)
+    return stalled
+
+
+def stall_diagnosis_action(rec: dict, repo: Path = REPO) -> Optional[Action]:
+    """The ROUTED Forge action for one newly-STALLED wall: the diagnosis
+    brief scripts/diagnose_stall.py builds from the wall's first
+    surviving member run. Read-only, no emulator, minutes not hours --
+    the token-lane work a stalled wall earns instead of another burst
+    into the same wall. Returns None when no member directory survives
+    on disk, in which case the wall's verdict stays journaled and
+    notified, and nothing is fabricated in its place."""
+    wall_id = rec.get("wall_id")
+    run_dir = next((d for d in rec.get("member_dirs", []) if d
+                    and (repo / d).exists()), None)
+    if wall_id is None or run_dir is None:
+        return None
+    brief = ENGINE_DIR / f"stall_brief_{wall_id}.md"
+    return Action(
+        id=f"stall_diag_{wall_id}", kind="stall_diag",
+        cmd=["scripts/diagnose_stall.py", "--run", str(repo / run_dir),
+             "--out", str(brief)],
+        needs_emulator=False, gate="stall_diag", timeout_h=0.5,
+        done_marker=str(brief),
+        meta={"wall_id": wall_id, "run": str(repo / run_dir)})
+
+
+def stall_report(repo: Path = REPO) -> int:
+    """The STALLED stream's reader, as a command. Prints every verdict
+    STALL_RECEIPTS carries, then the diagnosis brief (or its absence)
+    for each wall -- the pair a human needs to act on a wall, which is
+    the whole reason either file exists. A queue nobody can read is a
+    queue nobody acts on; this is the read half of --forge."""
+    if not STALL_RECEIPTS.exists():
+        print("no stall receipts -- --forge has never seen a wall STALLED")
+        return 0
+    rows = []
+    for line in STALL_RECEIPTS.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            rows.append({"wall_id": "?", "verdict": "unparseable row"})
+    for r in rows:
+        print(f"{r.get('t', '?')}  {r.get('wall_id', '?'):<24} "
+              f"{r.get('verdict', '?'):<10} {r.get('measure', '')}")
+    print()
+    for wall_id in sorted({r.get("wall_id", "?") for r in rows}):
+        brief = ENGINE_DIR / f"stall_brief_{wall_id}.md"
+        if brief.exists():
+            head = brief.read_text().splitlines()[:1]
+            print(f"[{wall_id}] brief: {brief}")
+            for line in head:
+                print(f"    {line}")
+        else:
+            print(f"[{wall_id}] no diagnosis brief routed yet")
+    return 0
+
+
+def landing_candidates(state: dict, repo: Path = REPO) -> list[dict]:
+    """PROPOSED's reader: the queued FORGE ledger entries a human has
+    not landed yet.
+
+    ``_register`` (src/forge/loop.py) appends one row per
+    MECHANISM_VALIDATED proposal and its docstring has always claimed
+    "the queue the engine's own landing step reads" -- except no landing
+    step existed, so the queue was write-only and every rendered
+    CLAIMS_ENTRY.md sat unread next to it. This is that step's read
+    half. A row is a candidate when its rendered entry file still
+    exists and its ``frozen_sha256`` is not already recorded in
+    ``state["landed_proposed"]`` (the consumption marker; rows are
+    never rewritten or deleted -- an append-only queue stays
+    append-only). Landing into CLAIMS.md itself remains the separate
+    commit under the owner's name the spec requires; this step puts
+    each candidate in front of that commit instead of leaving it in a
+    file nobody opens."""
+    landed = set(state.get("landed_proposed", []))
+    out: list[dict] = []
+    if not PROPOSED.exists():
+        return out
+    for line in PROPOSED.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        sha = row.get("frozen_sha256")
+        entry = row.get("entry_path")
+        if sha in landed or not entry:
+            continue
+        entry_path = Path(entry)
+        if not entry_path.is_absolute():
+            entry_path = repo / entry_path
+        if not entry_path.exists():
+            continue
+        out.append({**row, "entry_path": str(entry_path)})
+    return out
+
+
+def run_landing(state: dict, repo: Path = REPO, dry: bool = False) -> int:
+    """The landing step's notify-and-mark half. For every candidate
+    row: print it, push it to the owner, journal it, and -- only when
+    the row's commit anchor can actually be read back out of CLAIMS.md
+    -- record its ``frozen_sha256`` in ``state["landed_proposed"]`` so
+    the next invocation is a no-op. Returns the number of candidates
+    surfaced.
+
+    2026-12-17 (F5): the mark used to happen on NOTIFY alone -- the
+    docstring even said so -- so a row was consumed the moment it was
+    printed, and if the human's landing into CLAIMS.md never happened,
+    nothing would ever re-surface it: the queue row was marked landed
+    on the strength of a notification nobody acted on. Consumption now
+    requires the receipt: the row's ``commit`` anchor is checked
+    against the text of ``<repo>/CLAIMS.md`` (the rendered entry's own
+    header carries that anchor, so a landed entry puts it there), and
+    a row whose anchor is absent stays unconsumed and re-surfaces on
+    the next tick. The notify behavior is unchanged -- every candidate
+    is still printed, journaled and pushed -- only the consumption
+    marking got the check."""
+    cands = landing_candidates(state, repo)
+    if not cands:
+        print("no queued proposals awaiting landing")
+        return 0
+    claims_path = repo / "CLAIMS.md"
+    try:
+        claims_text = claims_path.read_text()
+    except OSError:
+        # No CLAIMS.md (or unreadable): nothing has landed, so nothing
+        # can be verified as landed. Every row re-surfaces; consume none.
+        claims_text = ""
+    for row in cands:
+        summary = (f"{row.get('arm', '?')} on {row.get('wall_id', '?')} "
+                   f"({row.get('status', '?')})")
+        print(f"{summary}\n  entry: {row['entry_path']}")
+        journal({"type": "proposal_landed_surface", "wall_id":
+                 row.get("wall_id"), "arm": row.get("arm"),
+                 "frozen_sha256": row.get("frozen_sha256"),
+                 "entry_path": row["entry_path"]})
+        _notify("FORGE proposal awaiting landing", summary)
+        # 2026-12-17 (F5): consume only what CLAIMS.md itself proves.
+        # Substring containment on the commit anchor: loose on purpose
+        # for a short sha, and the direction of failure is safe -- a
+        # false positive requires the anchor to already appear in the
+        # landed ledger, which is the state this check exists to
+        # detect; a miss just leaves the row queued to re-surface.
+        anchor = row.get("commit")
+        if not dry and anchor and anchor in claims_text:
+            state.setdefault("landed_proposed", []).append(
+                row.get("frozen_sha256"))
+    if not dry:
+        save_state(state)
+    print(f"\n{len(cands)} proposal(s) surfaced; landing into CLAIMS.md "
+          "is the separate commit under your name")
+    return len(cands)
 
 
 def tick(state: dict, repo: Path = REPO, dry: bool = False,
@@ -1418,9 +1662,18 @@ def tick(state: dict, repo: Path = REPO, dry: bool = False,
     """One decision. Returns a record of what was decided and why.
 
     ``forge=False`` (the default) is byte-identical to the engine before
-    the Forge existed: stall_check() is not even called. ``forge=True``
-    calls it once plan() has chosen an action, journaling any wall that
-    newly reads STALLED without changing what gets planned or launched.
+    the Forge existed: stall_check() is not even called, nothing is
+    routed for a stalled wall, the plan is the only source of work.
+    ``forge=True`` calls it once plan() has chosen an action, journaling
+    and notifying on any wall that newly reads STALLED. Its diagnosis
+    action (stall_diagnosis_action) is routed into the token lane ONLY
+    when the plan is exhausted and the token lane is free -- the
+    pipeline is never displaced, and a wall whose transition tick found
+    the plan busy keeps its brief queued for a later exhausted tick
+    (stall_check returns steady-STALLED walls every tick for exactly
+    that). Retry is bounded: a brief that exists ends the routing, and
+    a diagnosis that keeps failing walks into the same attempts cap
+    every action has.
     """
     reap(state, repo)
 
@@ -1462,12 +1715,40 @@ def tick(state: dict, repo: Path = REPO, dry: bool = False,
         return not (a.needs_emulator and busy is not None)
 
     action = plan(state, repo)
+    stalled: list[dict] = []
     if forge:
-        stall_check(state, repo)
+        stalled = stall_check(state, repo)
     if not launchable(action):
         action = plan(state, repo, emulator_only=False)
         if not launchable(action):
             action = None
+
+    # The plan is exhausted and a wall reads STALLED: route its
+    # diagnosis brief into the token lane. Only here -- the pipeline is
+    # never displaced (when the plan has work, the wall waits; the
+    # brief routes on a later exhausted tick, which is why stall_check
+    # returns steady-STALLED walls and not just the transition). The
+    # diagnosis is read-only token work (no emulator, minutes not
+    # hours), and the brief it writes is what the STALLED notification
+    # points the owner at. Retry is bounded and self-healing: a wall
+    # whose brief already exists is done, and one whose diagnosis kept
+    # failing walks into the same attempts cap every action has.
+    if action is None and forge and stalled:
+        attempts = state.setdefault("attempts", {})
+        for srec in stalled:
+            diag = stall_diagnosis_action(srec, repo)
+            if diag is None:
+                continue
+            if diag.done_marker and Path(diag.done_marker).exists():
+                continue
+            if attempts.get(diag.id, 0) >= MAX_ATTEMPTS_PER_ACTION:
+                continue
+            if slots.get(lane_of(diag)):
+                continue
+            action = diag
+            journal({"type": "stall_diag_routed", "wall_id":
+                     srec.get("wall_id"), "action": diag.id})
+            break
 
     # "nothing to do" and "something else holds the machine" are
     # different states and are not merged: only the first means the plan
@@ -1537,11 +1818,31 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clear-halt", action="store_true",
                     help="clear a --halt and let the engine plan again")
     ap.add_argument("--forge", action="store_true",
-                    help="run stall_check() each tick, journaling any "
-                         "wall (runs/forge/walls/*.json) that newly "
-                         "reads STALLED. Absent: byte-identical to the "
-                         "engine before the Forge existed.")
+                    help="run stall_check() each tick, journaling and "
+                         "notifying on any wall "
+                         "(runs/forge/walls/*.json) that newly reads "
+                         "STALLED, and routing its diagnosis brief into "
+                         "the token lane when the plan is exhausted. "
+                         "Absent: byte-identical to the engine before "
+                         "the Forge existed.")
+    ap.add_argument("--stall-report", action="store_true",
+                    help="print every STALLED verdict "
+                         "stall_receipts.jsonl carries plus each wall's "
+                         "diagnosis brief status -- the read half of "
+                         "--forge; exits without ticking")
+    ap.add_argument("--landing", action="store_true",
+                    help="surface queued FORGE proposals "
+                         "(runs/engine/proposed_claims.jsonl) whose "
+                         "rendered CLAIMS_ENTRY.md awaits the landing "
+                         "commit; marks each surfaced row so the next "
+                         "call is a no-op. Landing itself stays the "
+                         "separate human commit.")
     args = ap.parse_args(argv)
+
+    if args.stall_report:
+        return stall_report()
+    if args.landing:
+        return run_landing(load_state(), dry=args.dry_run)
 
     state = load_state()
     if args.halt or args.clear_halt:

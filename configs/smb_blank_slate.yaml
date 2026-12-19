@@ -9,20 +9,33 @@
 # that profile can only ever open on a victory lap. A fresh stem gives
 # a fresh, empty show dir, so the swarm has to actually find it.
 
-name: SMB 4-4 micro (full controller)
-# reward_id: explicit dispatch — preserves today's behaviour.
-# TODO: same defect as configs/smb_4_4_micro.yaml — declares
-# MarioReward-only weights that GenericReward ignores. Flipping to
-# reward_id: mario is a separate, measured change.
+# 2026-12-17 (external audit item 5): name/description below were
+# byte-identical copies of configs/smb_4_4_micro.yaml -- an identity
+# copy-paste. Replaced with this file's actual identity (see the
+# header comment above): the 4-4-micro recipe re-rooted at the true
+# power-on 1-1 state under a FRESH file stem, so live_solve_show gets
+# an empty show dir and must search rather than victory-lap the
+# banked 4-4-micro tape. NOTE the name also feeds the trainer's
+# checkpoint slug (profile_utils.derive_checkpoint_dir), so this
+# profile now checkpoints under "smb_blank_slate" instead of
+# colliding with smb_4_4_micro's subtree -- intended for a
+# blank-slate diagnostic, but not silent anymore.
+name: SMB blank-slate power-on diagnostic (full controller)
+# reward_id: explicit dispatch, pinned as in configs/smb_4_4_micro.yaml.
+# Flipping to reward_id: mario is a separate, measured change.
 reward_id: generic
 rom_path: roms/Super Mario Bros. (World).nes
 rom_hashes:
 - 811b027eaf99c2def7b933c5208636de
 frame_skip: 4
 start_state_path: "runs/chain_handoffs/power_on_1-1.state"
-description: 'Single-level diagnostic: can the proven single-level recipe clear 1-2
-  from its entrance under the honest sticky+jitter protocol? Disambiguates the multi-level
-  wall (interference vs unsolved level).
+description: 'Blank-slate twin of configs/smb_4_4_micro.yaml (same recipe, knobs
+  and reward_weights; only start_state and this file stem differ): the swarm is
+  rooted at the TRUE power-on 1-1 state instead of the 1-2 entrance stage, and the
+  fresh stem gives live_solve_show an empty show dir so it must actually search
+  rather than lap the banked 4-4-micro solution. Diagnostic question unchanged:
+  can the proven single-level recipe clear a level under the honest sticky+jitter
+  protocol, from cold?
 
   '
 ram_mapping:
@@ -37,15 +50,7 @@ ram_mapping:
   player_state: 14
   float_state: 29
 reward_weights:
-  forward_progress: 1.0
   time_penalty: -0.01
-  death_penalty: -15.0
-  completion_bonus: 50.0
-  score_delta: 0.0
-  air_bonus: 0.0
-  survival_bonus: 0.0
-  jump_clear_bonus: 0.0
-  checkpoint_scale: 0.0
 action_space:
 - []
 - - right

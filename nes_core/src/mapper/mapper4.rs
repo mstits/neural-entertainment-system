@@ -1,7 +1,5 @@
 use crate::cartridge::{self, Cartridge, Mirroring};
-use crate::cpu::Cpu;
 use crate::mapper::{self, Mapper};
-use crate::ppu::{self, Ppu};
 
 use serde_derive::{Deserialize, Serialize};
 
@@ -36,6 +34,12 @@ pub struct Mapper4 {
     /// Each entry is 0 or 1; used to compose OneScreenLower/Upper-style
     /// mirroring from the high bit of the last CHR bank value that
     /// mapped into that slot. Unused by Mmc3/TQROM.
+    ///
+    /// F6 (audit 2026-12-17, documented-only): DEPRECATED WRITE-ONLY
+    /// state -- written by `update_txsrom_mirroring`, never read (the
+    /// fold lands directly on `cartridge.mirroring`). Kept serialized;
+    /// see the longer note on `State::txsrom_nt_select` for why it
+    /// cannot simply be deleted against legacy blobs.
     txsrom_nt_select: [u8; 8],
 
     /// 8 KB CHR-RAM buffer for TQROM (mapper 119). CHR reads/writes
@@ -75,6 +79,21 @@ pub struct Mapper4 {
     /// supplemental clock is suppressed, so the common case is byte-for-
     /// byte unchanged and cannot double-count.
     last_heuristic_cycle: u64,
+
+    /// F4 (audit 2026-12-17): the raw $A001 "W-RAM protect" register
+    /// value. Bit 0 set = writes to the $6000-$7FFF PRG-RAM window are
+    /// blocked (reads stay allowed); bits 6/7 are the higher-RAM-bank
+    /// chip enables per MMC3 spec and are stored for savestate fidelity
+    /// only -- this engine maps the cartridge's single flat `prg_ram`
+    /// Vec entirely through $6000-$7FFF (`(address - 0x6000) % len`),
+    /// so there is no higher-bank window for them to gate. The
+    /// cartridge RAM layout was checked (cartridge.rs: one flat Vec,
+    /// iNES flags8 units of 8 KB; MMC3 has no $5000-range RAM mapping).
+    /// Clear (0) = writable, matching the pre-fix behavior and every
+    /// game that never writes $A001. FIXED 2026-12-17: this register was
+    /// previously a documented no-op ("Probably don't need to implement
+    /// this").
+    prg_ram_protect: u8,
 }
 
 /// MMC3 A12 rising-edge filter: A12 must have been low for at least
@@ -89,6 +108,19 @@ const A12_FILTER_CYCLES: u64 = 3;
 /// scanline is ~113.7 CPU cycles; ~2 scanlines of slack guarantees the
 /// A12 path only activates when the heuristic is genuinely silent (the
 /// 8x16-sprite / same-pattern-table configurations it cannot see).
+///
+/// OPEN ITEM (audit 2026-12-17, F13, documented-only): 240 is an
+/// UNMEASURED arbitration constant. It has never been validated against
+/// an oracle -- nothing pins how much slack the real heuristic-to-A12
+/// handoff needs, only that ~2 scanlines has not produced a reported
+/// double-count or missed-clock in the receipted corpus. Recipe to
+/// close it: build a Mesen-gated MMC3 IRQ oracle tape set that switches
+/// PPUCTRL between BG/sprite table modes mid-frame (the exact window
+/// where the heuristic goes silent and this constant decides whether
+/// the A12 path takes over), sweep 114..=480, and pick the smallest
+/// value with zero IRQ-count deltas across the tape. Changing it is a
+/// one-way door for every banked tape's IRQ timing, so it stays pinned
+/// until that measurement exists.
 const HEURISTIC_OWNS_CYCLES: u64 = 240;
 
 #[derive(Debug, Copy, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -126,6 +158,16 @@ pub struct State {
     pub chr_bank_offsets: [usize; 8],
     #[serde(default = "default_variant")]
     pub variant: Mapper4Variant,
+    // F6 (audit 2026-12-17, documented-only): `txsrom_nt_select` is
+    // DEPRECATED WRITE-ONLY state. It is computed in
+    // `update_txsrom_mirroring` but never read -- mirroring is folded
+    // straight onto `cartridge.mirroring`. Do NOT remove the field:
+    // bincode is positional, so dropping it shifts every later field
+    // (chr_ram, the A12 era fields below) against pre-upgrade legacy
+    // blobs and breaks their decode. Keep it serialized, keep it
+    // assigned, and never read it. If a future schema version (v6
+    // envelope) lands, drop it there and let the legacy decode path
+    // carry it.
     #[serde(default)]
     pub txsrom_nt_select: [u8; 8],
     #[serde(default = "default_chr_ram")]
@@ -138,6 +180,13 @@ pub struct State {
     pub cpu_cycle: u64,
     #[serde(default)]
     pub last_heuristic_cycle: u64,
+    /// Raw $A001 W-RAM protect register. Skipped here and carried in
+    /// `mapper::StateExt`: bincode is positional, so a field written in
+    /// this struct shifts the CPU state behind it and every MMC3 blob
+    /// minted before the field existed stops decoding. A blob without
+    /// the trailer reads 0, which leaves PRG-RAM writable.
+    #[serde(skip)]
+    pub prg_ram_protect: u8,
 }
 
 fn default_variant() -> Mapper4Variant {
@@ -146,6 +195,18 @@ fn default_variant() -> Mapper4Variant {
 
 fn default_chr_ram() -> Vec<u8> {
     vec![0u8; 8192]
+}
+
+/// F8 (audit 2026-12-17): the "defaulted A12" shape a pre-A12-tracking
+/// legacy blob decodes to -- see the `apply_state` comment for the
+/// mechanism. A state minted by current code mid-run can never match
+/// (cpu_cycle / last_heuristic_cycle are large); the only legitimate
+/// matches are never-ticked saves, where the repair below is benign.
+fn is_pre_a12_legacy_shape(state: &State) -> bool {
+    !state.a12_prev_high
+        && state.a12_last_high_cycle == 0
+        && state.cpu_cycle == 0
+        && state.last_heuristic_cycle == 0
 }
 
 impl Mapper4 {
@@ -180,6 +241,7 @@ impl Mapper4 {
             a12_last_high_cycle: 0,
             cpu_cycle: 0,
             last_heuristic_cycle: 0,
+            prg_ram_protect: 0,
         };
         m.update_banks();
         m.rebuild_asm_window();
@@ -307,8 +369,18 @@ impl Mapper4 {
         }
     }
 
-    fn write_prg_ram_protect(&mut self, _value: u8) {
-        // Probably don't need to implement this
+    fn write_prg_ram_protect(&mut self, value: u8) {
+        // F4 (audit 2026-12-17): implemented -- previously a no-op with
+        // the comment "Probably don't need to implement this". Semantics
+        // per MMC3 spec, scoped to this engine's RAM wiring (see the
+        // `prg_ram_protect` field doc): bit 0 set blocks CPU writes to
+        // the $6000-$7FFF PRG-RAM window (reads unaffected -- per the
+        // adjudicated finding; nesdev has the disabled state return
+        // open bus on reads too, which would change every $6000 read
+        // path, so that half is deliberately NOT implemented here).
+        // Bits 6/7 (higher-RAM-bank enables) are stored but gate
+        // nothing -- no such window exists in this engine.
+        self.prg_ram_protect = value;
     }
 
     fn prg_bank_address(&self, bank: u8) -> usize {
@@ -492,10 +564,6 @@ impl Mapper4 {
         self.a12_prev_high = high;
     }
 
-    fn handle_scanline(&mut self, _cpu: &mut Cpu) {
-        self.clock_irq();
-    }
-
     fn read_prg_rom(&self, address: u16) -> u8 {
         let addr = self.prg_rom_bank_offsets[(address as usize - 0x8000) / 0x2000]
             | (address as usize & 0x1FFF);
@@ -546,7 +614,10 @@ impl Mapper for Mapper4 {
     fn prg_write_byte(&mut self, address: u16, value: u8) {
         if address < 0x6000 {
         } else if address < 0x8000 {
-            if !self.cartridge.prg_ram.is_empty() {
+            // F4 (2026-12-17): $A001 bit 0 gates PRG-RAM writes (see
+            // `write_prg_ram_protect`). Reads at $6000-$7FFF stay
+            // allowed even while protected.
+            if self.prg_ram_protect & 0x01 == 0 && !self.cartridge.prg_ram.is_empty() {
                 let idx = (address - 0x6000) as usize % self.cartridge.prg_ram.len();
                 self.cartridge.prg_ram[idx] = value;
             }
@@ -593,14 +664,13 @@ impl Mapper for Mapper4 {
         self.cartridge.mirroring
     }
 
-    fn step(&mut self, cpu: &mut Cpu, ppu: &Ppu) {
-        if ppu.rendering_enabled()
-            && ppu.scanline <= ppu::VISIBLE_END_SCANLINE
-            && ppu.scanline_cycle() == 260
-        {
-            self.handle_scanline(cpu);
-        }
-    }
+    // F5 (audit 2026-12-17): the `step` impl (and its `handle_scanline`
+    // helper) is deleted as dead code -- no dispatch site existed
+    // engine-wide, and its gate (visible scanlines only, cycle 260)
+    // contradicted the live `on_scanline_tick` heuristic (visible +
+    // pre-render). Had it ever been wired, MMC3's counter would have
+    // been clocked twice per scanline. The live clock paths are
+    // `on_scanline_tick` and `clock_a12`.
 
     fn set_cpu_cycle(&mut self, cpu_cycle: u64) {
         self.cpu_cycle = cpu_cycle;
@@ -649,6 +719,7 @@ impl Mapper for Mapper4 {
         self.a12_last_high_cycle = 0;
         self.cpu_cycle = 0;
         self.last_heuristic_cycle = 0;
+        self.prg_ram_protect = 0;
         // Preserve `variant` and `chr_ram` contents across reset —
         // chr_ram is user-writable SRAM-like storage whose clearing
         // semantics are not spec-defined; keeping contents is safest.
@@ -677,12 +748,16 @@ impl Mapper for Mapper4 {
             prg_rom_bank_offsets: self.prg_rom_bank_offsets,
             chr_bank_offsets: self.chr_bank_offsets,
             variant: self.variant,
+            // F6 (2026-12-17): deprecated write-only state -- serialized
+            // for blob-layout stability, never read back (see the note
+            // on `State::txsrom_nt_select`).
             txsrom_nt_select: self.txsrom_nt_select,
             chr_ram: self.chr_ram.to_vec(),
             a12_prev_high: self.a12_prev_high,
             a12_last_high_cycle: self.a12_last_high_cycle,
             cpu_cycle: self.cpu_cycle,
             last_heuristic_cycle: self.last_heuristic_cycle,
+            prg_ram_protect: self.prg_ram_protect,
         })
     }
 
@@ -701,12 +776,75 @@ impl Mapper for Mapper4 {
                 self.irq_active = state.irq_active;
                 self.prg_rom_bank_offsets = state.prg_rom_bank_offsets;
                 self.chr_bank_offsets = state.chr_bank_offsets;
+                // F8: capture THIS mapper's variant before the blob's
+                // overwrites it -- the (b) refusal below keys on the
+                // cartridge we are actually restoring into.
+                let own_variant = self.variant;
                 self.variant = state.variant;
                 self.txsrom_nt_select = state.txsrom_nt_select;
                 self.a12_prev_high = state.a12_prev_high;
                 self.a12_last_high_cycle = state.a12_last_high_cycle;
                 self.cpu_cycle = state.cpu_cycle;
                 self.last_heuristic_cycle = state.last_heuristic_cycle;
+                self.prg_ram_protect = state.prg_ram_protect;
+                // F8 (audit 2026-12-17): fail-closed handling of
+                // pre-A12-tracking legacy blobs (minted before commit
+                // 7d36835, 2026-07-07, which appended the four A12-era
+                // fields to this State). bincode is positional and
+                // `#[serde(default)]` is inert for it, so such a blob's
+                // mapper payload ends at `chr_ram` and the A12-era
+                // fields decode from whatever bytes follow -- commonly
+                // the front of cpu::State -- landing on the all-zero
+                // "defaulted shape". On that shape the first
+                // post-restore A12-high fetch measures
+                // low_dur = cpu_cycle - 0 (≥ 3, past the M2 filter)
+                // while the heuristic is silent (last_heuristic_cycle
+                // also 0 → heuristic_owns false) → one spurious
+                // clock_irq right after every legacy restore.
+                if is_pre_a12_legacy_shape(state) {
+                    // (b) Refuse loudly for TxSROM/TQROM (mappers
+                    // 118/119) -- keyed on the mapper's OWN variant (the
+                    // cartridge being restored into), not the blob's
+                    // (a legacy blob may carry the defaulted Mmc3). A
+                    // silently-misrestored TQROM blob also zeros
+                    // `chr_ram` (the TQROM CHR-RAM the run wrote into),
+                    // which corrupts the restored run itself --
+                    // wrong-variant silence is worse than refusal.
+                    if own_variant != Mapper4Variant::Mmc3 {
+                        panic!(
+                            "F8: refusing pre-A12-tracking legacy savestate blob for \
+                             mapper-4 variant {:?}: the blob carries no A12 tracker \
+                             state and cannot be verified as TQROM/TxSROM (CHR-RAM \
+                             provenance unknown). Re-capture the state on a current \
+                             build.",
+                            own_variant
+                        );
+                    }
+                    // (a) Plain MMC3: re-baseline the A12 tracker so the
+                    // first post-restore fetch interval is sane. Two
+                    // halves:
+                    //   * a12_last_high_cycle = cpu_cycle -- the literal
+                    //     fix from the audit. With a legacy blob
+                    //     cpu_cycle has ALSO defaulted to 0, so this
+                    //     alone is a no-op; it matters for any state
+                    //     that restores cpu_cycle but lost the tracker.
+                    //   * a12_prev_high = true -- the load-bearing half:
+                    //     the mapper cannot know A12's level at the
+                    //     save point, so assume HIGH. The first
+                    //     post-restore A12-high fetch is then not a
+                    //     rising edge (no clock); it re-baselines
+                    //     a12_last_high_cycle to the live CPU cycle and
+                    //     every later edge is genuinely measured. Cost:
+                    //     one suppressed rise immediately after the
+                    //     restore -- bounded, and strictly better than a
+                    //     spurious clock that desyncs MMC3 IRQ timing.
+                    // A legitimately-fresh state at cycle 0 matches this
+                    // predicate too; the repair is benign there (same
+                    // one-rise grace period the never-ticked machine
+                    // would otherwise spend producing a spurious clock).
+                    self.a12_last_high_cycle = self.cpu_cycle;
+                    self.a12_prev_high = true;
+                }
                 if state.chr_ram.len() == self.chr_ram.len() {
                     self.chr_ram.copy_from_slice(&state.chr_ram);
                 }
@@ -747,6 +885,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -986,5 +1125,192 @@ mod tests {
         assert_eq!(m2.a12_last_high_cycle, m.a12_last_high_cycle);
         assert_eq!(m2.cpu_cycle, m.cpu_cycle);
         assert_eq!(m2.last_heuristic_cycle, m.last_heuristic_cycle);
+    }
+
+    // ---- F4: $A001 PRG-RAM write protect ----
+
+    const PRG_RAM_PROTECT: u16 = 0xA001; // odd in $A000-$BFFF
+
+    #[test]
+    fn prg_ram_protect_blocks_writes_and_restores_on_0xC0() {
+        // F4 (audit 2026-12-17): $A001 bit 0 set protects the
+        // $6000-$7FFF PRG-RAM window; $A001 = 0xC0 (bit 0 clear + the
+        // per-spec higher-bank enables) restores writes. Reads stay
+        // allowed while protected.
+        let mut m = new_mapper();
+        m.prg_write_byte(0x6000, 0x11);
+        assert_eq!(m.prg_read_byte(0x6000), 0x11, "writable before protect");
+
+        m.prg_write_byte(PRG_RAM_PROTECT, 0x01); // bit 0 = protect
+        m.prg_write_byte(0x6000, 0x22);
+        assert_eq!(
+            m.prg_read_byte(0x6000), 0x11,
+            "write must be refused while $A001 bit 0 is set"
+        );
+
+        m.prg_write_byte(PRG_RAM_PROTECT, 0xC0); // higher-bank enables, bit 0 clear
+        m.prg_write_byte(0x6000, 0x33);
+        assert_eq!(m.prg_read_byte(0x6000), 0x33, "0xC0 restores writes");
+
+        // Protect state survives a savestate round trip.
+        let saved = m.get_state();
+        let mut m2 = new_mapper();
+        m2.apply_state(&saved);
+        assert_eq!(m2.prg_ram_protect, 0xC0);
+        m2.prg_write_byte(0x6001, 0x44);
+        assert_eq!(m2.prg_read_byte(0x6001), 0x44);
+    }
+
+    #[test]
+    fn prg_ram_protect_leaves_reads_allowed() {
+        let mut m = new_mapper();
+        m.prg_write_byte(0x6000, 0x5A);
+        m.prg_write_byte(PRG_RAM_PROTECT, 0x01);
+        assert_eq!(
+            m.prg_read_byte(0x6000), 0x5A,
+            "reads must stay allowed while protected"
+        );
+        assert_eq!(
+            m.prg_peek_byte(0x6000), 0x5A,
+            "peeks must stay allowed while protected"
+        );
+    }
+
+    /// $A001 must never enter the positional stream: an MMC3 blob minted
+    /// before the register was modelled has the CPU state in that byte.
+    /// It has to survive the version-6 envelope all the same.
+    #[test]
+    fn prg_ram_protect_travels_in_the_trailer_not_the_positional_state() {
+        let mut nes = crate::nes::Nes::new(test_cart(2, 1));
+        let clear = bincode::serialize(&nes.get_state().mapper).unwrap();
+        nes.system_bus().write_byte(0xA001, 0xC1);
+        let set = bincode::serialize(&nes.get_state().mapper).unwrap();
+        assert_eq!(clear, set);
+
+        let blob = crate::serialize::encode_state_with(&nes, true).unwrap();
+        let (state, ..) = crate::serialize::decode_state(&blob).unwrap();
+        match state.mapper {
+            mapper::State::State4(s) => assert_eq!(s.prg_ram_protect, 0xC1),
+            _ => unreachable!(),
+        }
+    }
+
+    // ---- F8: pre-A12-tracking legacy blob handling ----
+
+    #[test]
+    fn legacy_blob_shape_rebaselines_a12_tracker_no_spurious_clock() {
+        // A pre-2026-07-07 legacy blob decodes with the all-zero A12
+        // shape. apply_state must re-baseline the tracker so the first
+        // post-restore A12-high fetch re-baselines instead of clocking
+        // off a fabricated ≥3-cycle "low" window.
+        let legacy = State {
+            cartridge: new_mapper().cartridge.get_state(),
+            next_bank_register: 0,
+            bank_registers: [0, 0, 0, 0, 0, 0, 0, 1],
+            prg_rom_mode: PrgRomMode::Zero,
+            chr_a12_inversion: ChrA12Inversion::Zero,
+            irq_enabled: true,
+            irq_counter: 0,
+            irq_reload_flag: false,
+            irq_latch: 3,
+            irq_active: false,
+            prg_rom_bank_offsets: [0; 4],
+            chr_bank_offsets: [0; 8],
+            variant: Mapper4Variant::Mmc3,
+            txsrom_nt_select: [0; 8],
+            chr_ram: vec![0u8; 8192],
+            // The defaulted A12-era fields (pre-7d36835 blobs end the
+            // mapper payload at chr_ram).
+            a12_prev_high: false,
+            a12_last_high_cycle: 0,
+            cpu_cycle: 0,
+            last_heuristic_cycle: 0,
+            prg_ram_protect: 0,
+        };
+        assert!(is_pre_a12_legacy_shape(&legacy));
+
+        let mut m = new_mapper();
+        let legacy_latch = legacy.irq_latch;
+        m.apply_state(&mapper::State::State4(legacy));
+        assert!(m.a12_prev_high, "repair must assume A12 high at restore");
+        assert_eq!(m.a12_last_high_cycle, m.cpu_cycle, "tracker re-baselined");
+
+        // The first post-restore A12-high fetch must NOT clock the
+        // counter (latch 3 armed via the legacy irq_latch; counter
+        // reloads only on a real clock).
+        m.set_cpu_cycle(89343);
+        let before = m.irq_counter;
+        m.chr_read_byte(0x1000); // A12 high, "rising" per stale prev_high=false -- suppressed
+        assert_eq!(
+            m.irq_counter, before,
+            "first post-restore A12-high fetch must not clock spuriously"
+        );
+        // The tracker re-baselined to the live cycle: a later genuine
+        // rise (after a ≥filter low gap) still clocks normally. The
+        // counter was 0 (the legacy blob's IRQ state), so the clock
+        // reloads it from the legacy latch (3).
+        m.chr_read_byte(0x0000);
+        m.set_cpu_cycle(89343 + A12_FILTER_CYCLES + 2);
+        m.chr_read_byte(0x1000);
+        assert_eq!(m.irq_counter, legacy_latch, "genuine later rise clocks");
+    }
+
+    #[test]
+    fn mid_run_state_is_never_mistaken_for_legacy_shape() {
+        // A current-code state mid-run has a live tracker and must be
+        // restored verbatim -- the repair must not touch it.
+        let mut m = new_mapper();
+        m.set_cpu_cycle(12345);
+        m.on_scanline_tick(); // last_heuristic_cycle = 12345
+        // a12_prev_high stays false (no high fetch yet) but cpu_cycle is
+        // nonzero → NOT the legacy shape.
+        let saved = m.get_state();
+        assert!(!is_pre_a12_legacy_shape(match &saved {
+            mapper::State::State4(s) => s,
+            _ => unreachable!(),
+        }));
+        let mut m2 = new_mapper();
+        m2.apply_state(&saved);
+        assert!(!m2.a12_prev_high, "mid-run restore must stay verbatim");
+        assert_eq!(m2.cpu_cycle, 12345);
+    }
+
+    #[test]
+    #[should_panic(expected = "F8: refusing pre-A12-tracking legacy savestate blob")]
+    fn legacy_blob_for_tqrom_is_refused_loudly() {
+        // (b) of the F8 fix: a 118/119 blob with the defaulted-A12 shape
+        // must be REFUSED, not silently restored with a zeroed CHR-RAM.
+        let legacy = State {
+            cartridge: new_mapper().cartridge.get_state(),
+            next_bank_register: 0,
+            bank_registers: [0, 0, 0, 0, 0, 0, 0, 1],
+            prg_rom_mode: PrgRomMode::Zero,
+            chr_a12_inversion: ChrA12Inversion::Zero,
+            irq_enabled: false,
+            irq_counter: 0,
+            irq_reload_flag: false,
+            irq_latch: 0,
+            irq_active: false,
+            prg_rom_bank_offsets: [0; 4],
+            chr_bank_offsets: [0; 8],
+            variant: Mapper4Variant::TQROM,
+            txsrom_nt_select: [0; 8],
+            chr_ram: vec![0u8; 8192],
+            a12_prev_high: false,
+            a12_last_high_cycle: 0,
+            cpu_cycle: 0,
+            last_heuristic_cycle: 0,
+            prg_ram_protect: 0,
+        };
+        assert!(is_pre_a12_legacy_shape(&legacy));
+        let mut m = Mapper4::new_with_variant(
+            {
+                let mut c = test_cart(8, 8);
+                c.mapper = 119;
+                c
+            },
+            Mapper4Variant::TQROM,
+        );
+        m.apply_state(&mapper::State::State4(legacy));
     }
 }

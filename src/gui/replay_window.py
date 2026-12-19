@@ -253,6 +253,12 @@ class ReplayWindow(QMainWindow):
 
     def _load_selected(self) -> None:
         g = self._genomes[self._selected_idx]
+        if self.net is None:
+            # A previous genome's load failure neutralized self.net
+            # (H4, 2026-12-17). Rebuild a fresh, randomly-initialised
+            # network so a later genome pick gets a real second chance
+            # instead of an AttributeError on None.
+            self.net = PolicyNetwork(num_actions=len(self.action_space))
         try:
             self.net.load_state_dict(g["state_dict"])
         except RuntimeError as exc:
@@ -260,6 +266,18 @@ class ReplayWindow(QMainWindow):
             # different num_actions / network spec than the current
             # profile. Surface this in the status bar instead of
             # crashing the window when the user changes the combo box.
+            #
+            # H4 (2026-12-17): NEUTRALIZE BEFORE RETURNING. The old
+            # order set the status label and returned while self.net
+            # still held the PREVIOUS genome's weights and
+            # self._coreml_policy the previous genome's Core ML
+            # policy -- so genome #0 kept playing under genome #7's
+            # label, and the next _tick_step overwrote the status.
+            # None-ing both first (a) stops _tick_step dead (its
+            # self.net guard) and (b) keeps the Core ML policy from
+            # firing the stale action set even once.
+            self.net = None
+            self._coreml_policy = None
             import logging as _logging
             _logging.getLogger(__name__).warning(
                 "Genome %s load_state_dict failed: %s",
@@ -275,7 +293,10 @@ class ReplayWindow(QMainWindow):
         self.net.eval()
         # Prefer the Core ML / ANE policy for single-frame inference —
         # 8× faster than PyTorch MPS at batch=1 on M4 Max (bench via
-        # scripts/bench_coreml_ane.py: 0.081 ms/fwd vs 0.649 ms/fwd).
+        # scripts/bench_coreml_ane.py: 0.081 ms/fwd vs 0.649 ms/fwd;
+        # provenance caveat: that bench's CoreML arm ran with
+        # compute_units=ALL, so ANE residency is asserted-not-verified
+        # unless its compute-plan check ran -- see _ane_verified there).
         # The trainer pre-exports each checkpoint to a paired
         # `<checkpoint>.mlpackage`; we just load it here. When ONLY the
         # elite was exported (most cases), genomes other than the fittest
@@ -310,6 +331,8 @@ class ReplayWindow(QMainWindow):
                         self.net,
                         tmp_ml,
                         num_actions=len(self.action_space),
+                        encoder=getattr(self.net, "encoder_kind", "nature_dqn"),
+                        use_layernorm=getattr(self.net, "use_layernorm", True),
                     )
                     if exported is not None:
                         self._coreml_policy = CoreMLPolicy(exported)
@@ -321,6 +344,18 @@ class ReplayWindow(QMainWindow):
 
     def _tick(self) -> None:
         if self._paused:
+            return
+        if self.net is None:
+            # H4 (2026-12-17): the selected genome failed to load (arch
+            # mismatch). Refuse to step rather than running the PREVIOUS
+            # genome's weights under the new genome's label. Stop the
+            # timer and stay paused; the status line already names the
+            # failed genome, and picking another genome (which rebuilds
+            # self.net in _load_selected) restarts play via
+            # _on_genome_changed -> _reset_episode.
+            self._timer.stop()
+            self._paused = True
+            self.pause_btn.setText("No policy loaded -- pick another genome")
             return
         # This runs from a QTimer slot; an uncaught exception here aborts
         # the app on PyQt6. Contain any inference/emulator failure, stop
@@ -372,6 +407,16 @@ class ReplayWindow(QMainWindow):
             f"buttons: {self.action_space[action_idx] or 'NOOP'}"
         )
 
+        # M6 (2026-12-17), documented rather than changed: this window
+        # is exclusive to nes_core (NESEnvironment is bound to
+        # nes_core.NESEnvironment at module top), and nes_core's
+        # NESEnvironment.done is never set true by the core -- step()
+        # just reads the field back (python.rs initialises it false at
+        # lines 361/732/980; nothing writes true). So this branch does
+        # not fire: replay runs through the death animation until the
+        # user pauses or resets. Deriving game-over from RAM here would
+        # need per-game dispatch this codebase quarantines to the
+        # reward layer, so the behaviour stays explicit instead.
         if done:
             self._paused = True
             self.pause_btn.setText("Game Over — Resume resets")
@@ -393,6 +438,13 @@ class ReplayWindow(QMainWindow):
     def _on_genome_changed(self, idx: int) -> None:
         self._selected_idx = idx
         self._load_selected()
+        # H4 (2026-12-17): do not un-pause a window whose policy just
+        # failed to load -- _reset_episode clears _paused and rewrites
+        # the pause button, which would set the emulator running with
+        # no net (or overwrite the arch-mismatch status). _tick keeps
+        # the window parked until a genome loads successfully.
+        if self.net is None:
+            return
         self._reset_episode()
 
     def _on_det_toggled(self, checked: bool) -> None:
@@ -401,13 +453,26 @@ class ReplayWindow(QMainWindow):
     def _on_record_toggled(self, checked: bool) -> None:
         if checked:
             from src.gui.file_dialogs import remembered_save
-            path = remembered_save(
-                self,
-                key="replay_record_mp4",
-                title="Save replay as MP4",
-                default_filename="replay.mp4",
-                file_filter="MP4 video (*.mp4);;All files (*)",
-            )
+            # M1 (2026-12-17): the save dialog is modal and its nested
+            # event loop keeps the ~60 fps QTimer firing, so frames
+            # stepped during the dialog would have been appended to the
+            # recording -- the MP4's opening frames predate the user's
+            # choice. Stop the timer across the dialog; restart on
+            # every exit path (cancel included) so replay resumes.
+            was_running = self._timer.isActive()
+            if was_running:
+                self._timer.stop()
+            try:
+                path = remembered_save(
+                    self,
+                    key="replay_record_mp4",
+                    title="Save replay as MP4",
+                    default_filename="replay.mp4",
+                    file_filter="MP4 video (*.mp4);;All files (*)",
+                )
+            finally:
+                if was_running:
+                    self._timer.start(1000 // _TARGET_FPS)
             if not path:
                 self.record_btn.setChecked(False)
                 return
@@ -440,6 +505,14 @@ class ReplayWindow(QMainWindow):
             self.record_btn.setText("Record MP4")
 
     def _toggle_pause(self) -> None:
+        # M6 (2026-12-17): `env.done` is DEAD CODE on this window's
+        # exclusive backend -- nes_core's NESEnvironment.done is never
+        # set true by the core (python.rs only ever writes false:
+        # lines 361/732/980), so this branch can never fire and every
+        # pause here is the plain toggle below. Kept as-is (a future
+        # backend that reports done would resume-by-reset correctly);
+        # documented so nobody "simplifies" the pause button based on
+        # it actually working.
         if self.env.done:
             self._reset_episode()
             return

@@ -34,11 +34,15 @@ from typing import Any, Mapping, Optional, Sequence
 # `registry.shared_channel_violations` checks, and the rule it stamps
 # has to be the one the registry entry registers, or the invariant is
 # asserted about a string nothing uses and the gate runs a rule nobody
-# pre-registered. src/forge/registry.py imports nothing from this
-# package, so this direction adds no cycle.
+# pre-registered. `_DEFAULT_PRIMARY_VALUE` is one table read by both
+# modules, so the mode `select_arm` names is the mode a proposal pilots.
+# src/forge/registry.py imports nothing from this package, so this
+# direction adds no cycle.
 from src.forge.registry import (
-    GATE_RULE_INTERVAL, NO_GATE_METRIC, REFERENCE_KIND, _classes_by_certainty,
-    gate_metric, gate_rule, gate_threshold,
+    _DEFAULT_PRIMARY_VALUE, _REDUNDANCY_TOLERANCE, GATE_RULE_INTERVAL,
+    NO_GATE_METRIC, REFERENCE_KIND, _classes_by_certainty,
+    _knob_space_distance, gate_metric, gate_rule, gate_threshold,
+    trailing_segment_span as registry_trailing_segment_span,
 )
 
 #: The knob key both this module and src/forge/registry.py's
@@ -296,6 +300,23 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
     never manufactures a proposal that fails the refuter's vacuity or
     budget checks by construction -- those checks exist for a designer
     that drifts, not to make every proposal here fail on arrival.
+
+    The ladder is deduped on the full knob mapping, and the returned
+    list can be SHORTER than ``k``: an arm with no secondary knob
+    (``gate_opener``, ``knobs={}``) has a one-point knob space, and the
+    old behavior emitted that one point ``k`` times -- k identical
+    proposals, each piloted in turn by the cycle, each failing
+    identically. Distinct points only; a caller that asked for three
+    and got one has been told the arm's knob space, not shortchanged.
+
+    Degraded design (2026-12-17, F12): when the ground the ladder
+    derives from was never measured -- ``frontier_shape`` is anything
+    but ``confirmed_by_receipt``, or the arm has a pin-secs knob and
+    ``cell_rate_history`` yields no span -- the ladder is NOT designed
+    and no default is substituted. The return is the arm's registered
+    base knobs alone, carrying a ``design_degraded`` list naming the
+    unmeasured ground; the base arm can still be exercised honestly, a
+    novel knob point cannot be invented from nothing.
     """
     if getattr(arm, "kind", "arm") == REFERENCE_KIND:
         # A reference arm has no knob space to design over: `knobs` is
@@ -330,31 +351,130 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
 
     max_secs = float(budget.get("max_secs", 1200))
     pin_flags = _pin_secs_flags(arm)
-    base_pin = arm.knobs.get(pin_flags[0]) if pin_flags else None
 
     crh = bundle.get("cell_rate_history") or {}
     rows = crh.get("data") or []
     span = None
     if len(rows) >= 2:
-        first_t, last_t = rows[0].get("elapsed_s"), rows[-1].get("elapsed_s")
-        if isinstance(first_t, (int, float)) and isinstance(last_t, (int, float)):
-            span = max(1.0, float(last_t) - float(first_t))
+        # The trailing CONTIGUOUS segment's span, not first-to-last:
+        # progress.jsonl is append-mode and a resumed run restarts
+        # elapsed_s at ~0, so a window straddling a resume boundary
+        # reads hours for minutes. registry.trailing_segment_span owns
+        # the definition (one source, like the primary-value table).
+        span, _truncated = registry_trailing_segment_span(rows)
+        if span is not None:
+            span = max(1.0, span)
+
+    # The primary value is the registry's own table (see the import
+    # note above), never a local copy: a mode here that `select_arm`
+    # would not have picked is a proposal piloting a trial the
+    # selection did not make. An arm with no registered primary value
+    # is a registry gap, and `.get(name, "on")` filled it by
+    # manufacturing a mode nothing backs -- `lock`'s flag has no "on"
+    # value at all -- so an unregistered arm refuses here rather than
+    # piloting a fabricated setting. Read BEFORE the degraded-mode
+    # branch (2026-12-17, F12): the base proposal it returns carries
+    # the mode too, and an unregistered arm must refuse regardless of
+    # how unmeasured the bundle is.
+    mode = _DEFAULT_PRIMARY_VALUE.get(arm.name)
+    if mode is None:
+        raise ValueError(
+            f"arm {arm.name!r} has no registered primary value in "
+            f"src/forge/registry.py's _DEFAULT_PRIMARY_VALUE; the mode "
+            f"axis is what _knob_matches keys redundancy on, so "
+            f"designing proposals for it would pilot a selection "
+            f"nothing compared against arms_tried")
+
+    # 2026-12-17 (F12): the design used to proceed on unmeasured ground
+    # in two silent ways -- a not_probed frontier_shape still got the
+    # full novel knob ladder designed and piloted, and an absent span
+    # fell back to `base_pin` or a bare 60.0 as if either had been
+    # measured. Both are the constructed-signal defect class: the
+    # ladder's spread exists to probe the wall's measured geometry, and
+    # with nothing measured it probes a guess while the receipt reads
+    # as if the wall had been read. Degraded mode designs nothing
+    # novel: exactly one proposal at the arm's REGISTERED knob values,
+    # carrying a loud `design_degraded` reason naming the unmeasured
+    # ground, so the cycle still exercises the base arm while every
+    # reader of the proposal can see the designer refused to invent.
+    degraded_reasons: list[str] = []
+    frontier = bundle.get("frontier_shape") or {}
+    if frontier.get("certainty") != "confirmed_by_receipt":
+        degraded_reasons.append(
+            "frontier_shape certainty is "
+            f"{frontier.get('certainty')!r}, not confirmed_by_receipt: "
+            "the wall's key-axis shape was never measured, so no novel "
+            "knob point is designed against it")
+    if pin_flags and span is None:
+        degraded_reasons.append(
+            "cell_rate_history yields no measurable span: the "
+            "pin-secs ladder is derived from the wall's own trailing "
+            "window and the old base_pin/60.0 fallback substituted an "
+            "unmeasured default; refusing to design from it")
+    if degraded_reasons:
+        base_knobs = dict(arm.knobs)
+        if mode is not None:
+            base_knobs[MODE_KEY] = mode
+        return [{
+            "kind": "knob",
+            "arm_index": arm_index,
+            "knobs": base_knobs,
+            "wall_class_addressed": wall_class,
+            "why_tried_arms_dont_fit": (
+                f"{arm.name} is the highest-ranked registered arm for "
+                f"{wall_class} on {wall_id}'s bundle; proposal 0 is the "
+                f"arm's registered base knobs -- design degraded, see "
+                f"design_degraded."),
+            "patch": None,
+            "tests_added": [],
+            "inertness_mirror": arm.inertness_test,
+            "gate": {
+                "stage1": "activity_counter FIRED, n_obs>0",
+                "stage2": dict(stage2),
+                "stage3": ["frontier>prior_best replay-verified"],
+            },
+            "kill": ["throughput cost >40%", "archive >3x cells with no "
+                     "frontier motion", "counter INERT"],
+            "budget": dict(budget),
+            "tier3_sentence": None,
+            "is_null": False,
+            "design_degraded": degraded_reasons,
+        }]
 
     proposals: list[dict] = []
     # Deterministic knob ladder: base value, then one step down and one
     # step up, each clamped well under `max_secs` so no seeded proposal
-    # trips the budget refuter check on its own.
+    # trips the budget refuter check on its own. The ladder is DEDUPED
+    # on the full knob mapping: an arm with no secondary knob (the
+    # registry's own `gate_opener`, knobs={}) has a one-point knob
+    # space, and emitting the same point k times produced k identical
+    # proposals the refuter passed one after another -- each piloted,
+    # each failing identically, a literal repeat of the same trial
+    # under the same name, which spec Section 3's "never silently
+    # retried under a new name" forbids a fortiori under the same one.
+    # K collapses to the knob space's actual size, and the caller
+    # counts what came back.
     ladder_fracs = (1.0, 0.5, 1.5)
+    seen_knobs: list[dict] = []
     for i in range(k):
         frac = ladder_fracs[i % len(ladder_fracs)]
         knobs = dict(arm.knobs)
-        knobs[MODE_KEY] = {
-            "ortho": "up", "lock": "survival", "gate_opener": "enumerate",
-        }.get(arm.name, "on")
+        knobs[MODE_KEY] = mode
         if pin_flags:
-            candidate = (span if span is not None else base_pin) or 60.0
+            # 2026-12-17 (F12): the ladder is only reachable when the
+            # span was measured (an absent span returns the degraded
+            # base proposal above), so the old
+            # `(span if span is not None else base_pin) or 60.0` -- the
+            # silent unmeasured-default substitution -- is gone; the
+            # pin value is the measured span, or the ladder does not
+            # run.
+            candidate = span
             pin_val = max(15.0, min(candidate * frac, max_secs * 0.5))
             knobs[pin_flags[0]] = round(pin_val, 1)
+
+        if any(knobs == prior for prior in seen_knobs):
+            continue
+        seen_knobs.append(knobs)
 
         proposals.append({
             "kind": "knob",
@@ -363,7 +483,7 @@ def design_proposals(bundle: Mapping[str, Any], arm, arm_index: int,
             "wall_class_addressed": wall_class,
             "why_tried_arms_dont_fit": (
                 f"{arm.name} is the highest-ranked registered arm for "
-                f"{wall_class} on {wall_id}'s bundle; proposal {i} "
+                f"{wall_class} on {wall_id}'s bundle; proposal {len(proposals)} "
                 f"re-parameterizes its pin-secs knob from the wall's own "
                 f"cell_rate_history window span rather than re-using the "
                 f"registry default unmodified."
@@ -394,47 +514,14 @@ def _purity_violation(proposal: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
-#: Tolerance on a shared secondary numeric knob for two knob vectors to
-#: count as the same point in knob space (the designer is a
-#: deterministic table lookup, so a genuine repeat lands on the exact
-#: same value; this only absorbs float round-trip noise).
-_REDUNDANCY_TOLERANCE = 1e-6
-
-
-def _knob_space_distance(a_knobs: Mapping[str, Any],
-                          b_knobs: Mapping[str, Any]) -> Optional[float]:
-    """Distance between two knob vectors on the axes both actually
-    record (spec Section 3: "knob-space distance to arms_tried", not a
-    label match on `mode` alone). ``None`` means "not comparable / not
-    established as the same point":
-
-    - different ``mode`` -> ``None`` (a different arm setting entirely,
-      not a matter of degree).
-    - same ``mode`` and at least one shared secondary numeric knob ->
-      the max absolute difference over the knobs both sides specify.
-    - same ``mode``, no secondary knob shared -> ``0.0`` (the same
-      point) only if NEITHER side records any other knob either (an
-      arm with no secondary knob, like the registry's `gate_opener`
-      entry, has nothing else to vary); if either side has secondary
-      knobs the other lacks, ``None`` -- a coarse arm-level history
-      entry that recorded only `mode` (e.g. the seeded ortho
-      `CLAIMS.md:223-242` trial, ``knobs={"mode": "up"}``) is not
-      evidence any particular pin-secs/bias/band point was tried, so a
-      knob proposal that varies those must not be treated as the same
-      point merely because its primary label matches.
-    """
-    if a_knobs.get(MODE_KEY) != b_knobs.get(MODE_KEY):
-        return None
-    a_secondary = {k: v for k, v in a_knobs.items() if k != MODE_KEY}
-    b_secondary = {k: v for k, v in b_knobs.items() if k != MODE_KEY}
-    shared = [k for k in a_secondary if k in b_secondary
-              and isinstance(a_secondary[k], (int, float))
-              and isinstance(b_secondary[k], (int, float))]
-    if not shared:
-        if a_secondary or b_secondary:
-            return None
-        return 0.0
-    return max(abs(a_secondary[k] - b_secondary[k]) for k in shared)
+# 2026-12-17 (F11): the knob-space comparison (`_knob_space_distance`)
+# and its tolerance (`_REDUNDANCY_TOLERANCE`) moved to
+# src/forge/registry.py and are imported back above, so the selector's
+# `_knob_matches` and this module's redundancy check read ONE
+# definition -- this module had the distance semantics while
+# registry._knob_matches still said same-mode = same trial, two
+# opinions of one judgment in one tree. Both names remain importable
+# from this module unchanged.
 
 
 def _redundancy_violation(proposal: Mapping[str, Any],

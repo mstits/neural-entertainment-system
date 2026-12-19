@@ -80,8 +80,19 @@ action_space:
   - ["left"]
 
 curriculum:
-  stages:
-    - name: stage_1
-      levels: ["1-2"]
-      advance_threshold: 0.5
-      min_episodes: 200
+  # 2026-12-17: this block previously lived in the `curriculum.stages`
+  # list format, which NO reader parsed -- Trainer._build_curriculum_stages
+  # reads only `stage_N` keys (plus `top_k_gate`), so the run silently
+  # used the default stage's hardcoded 0.8/50 advance gate and
+  # `full_game` routing. Converted 2026-12-17 to the consumed format so
+  # the declared per-stage level routing actually applies (future runs
+  # may legitimately differ from banked ones, which ran the fallback).
+  # NOTE the reader still hardcodes advance_threshold=0.8 /
+  # min_episodes=50 per stage: the 0.5/200 values below are carried as
+  # declared intent but no reader consumes stage-level thresholds yet
+  # (changing that is a trainer.py change, out of scope here).
+  stage_1:
+    name: stage_1
+    levels: ["1-2"]
+    advance_threshold: 0.5
+    min_episodes: 200

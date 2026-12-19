@@ -73,9 +73,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/training/trainer.py",
      'if "mario" in str(self.game_profile.get("name", "")).lower():'):
         "selects SMB checkpoint/curriculum handling",
-    ("src/training/exploration_controller.py",
-     '_is_mario = "mario" in str(t.game_profile.get("name", "")).lower()'):
-        "selects max_x go-explore scoring for SMB",
+    # 2026-12-18: the `_is_mario` entry below was removed -- the score:auto
+    # dispatch now keys on reward_id (exploration_controller.py), so the
+    # name-substring line no longer exists. The inventory shrinks by design.
     ("src/gui/main_window.py",
      'is_smb = "mario" in str(prof.get("name", "")).lower()'):
         "GUI-only: shows SMB-specific controls",

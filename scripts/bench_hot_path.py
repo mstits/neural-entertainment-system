@@ -49,6 +49,7 @@ from src.emulation.frame_utils import FrameStacker
 from src.models.policy_network import PolicyNetwork, get_best_device
 from src.training.depth_tracker import DepthTracker
 from src.training.narrator import Narrator
+from src.training.profile_utils import action_space_to_bitmasks
 from scripts.bench_stats import format_summary, summarize_reps
 from src.utils import box_lock
 from src.utils.reward_functions import build_reward_function
@@ -62,6 +63,7 @@ BUCKET_NAMES = (
     "depth_tracker",
     "audio_drain",
 )
+WALL_KEY = "wall"
 
 
 def _now_ms() -> float:
@@ -136,6 +138,16 @@ def main() -> int:
     for i, (frame, pp, _ram, _done) in enumerate(init):
         stackers[i].reset(frame, pp)
 
+    # Warm up MPS (the first forward compiles kernels, as in
+    # bench_async_pipeline.py) so the first timed forward isn't paying
+    # one-time JIT/compile cost.
+    _warm_obs = torch.zeros((args.workers, 4, 84, 84), dtype=torch.uint8)
+    with torch.no_grad():
+        _warm_t = _warm_obs.to(device).float().div_(255.0)
+        _ = net(_warm_t).argmax(dim=1).cpu().numpy()
+    if device == "mps":
+        torch.mps.synchronize()
+
     runs = [
         run_once(pool, net, rewards, stackers, narrator, depth, device,
                  action_space, args.workers, args.steps)
@@ -148,7 +160,8 @@ def main() -> int:
 def run_once(pool, net, rewards, stackers, narrator, depth, device,
              action_space, workers: int, steps: int) -> dict:
     """One pass of the step loop. Returns the ms spent in each layer,
-    keyed by BUCKET_NAMES."""
+    keyed by BUCKET_NAMES, plus WALL_KEY, the wall time of the whole
+    loop including the untimed glue between the layers."""
     num_actions = len(action_space)
     buckets: dict[str, float] = {name: 0.0 for name in BUCKET_NAMES}
 
@@ -160,13 +173,14 @@ def run_once(pool, net, rewards, stackers, narrator, depth, device,
         r.reset()
     prev_breakdown = [dict(r.breakdown) for r in rewards]
 
+    # The trainer's own action-index to NES bitmask table.
+    bitmask_table = action_space_to_bitmasks(action_space)
+
+    t_wall_start = time.perf_counter()
     for step_idx in range(steps):
         # --- Pool.step_all -----------------------------------------
         action_idx = action_cycle[step_idx % num_actions]
-        bitmask = 0
-        for b in action_space[int(action_idx)]:
-            # Quick map: we don't care about exact buttons here.
-            bitmask = int(action_idx) & 0xFF
+        bitmask = bitmask_table[int(action_idx)]
         actions = [bitmask] * workers
         t = _now_ms()
         results = pool.step_all(actions)
@@ -216,18 +230,22 @@ def run_once(pool, net, rewards, stackers, narrator, depth, device,
             _ = pool.drain_audio(i)
         buckets["audio_drain"] += _now_ms() - t
 
+    buckets[WALL_KEY] = (time.perf_counter() - t_wall_start) * 1000.0
     return buckets
 
 
 def report_hot_path(runs: list, steps: int, workers: int,
                     init_dt: float = 0.0) -> dict:
     """Print the per-layer table from a list of run_once results and
-    return {layer: summary} plus a "TOTAL" summary. Percentages are of
-    the mean total; the interval line under each row is the layer's
+    return {layer: summary} plus "TOTAL" (the timed layers) and, when the
+    runs carry it, WALL_KEY. Percentages are of the mean total; the interval line under each row is the layer's
     own 95 percent interval across reps."""
-    names = list(runs[0].keys())
+    names = [k for k in runs[0] if k != WALL_KEY]
     summaries = {name: summarize_reps([r[name] for r in runs]) for name in names}
-    totals = [sum(r.values()) for r in runs]
+    totals = [sum(r[name] for name in names) for r in runs]
+    # Throughput is over the wall time of the loop: the untimed glue
+    # between layers is real per-step cost.
+    walls = [r.get(WALL_KEY, total) for r, total in zip(runs, totals)]
     summaries["TOTAL"] = summarize_reps(totals)
     mean_total = summaries["TOTAL"]["mean"]
     n = len(runs)
@@ -245,10 +263,12 @@ def report_hot_path(runs: list, steps: int, workers: int,
     tot = summaries["TOTAL"]
     print(f"{'TOTAL':22}{tot['mean']:12.1f}{100.0:12.1f}{tot['mean'] / steps:12.3f}{tot['sd']:10.1f}")
     print(f"{'':22}{format_summary(tot, 'ms')}")
+    summaries[WALL_KEY] = summarize_reps(walls)
+    print(f"{'WALL (incl. glue)':22}{summaries[WALL_KEY]['mean']:12.1f}")
     print(f"{'pool.reset_all (init)':22}{init_dt:12.1f}")
     print()
     worker_steps = workers * steps
-    sps = summarize_reps([worker_steps / (t / 1000.0) for t in totals])
+    sps = summarize_reps([worker_steps / (t / 1000.0) for t in walls])
     print(f"worker-steps: {worker_steps} per rep, reps: {n}")
     print(f"sps (total/wall): {format_summary(sps, 'sps', 0)}")
     summaries["sps"] = sps

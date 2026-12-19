@@ -69,7 +69,6 @@ class RustPool:
         frame_skip: int = 4,
         env_spec: str = "nes_core:NESEnvironment",
         start_state_path: Optional[str] = None,
-        seed: Optional[int] = None,
     ) -> None:
         if not env_spec.startswith("nes_core"):
             raise ValueError(
@@ -96,7 +95,6 @@ class RustPool:
         self.start_state_path = start_state_path
         self.env_spec = env_spec
         self._inner: Optional[nes_core.Pool] = None
-        self._seed = seed
         # Workers whose audio output is currently enabled. Only these
         # get a per-step drain_audio call in _materialize; everyone
         # else's APU sample generation is off in Rust (Worker::new
@@ -177,7 +175,14 @@ class RustPool:
             return 0
         try:
             return int(self._inner.num_dead)
-        except Exception:
+        except AttributeError:
+            # Older nes_core build without the property -- report 0 so a
+            # stale install doesn't crash over a missing metric
+            # (mirrors peek_max_x_per_worker's stale-build handling).
+            # Any OTHER error (the Rust getter itself failing) must
+            # still raise: swallowing it here would mute the
+            # persistently-re-panicking-worker signal this property
+            # exists to surface.
             return 0
 
     @property
@@ -235,9 +240,17 @@ class RustPool:
             # black until the next reset_all. Headless training never
             # ships full frames, so the cache stays empty and this is a
             # no-op on the hot path.
-            if frame.shape == _FRAME_SHAPE:
+            if frame.shape == _FRAME_SHAPE and not done:
                 self._last_frames[i] = frame
-            else:
+            if done:
+                # L7 (2026-12-17): a dead worker can ship a FULL-SHAPE
+                # all-zero frame (not only the (1,1,3)/0-length
+                # sentinel) -- e.g. the short-circuit zeroing path. That
+                # used to pass the shape check and overwrite the cached
+                # last live frame, so the spectator tile went black and
+                # STAYED black after death. Only cache frames from
+                # non-done workers; a done worker always gets its last
+                # live frame back (zero-copy) when one exists.
                 cached = self._last_frames.get(i)
                 if cached is not None:
                     frame = cached
@@ -336,9 +349,14 @@ class RustPool:
             # a stale install.
             pass
 
-    def save_worker_state(
-        self, worker_id: int, timeout: float = 5.0,
-    ) -> Optional[bytes]:
+    def save_worker_state(self, worker_id: int) -> Optional[bytes]:
+        # No timeout parameter: nes_core.Pool.save_worker_state takes
+        # only worker_id and runs sequentially on the calling thread, so
+        # no wall-clock bound is implementable over this API -- the old
+        # `timeout=5.0` default was dead and only advertised a guarantee
+        # that didn't exist. The Rust side wraps encode_state in
+        # catch_unwind (2026-12), so a panicking encode surfaces here as
+        # a catchable ValueError instead of a run-killing PanicException.
         if self._inner is None:
             return None
         blob = self._inner.save_worker_state(worker_id)

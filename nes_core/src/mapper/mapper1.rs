@@ -47,10 +47,14 @@ pub struct Mapper1 {
     /// True when interpreter/PPU-driven PRG reads in $8000-$FFFF may be
     /// served straight from `prg_asm_window` instead of recomputing the
     /// bank mapping on every read. The window is rebuilt with a `% len`
-    /// wrap (`rebuild_asm_window`) whereas the exact bank math wraps
-    /// `& (len - 1)` (`prg_rom_address`); the two are identical only for
+    /// wrap (`rebuild_asm_window`) whereas the exact bank math wraps at
+    /// 16 KB-bank granularity (`prg_rom_address`, bank-count modulo
+    /// since the 2026-12-17 F7 fix -- previously `& (len - 1)`); the two
+    /// are identical for any PRG that is a whole number of 16 KB banks
+    /// (0x4000 divides len), but the window stays gated to
     /// power-of-two PRG — every commercial MMC1 board (SxROM 32 KB…
-    /// 512 KB are all powers of two). Non-pow2 dumps set this `false`
+    /// 512 KB are all powers of two) -- because that is the configuration
+    /// the byte-identity tests cover. Non-pow2 dumps set this `false`
     /// and keep the exact bank math. Derived once from PRG length at
     /// construction (length is fixed for the mapper's lifetime), so it
     /// is not console state and is excluded from get_state/apply_state.
@@ -259,14 +263,33 @@ impl Mapper1 {
     }
 
     fn prg_rom_address(&self, bank: u8, address: u16) -> usize {
-        let raw = (bank as usize * PRG_ROM_BANK_SIZE as usize)
-            | (address as usize & (PRG_ROM_BANK_SIZE as usize - 1));
-        // Guard for carts whose prg_bank register can address beyond
-        // the actual prg_rom length (observed on MMC1 variants like
-        // Mega Man 2's 256 KB PRG — the software writes bank indices
-        // that extend past the on-cart ROM window). Mask instead of
-        // panicking on indexing.
-        raw & (self.cartridge.prg_rom.len().max(1) - 1)
+        // FIXED 2026-12-17 (F7 audit): wrap at 16 KB-bank granularity,
+        // not with a power-of-two byte mask. The old
+        // `raw & (len - 1)` silently aliases banks on non-pow2 dumps --
+        // e.g. a 48 KB dump masked with 0xBFFF, which has bit 14 CLEAR,
+        // so bank 1's base (0x4000) folded into bank 0 and bank 5
+        // wrapped to bank 0 -- reading the wrong bank's bytes instead of
+        // wrapping at the ROM boundary. Bank-count modulo keeps every
+        // pow2 dump BIT-IDENTICAL to the old masking: when len is a
+        // power of two and a multiple of 16 KB, `(bank * 0x4000 | off)
+        // & (len - 1)` reduces exactly to `(bank % (len / 0x4000)) *
+        // 0x4000 | off` because the offset bits sit below the mask (the
+        // exhaustive `prg_window_matches_bankmath_*` tests prove the
+        // equivalence end-to-end).
+        let bank_size = PRG_ROM_BANK_SIZE as usize;
+        let len = self.cartridge.prg_rom.len();
+        let num_banks = (len / bank_size).max(1);
+        let bank_index = (bank as usize) % num_banks;
+        let base = bank_index * bank_size;
+        let off = address as usize & (bank_size - 1);
+        // Safety branch for a truncated (< 16 KB) dump: the old mask
+        // guaranteed an in-bounds index; keep that panic-free without
+        // reintroducing the pow2 aliasing.
+        if base + bank_size <= len {
+            base | off
+        } else {
+            (base + off) % len.max(1)
+        }
     }
 
     fn chr_address(&self, address: u16) -> usize {
@@ -345,6 +368,41 @@ impl Mapper1 {
             self.cartridge.prg_rom[rom_addr]
         }
     }
+
+    /// 2026-12-17 audit: is this cartridge's CHR writable pattern-table
+    /// RAM? MMC1 boards exist in BOTH flavors -- CHR-ROM carts (Metroid,
+    /// Dragon Warrior, ...) must never take pattern-table writes, while
+    /// CHR-RAM carts (Zelda uploads its tileset through $2007 every
+    /// screen) must. The distinguishing fact is the iNES header's CHR
+    /// size, which `Cartridge::load` consumes and does not preserve:
+    /// a CHR-RAM cart is reconstructed there as exactly one 8 KB bank
+    /// (`chr_rom_size == 0` fallback, cartridge.rs), while any larger
+    /// CHR buffer can only be ROM from a dump. So the gate is:
+    /// writable ONLY in the loader's CHR-RAM shape (exactly 8 KB, one
+    /// bank).
+    ///
+    /// 2026-12-18 (open item #12 CLOSED): the residual hole -- an
+    /// exactly-8 KB CHR-ROM MMC1 dump, which the shape check alone
+    /// could not tell from the loader's CHR-RAM fallback -- is now
+    /// closed by `Cartridge::chr_is_ram`, set at load by the iNES
+    /// zero-CHR-size convention. The honest gate is the conjunction:
+    /// writable iff `chr_is_ram` AND the loader's CHR-RAM shape. The
+    /// shape half is kept as belt-and-suspenders (it also denies writes
+    /// on any hand-built cart that sets `chr_is_ram` without an 8 KB
+    /// single-bank CHR buffer). Direction of failure on a cart with
+    /// neither property matches the mapper3 precedent: deny when
+    /// unsure, never corrupt ROM bytes.
+    ///
+    /// NOTE 2026-12-18: this is an INHERENT Mapper1 helper (used only by
+    /// `chr_write_byte` and the unit tests below) and must live in
+    /// `impl Mapper1`, not in `impl Mapper for Mapper1` -- a non-trait
+    /// method inside a trait impl block is E0407 and does not compile.
+    /// It was previously mis-placed in the trait impl.
+    fn chr_is_writable(&self) -> bool {
+        self.cartridge.chr_is_ram
+            && self.cartridge.chr.len() == 0x2000
+            && self.cartridge.chr_num_banks <= 1
+    }
 }
 
 impl Mapper for Mapper1 {
@@ -398,6 +456,32 @@ impl Mapper for Mapper1 {
         // write instead silently drops it — see
         // `restore_consecutive_write_tests` below and
         // docs/research/ASM_CPU_STATUS_2026-08-25.md.
+        //
+        // Why this filter is safe under the AArch64 ASM fast path
+        // (2026-12-17, F -- ASM fast-path audit; reasoning previously
+        // lived only in the audit notes):
+        //   1. ASM RMW handlers never produce the dummy-write +
+        //      real-write pair this filter exists to catch. The memory
+        //      RMW ops (INC/DEC/ASL/LSR/ROL/ROR abs + abs,X and the
+        //      SLO/RLA/SRE/RRA/DCP/ISC abs forms) either perform the
+        //      whole RMW inline against internal RAM with a single
+        //      store, or bail to the Rust fallback on any $2000+ /
+        //      $8000+ address (`L*_bail` → `Lasm_bail_rewind`) -- no
+        //      ASM handler ever issues two `Lmmio_write` calls for one
+        //      instruction, so consecutive mapper-register writes from
+        //      ASM are always distinct instructions.
+        //   2. `cur_cpu_cycle` stays pinned at 0 for an entire ASM
+        //      batch: `Mapper::set_cpu_cycle` is pushed only from
+        //      `Nes::tick` (nes.rs, "Push current CPU cycle to the
+        //      mapper"), and the ASM path in `Nes::step` returns before
+        //      the per-cycle loop ever runs. So even the
+        //      distinct-instructions case above can't trip the
+        //      consecutive-cycle test -- with `cur_cpu_cycle == 0`, the
+        //      predicate `0 == last.wrapping_add(1)` is false for every
+        //      reachable `last` (the `u64::MAX` sentinel case is
+        //      separately guarded above), and each ASM-issued register
+        //      write is honored exactly as a scalar-path write one or
+        //      more cycles later would be.
         if self.last_register_write_cycle != u64::MAX
             && self.cur_cpu_cycle == self.last_register_write_cycle.wrapping_add(1)
         {
@@ -460,6 +544,16 @@ impl Mapper for Mapper1 {
     }
 
     fn chr_write_byte(&mut self, address: u16, value: u8) {
+        // 2026-12-17 audit: this write used to land on
+        // `cartridge.chr[chr_addr]` UNCONDITIONALLY, so any pattern-table
+        // write on a CHR-ROM cart permanently corrupted ROM contents
+        // (reads back garbage for the rest of the run). Writes are now
+        // gated on `chr_is_writable` above; the window-coherence update
+        // below runs only when the write was actually taken, so the
+        // window and `cartridge.chr` can never disagree.
+        if !self.chr_is_writable() {
+            return;
+        }
         let chr_addr = self.chr_address(address);
         self.cartridge.chr[chr_addr] = value;
         // Keep the flat window coherent with CHR-RAM writes. Update
@@ -494,6 +588,16 @@ impl Mapper for Mapper1 {
     fn reset(&mut self) {
         self.shift = SHIFT_REGISTER_DEFAULT;
         self.regs = Regs::new();
+        // 2026-12-17 audit: `Regs::new()` selects control 0x0C, whose
+        // low bits name OneScreenLower -- but `mirroring()` reads
+        // `cartridge.mirroring`, which until now kept the stale header
+        // value until the game's next control write. `write_register`
+        // maintains `cartridge.mirroring` as the single mirror of the
+        // control register's low bits, so reset() syncs the same way
+        // Regs::new() implies. (The `control |= 0x0C` FixLastBank path
+        // in the shift-reset branch leaves bits 0-1 untouched and so
+        // needs no sync here.)
+        self.cartridge.mirroring = Mirroring::OneScreenLower;
         self.rebuild_asm_window();
         self.rebuild_chr_window();
     }
@@ -582,6 +686,13 @@ mod prg_window_tests {
             prg_rom_num_banks: prg_banks,
             prg_rom,
             chr_num_banks: (chr_len / 8192) as u8,
+            // 2026-12-18: the 8 KB shape is the loader's CHR-RAM fallback
+            // shape, so synthetic carts of that size behave as RAM (the
+            // write-coherence tests rely on it); larger sizes model
+            // CHR-ROM dumps and take `false`. The exactly-8 KB CHR-ROM
+            // residual-hole case is covered separately by flipping this
+            // bit in `chr_rom_shaped_8k_cart_ignores_pattern_table_writes`.
+            chr_is_ram: chr_len == 8192,
             // CHR bytes encode their containing 4 KB page (`page * 37`,
             // 37 coprime to 256) so a rebuild that copies from the wrong
             // page is caught: window and bank-math share the within-page
@@ -798,6 +909,133 @@ mod prg_window_tests {
         }
     }
 
+    /// 2026-12-17 audit: a CHR-ROM-shaped MMC1 cart (more than the
+    /// loader's single 8 KB CHR-RAM fallback bank) must IGNORE
+    /// pattern-table writes -- the old unconditional write corrupted ROM
+    /// contents permanently. The CHR-RAM shape (exactly 8 KB, one bank,
+    /// e.g. Zelda's tileset upload path) still writes and keeps the
+    /// window coherent (pinned above by chr_ram_write_keeps_window_
+    /// coherent).
+    #[test]
+    fn chr_rom_shaped_cart_ignores_pattern_table_writes() {
+        // 4 CHR banks = 32 KB -- can only be ROM from a dump.
+        let mut m = synth_mapper1(32 * 1024, 32 * 1024);
+        let before: Vec<u8> = m.cartridge.chr.clone();
+        m.regs.control = 0x10; // 4 KB mode, distinct pages
+        m.regs.chr_bank_0 = 1;
+        m.regs.chr_bank_1 = 2;
+        m.rebuild_chr_window();
+        for addr in (0x0000u16..0x2000).step_by(7) {
+            m.chr_write_byte(addr, 0xA5);
+        }
+        assert_eq!(
+            m.cartridge.chr, before,
+            "CHR-ROM cart bytes must be untouched by pattern-table writes"
+        );
+        // And the flat window must still match the untouched bank math.
+        for addr in 0x0000u16..0x2000 {
+            assert_eq!(
+                m.chr_window[addr as usize],
+                chr_bankmath(&m, addr),
+                "window diverged from bank math after ignored writes at ${:04X}",
+                addr
+            );
+        }
+    }
+
+    /// 2026-12-18 (open item #12): the residual hole the shape-only gate
+    /// could not close -- an EXACTLY-8 KB CHR-ROM MMC1 dump, byte-shape
+    /// identical to the loader's CHR-RAM fallback. `chr_is_ram` is the
+    /// distinguishing fact, so flip it false on an otherwise CHR-RAM-
+    /// shaped cart and the pattern-table writes must be ignored (the
+    /// mapper1.rs:898-style invariant, now at the shape that used to
+    /// slip through).
+    #[test]
+    fn chr_rom_shaped_8k_cart_ignores_pattern_table_writes() {
+        let mut m = synth_mapper1(32 * 1024, 8 * 1024);
+        // Same shape the loader mints for CHR-RAM -- but this dump
+        // DECLARES one CHR bank, so the loader set chr_is_ram = false.
+        m.cartridge.chr_is_ram = false;
+        assert!(!m.chr_is_writable());
+        let before: Vec<u8> = m.cartridge.chr.clone();
+        m.regs.control = 0x10; // 4 KB mode, distinct pages
+        m.regs.chr_bank_0 = 1;
+        m.regs.chr_bank_1 = 0;
+        m.rebuild_chr_window();
+        for addr in (0x0000u16..0x2000).step_by(7) {
+            m.chr_write_byte(addr, 0xA5);
+        }
+        assert_eq!(
+            m.cartridge.chr, before,
+            "an exactly-8KB CHR-ROM dump must be untouched by pattern-table writes"
+        );
+        for addr in 0x0000u16..0x2000 {
+            assert_eq!(
+                m.chr_window[addr as usize],
+                chr_bankmath(&m, addr),
+                "window diverged from bank math after ignored writes at ${:04X}",
+                addr
+            );
+        }
+    }
+
+    /// 2026-12-18 (open item #12): the loader's CHR-RAM shape (zero CHR
+    /// banks in the header, one 8 KB bank allocated) with `chr_is_ram`
+    /// true must still take pattern-table writes -- they persist into
+    /// `cartridge.chr` and read back through `chr_read_byte`, in both
+    /// 8 KB and 4 KB banking modes, with the flat window coherent.
+    #[test]
+    fn chr_ram_cart_writes_persist_and_read_back() {
+        let mut m = synth_mapper1(32 * 1024, 8 * 1024);
+        assert!(m.cartridge.chr_is_ram);
+        assert!(m.chr_is_writable());
+
+        // 8 KB mode: write and read back through the same address.
+        m.regs.control = 0x00;
+        m.regs.chr_bank_0 = 0;
+        m.rebuild_chr_window();
+        for addr in (0x0000u16..0x2000).step_by(13) {
+            let v = (addr ^ 0x5A) as u8;
+            m.chr_write_byte(addr, v);
+            assert_eq!(
+                m.chr_read_byte(addr),
+                v,
+                "CHR-RAM write at ${:04X} must read back in 8 KB mode",
+                addr
+            );
+            assert_eq!(
+                m.cartridge.chr[addr as usize], v,
+                "CHR-RAM write at ${:04X} must land in cartridge.chr",
+                addr
+            );
+        }
+
+        // 4 KB mode, banked: write through page 1, read back through it.
+        m.regs.control = 0x10;
+        m.regs.chr_bank_0 = 2;
+        m.regs.chr_bank_1 = 3;
+        m.rebuild_chr_window();
+        for addr in (0x0000u16..0x2000).step_by(37) {
+            let v = (addr.wrapping_mul(7) ^ 0x3C) as u8;
+            m.chr_write_byte(addr, v);
+            assert_eq!(
+                m.chr_read_byte(addr),
+                v,
+                "CHR-RAM write at ${:04X} must read back in 4 KB mode",
+                addr
+            );
+        }
+        // The window must agree with the bank math everywhere.
+        for addr in 0x0000u16..0x2000 {
+            assert_eq!(
+                m.chr_window[addr as usize],
+                chr_bankmath(&m, addr),
+                "window incoherent after CHR-RAM writes at ${:04X}",
+                addr
+            );
+        }
+    }
+
     #[test]
     #[cfg(not(feature = "mmc1_chr_dispatch_ab"))]
     fn chr_static_ptr_stable_across_bank_switch() {
@@ -811,6 +1049,65 @@ mod prg_window_tests {
         m.rebuild_chr_window();
         let p1 = m.chr_static_ptr().unwrap();
         assert_eq!(p0, p1, "CHR window pointer must be stable across rebuilds");
+    }
+
+    // ---- F7: non-pow2 PRG wraps at the ROM boundary, not via a pow2 mask ----
+
+    /// 48 KB dump (3 × 16 KB banks -- NOT a power of two). Every bank
+    /// selector in FixLastBank mode must resolve to the bank whose
+    /// bytes carry that bank's marker, wrapping modulo 3.
+    #[test]
+    fn non_pow2_48k_wraps_at_bank_granularity() {
+        let mut m = synth_mapper1(48 * 1024, 8 * 1024);
+        assert!(!m.prg_window_ok);
+        // FixLastBank (control bits 2-3 = 3): the $8000 window follows
+        // prg_bank verbatim. The audit's headline case: prg_bank = 2
+        // must read bank 2's bytes -- and the previously-broken shapes
+        // (bank 1, whose 0x4000 base the old 0xBFFF mask cleared into
+        // bank 0; bank 5, which masked to bank 0 instead of wrapping to
+        // bank 2) pin the modulo semantics too.
+        m.regs.control = 0x0C;
+        for prg_bank in [1u8, 2, 3, 4, 5] {
+            m.regs.prg_bank = prg_bank;
+            let want_bank = (prg_bank as usize) % 3;
+            let got = m.prg_peek_bankmath(0x8000);
+            assert_eq!(
+                got,
+                (want_bank as u8).wrapping_mul(37),
+                "48 KB dump, prg_bank={prg_bank}: $8000 must read 16 KB bank {want_bank}, \
+                 not the pow2-mask-aliased bank"
+            );
+            // Same bank shows through at the top of the 16 KB window.
+            assert_eq!(
+                m.prg_peek_bankmath(0xBFFF),
+                (want_bank as u8).wrapping_mul(37).wrapping_add(0xFF),
+                "48 KB dump, prg_bank={prg_bank}: $BFFF must stay inside bank {want_bank}"
+            );
+        }
+    }
+
+    /// Pow2 dumps must be BIT-IDENTICAL to the old `& (len - 1)`
+    /// masking. The exhaustive `prg_window_matches_bankmath_*` tests
+    /// already prove window == bankmath for pow2 sizes; this test pins
+    /// the bank math itself against the old mask formula for a 128 KB
+    /// dump so any future "simplification" back to a byte mask is
+    /// caught at the shape where the two diverge.
+    #[test]
+    fn pow2_bankmath_is_bit_identical_to_the_old_pow2_mask() {
+        let len = 128 * 1024;
+        let mut m = synth_mapper1(len, 8 * 1024);
+        for bank in 0u8..=255 {
+            for &addr in &[0x0000u16, 0x3FFE, 0x1234] {
+                let new = m.prg_rom_address(bank, addr);
+                let old = (bank as usize * PRG_ROM_BANK_SIZE as usize)
+                    | (addr as usize & (PRG_ROM_BANK_SIZE as usize - 1));
+                let old = old & (len - 1);
+                assert_eq!(
+                    new, old,
+                    "pow2 bank math diverged from the legacy mask at bank {bank} ${addr:04X}"
+                );
+            }
+        }
     }
 }
 
@@ -828,6 +1125,10 @@ mod restore_consecutive_write_tests {
             prg_rom: vec![0u8; 8 * PRG_ROM_BANK_SIZE as usize],
             chr_num_banks: 1,
             chr: vec![0u8; 8 * 1024],
+            // 2026-12-18: the loader's CHR-RAM fallback shape (8 KB,
+            // one bank) -- writable, matching the pre-#12 behavior these
+            // state-restore tests were minted under.
+            chr_is_ram: true,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

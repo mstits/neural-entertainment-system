@@ -11,10 +11,22 @@ Phi: the per-step term becomes
 which is zero (at gamma=1) unless this step sets a NEW episode peak, and a
 TRUE death charges -peak — the Grzes zero-terminal rule on the augmented
 potential, so any advance-retreat-advance-death episode telescopes to
-exactly zero net shaping. Stall/timeout cuts (the WAVE_LOST_K off-envelope
-cut) are TRUNCATIONS instead: no terminal charge, and the GAE sweep
-bootstraps V(s) rather than 0 (Pardo partial-episode bootstrapping —
-`batched_gae`'s ``trunc_buf``).
+exactly zero net shaping.
+
+TERMINAL CLASSIFICATION (reconciled 2026-12-17 -- this docstring used to
+say the lost-cut was a truncation, which the trainer's own repair note
+overturned): generic truncations -- an episode ended by a clock where the
+value bootstrap genuinely carries the future -- charge 0 via the
+``truncated`` flag and the GAE sweep bootstraps V(s) rather than 0
+(Pardo partial-episode bootstrapping -- ``batched_gae``'s ``trunc_buf``).
+Two shipped cuts are deliberately NOT that: the WAVE_LOST_K off-envelope
+cut is a TRUE terminal (the policy abandoned the envelope; the old
+charge-0 reading re-opened the climb-retreat-linger farm), and the
+backward-curriculum budget cut charges -peak too even though a clock set
+it (same farm one step later -- the trainer passes it unflagged BY
+ORDERING; its trunc_buf write, and the bootstrap the critic gets, sit
+after the wavefront block on purpose). Both are documented at their
+trainer sites.
 
 Helpers are pure so the telescoping property is unit-testable without the
 trainer loop; the trainer's inline wavefront block calls them per step.
@@ -61,8 +73,11 @@ def wave_terminal_charge(peak: float, *, is_clear: bool, truncated: bool) -> flo
     """Terminal shaping term under the monotone rule.
 
     Clears keep their banked peak increments (the completion bonus is the
-    reward); truncations charge nothing (the episode did not end — the
-    value bootstrap carries it); true deaths refund the whole peak.
+    reward); generic truncations charge nothing (the episode did not end --
+    the value bootstrap carries it); true deaths refund the whole peak.
+    The trainer's budget cut and lost-cut arrive here UNflagged (charging
+    -peak like a death) by deliberate ordering -- see the module docstring
+    and the wavefront block in trainer.py.
     """
     if is_clear or truncated or peak <= 0.0:
         return 0.0

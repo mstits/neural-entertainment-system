@@ -95,8 +95,23 @@ impl Mapper for Mapper2 {
             let idx = (address & 0x1FFF) as usize % self.cartridge.prg_ram.len();
             self.cartridge.prg_ram[idx] = value;
         } else if address >= 0x8000 {
+            // FIXED 2026-12-17 (F9 audit): UxROM bank registers sit on
+            // the same data bus as the PRG ROM they select, so a write
+            // drives BOTH the register value and the ROM byte at the
+            // addressed location onto the bus -- hardware latches the
+            // AND of the two. The emulated write previously took the
+            // written value alone, which makes read-modify-write-style
+            // banking (`INC $8000`) select the wrong bank vs hardware.
+            // Every config-receipted mapper-2 game writes a PRECOMPUTED
+            // bank value through a plain STA (no RMW), and each written
+            // value ANDed with the ROM byte under it equals itself --
+            // audited, so no receipted path changes; the conflict only
+            // becomes visible for RMW-style banking, which is exactly
+            // what hardware does.
+            let conflict_byte = self.read_prg_rom(address);
+            let effective = value & conflict_byte;
             self.switchable_bank =
-                ((value as usize) % (self.cartridge.prg_rom_num_banks) as usize) as u8;
+                ((effective as usize) % (self.cartridge.prg_rom_num_banks) as usize) as u8;
             self.rebuild_asm_window();
         }
     }
@@ -165,6 +180,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -173,8 +189,14 @@ mod tests {
     }
 
     // Stamp byte 0 of every 16 KB PRG bank with a distinct marker.
+    // F9 (2026-12-17): the rest of the ROM is filled with 0xFF so a
+    // bank-register write through any non-marker address is
+    // conflict-free (effective = value & 0xFF == value) -- the same
+    // discipline the receipted games use. Tests that want to observe
+    // the conflict itself write at $8000, where the marker byte sits.
     fn stamp_prg_banks(cart: &mut Cartridge) {
         let bank_size = 16 * 1024;
+        cart.prg_rom.iter_mut().for_each(|b| *b = 0xFF);
         for b in 0..cart.prg_rom_num_banks as usize {
             cart.prg_rom[b * bank_size] = 0xB0 + b as u8;
         }
@@ -186,9 +208,11 @@ mod tests {
         let mut cart = test_cart(8, 1);
         stamp_prg_banks(&mut cart);
         let mut m = Mapper2::new(cart);
-        m.prg_write_byte(0x8000, 3);
+        // register writes go through $8001, where the 0xFF fill makes the
+        // F9 bus conflict a no-op (same discipline as the receipted games)
+        m.prg_write_byte(0x8001, 3);
         assert_eq!(m.prg_read_byte(0x8000), 0xB3);
-        m.prg_write_byte(0x8000, 5);
+        m.prg_write_byte(0x8001, 5);
         assert_eq!(m.prg_read_byte(0x8000), 0xB5);
     }
 
@@ -199,9 +223,9 @@ mod tests {
         stamp_prg_banks(&mut cart);
         let mut m = Mapper2::new(cart);
         // last bank is index 7 => marker 0xB7
-        m.prg_write_byte(0x8000, 0);
+        m.prg_write_byte(0x8001, 0);
         assert_eq!(m.prg_read_byte(0xC000), 0xB7);
-        m.prg_write_byte(0x8000, 4);
+        m.prg_write_byte(0x8001, 4);
         assert_eq!(m.prg_read_byte(0xC000), 0xB7);
     }
 
@@ -211,7 +235,7 @@ mod tests {
         let mut cart = test_cart(8, 1);
         stamp_prg_banks(&mut cart);
         let mut m = Mapper2::new(cart);
-        m.prg_write_byte(0x8000, 10);
+        m.prg_write_byte(0x8001, 10);
         assert_eq!(m.prg_read_byte(0x8000), 0xB2);
     }
 
@@ -219,9 +243,10 @@ mod tests {
     #[test]
     fn uxrom_offset_within_bank_preserved() {
         let mut cart = test_cart(8, 1);
+        stamp_prg_banks(&mut cart);
         cart.prg_rom[3 * 16 * 1024 + 0x100] = 0x7C;
         let mut m = Mapper2::new(cart);
-        m.prg_write_byte(0x8000, 3);
+        m.prg_write_byte(0x8001, 3);
         assert_eq!(m.prg_read_byte(0x8100), 0x7C);
     }
 
@@ -251,7 +276,7 @@ mod tests {
         let mut cart = test_cart(8, 1);
         stamp_prg_banks(&mut cart);
         let mut m = Mapper2::new(cart);
-        m.prg_write_byte(0x8000, 6);
+        m.prg_write_byte(0x8001, 6);
         assert_eq!(m.prg_read_byte(0x8000), 0xB6);
         m.reset();
         assert_eq!(m.prg_read_byte(0x8000), 0xB0);
@@ -263,11 +288,36 @@ mod tests {
         let mut cart = test_cart(8, 1);
         stamp_prg_banks(&mut cart);
         let mut m = Mapper2::new(cart);
-        m.prg_write_byte(0x8000, 4);
+        m.prg_write_byte(0x8001, 4);
         let snap = m.get_state();
-        m.prg_write_byte(0x8000, 1);
+        m.prg_write_byte(0x8001, 1);
         assert_eq!(m.prg_read_byte(0x8000), 0xB1);
         m.apply_state(&snap);
         assert_eq!(m.prg_read_byte(0x8000), 0xB4);
+    }
+
+    // F9 (audit 2026-12-17): the bank register write ANDs the data bus
+    // with the PRG ROM byte at the addressed location -- hardware bus
+    // conflict. $8000 = 0x05 over a ROM byte 0xFA latches 0x00.
+    #[test]
+    fn uxrom_bank_write_takes_bus_conflict_value() {
+        let mut cart = test_cart(8, 1);
+        stamp_prg_banks(&mut cart);
+        cart.prg_rom[0] = 0xFA; // byte physically at $8000 (bank 0)
+        let mut m = Mapper2::new(cart);
+        m.prg_write_byte(0x8000, 0x05);
+        // 0x05 & 0xFA == 0x00: bank 0 latched. $8000 now reads bank 0's
+        // overwritten byte 0xFA (bank 5 would have read its 0xB5 marker).
+        assert_eq!(m.switchable_bank, 0, "0x05 & 0xFA must latch bank 0");
+        assert_eq!(m.prg_read_byte(0x8000), 0xFA);
+        // A conflict-free write (value AND rom == value, e.g. rom 0xFF)
+        // still selects the written bank.
+        let mut cart2 = test_cart(8, 1);
+        stamp_prg_banks(&mut cart2);
+        cart2.prg_rom[0] = 0xFF; // conflict-free byte at the write address
+        let mut m2 = Mapper2::new(cart2);
+        m2.prg_write_byte(0x8000, 0x05);
+        assert_eq!(m2.switchable_bank, 5);
+        assert_eq!(m2.prg_read_byte(0x8000), 0xB5);
     }
 }

@@ -23,7 +23,7 @@ from scripts import gen_auto_configs as gac
 
 ROM_NAME = "Fake Game (USA).nes"
 STUB_NAME = "fake_game__usa_.yaml"
-HAND_EDIT = "motion: 0.5  # tuned by hand\n"
+HAND_EDIT = "motion_weight: 0.5  # tuned by hand\n"
 
 
 def _fake_rom_bytes() -> bytes:
@@ -52,7 +52,7 @@ def _run(monkeypatch, sweep, out_dir, *extra: str) -> int:
 
 def _hand_edit(out_dir) -> str:
     target = out_dir / STUB_NAME
-    edited = target.read_text().replace("motion: 0.05\n", HAND_EDIT)
+    edited = target.read_text().replace("motion_weight: 0.05\n", HAND_EDIT)
     assert edited != target.read_text(), "the edit must change the file"
     target.write_text(edited)
     return edited
@@ -63,7 +63,7 @@ def test_first_run_writes_the_stub(workspace, monkeypatch, capsys):
     assert _run(monkeypatch, sweep, out_dir) == 0
     target = out_dir / STUB_NAME
     assert target.exists()
-    assert "motion: 0.05" in target.read_text()
+    assert "motion_weight: 0.05" in target.read_text()
     assert "  wrote      1 stubs" in capsys.readouterr().out
 
 
@@ -112,7 +112,7 @@ def test_force_reverts_the_hand_edit(workspace, monkeypatch, capsys):
 
     text = (out_dir / STUB_NAME).read_text()
     assert HAND_EDIT not in text
-    assert "motion: 0.05\n" in text
+    assert "motion_weight: 0.05\n" in text
     out = capsys.readouterr().out
     assert "  kept       0 (hand-tuned" in out
     assert "  wrote      1 stubs" in out

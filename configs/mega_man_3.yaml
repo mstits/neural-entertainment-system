@@ -1,4 +1,15 @@
 name: "Mega Man 3 (USA)"
+# ============================================================================
+# UNSOUND-CONFIG (2026-12-17, external audit item 4). reward_id: mega_man
+# resolves to MegaManReward in nes_core/src/rewards.rs, whose address block
+# ($06C0 health, $06C1 boss meter, $00A8 lives) is MEGA MAN 2's map --
+# self-declared PURITY: UNWITNESSED-EXTERNAL, and an empirical pass found
+# those bytes DEAD on Mega Man 1 (MM1 reportedly uses $006A/$00A6/$06C1).
+# This profile runs the Mega Man 3 ROM (Mega Man 3 (USA).nes), so health/boss/
+# progress shaping reads
+# WRONG-ROM bytes here. Do NOT back any claim from this profile until it is
+# re-onboarded for its own ROM (measured addresses -- no invented ones).
+# ============================================================================
 # UNAUDITED INHERITANCE: MegaManReward was authored against Mega Man 1.
 # Never verified on MM3. Preserves today's behaviour.
 reward_id: mega_man

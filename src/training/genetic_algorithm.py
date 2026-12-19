@@ -365,10 +365,28 @@ class GeneticAlgorithm:
         """Return the fittest genome in the current population."""
         return max(self.population, key=lambda g: g.fitness)
 
-    def save_checkpoint(self, path: str) -> None:
-        """Pickle the entire population to disk."""
-        torch.save({
+    def save_checkpoint(
+        self, path: str, extra_state: Optional[dict] = None,
+    ) -> None:
+        """Pickle the entire population to disk.
+
+        `extra_state` (optional) merges trainer-owned resume state --
+        RNG streams, the shared Adam's state_dict, the RND module's
+        state_dict -- into the payload under `trainer_state`. F4
+        (2026-12-17): without it a GA resume silently reseeded every
+        stochastic stream (python/numpy/torch -- `_capture_rng_state`'s
+        whole raison d'être) and dropped the optimizer moments and the
+        RND novelty memory, so "resume" restarted the learning state
+        while the population weights carried on. The vanilla path's
+        CheckpointManager.save_iter has persisted all three since its
+        own fix; the GA save is now held to the same contract."""
+        payload = {
             "generation": self.generation,
+            # Format marker (2026-12-17 audit): lets a future loader
+            # refuse a payload it can't fully interpret instead of
+            # loading it partially. `load_checkpoint` tolerates its
+            # absence (legacy checkpoints).
+            "format_version": 1,
             "population": [
                 {
                     "genome_id": g.genome_id,
@@ -397,13 +415,33 @@ class GeneticAlgorithm:
             "best_fitness_seen": float(self._best_fitness_seen)
                 if self._best_fitness_seen != float("-inf") else None,
             "gens_since_improvement": int(self._gens_since_improvement),
-        }, path)
+        }
+        if extra_state:
+            payload["trainer_state"] = dict(extra_state)
+        torch.save(payload, path)
 
-    def load_checkpoint(self, path: str) -> None:
-        """Restore population from disk."""
+    def load_checkpoint(self, path: str) -> dict:
+        """Restore population from disk.
+
+        Returns the full checkpoint payload dict so the caller (the
+        trainer's GA resume block) can consume trainer-owned extras
+        (`trainer_state`: RNG streams / optimizer / RND) that this
+        class deliberately does not interpret. Pre-2026-12-17 callers
+        that ignored the return value are unaffected."""
         # weights_only=False required because the checkpoint stores a dict
         # with nested state_dicts; torch>=2.6 defaults it to True and rejects.
         data = torch.load(path, map_location="cpu", weights_only=False)
+        # Format-version gate (2026-12-17 audit): absent = legacy
+        # unversioned checkpoint, accepted as always; present and newer
+        # than this loader supports → ValueError naming the file and the
+        # supported version, BEFORE any GA state is mutated.
+        fmt = data.get("format_version")
+        if fmt is not None and int(fmt) > 1:
+            raise ValueError(
+                f"checkpoint {path} was written with format_version "
+                f"{int(fmt)}; this loader supports version 1 and older "
+                f"unversioned payloads"
+            )
         self.generation = data["generation"]
         self._next_genome_id = data["next_genome_id"]
         # Restore the namer's progress through the cycle counter (see
@@ -428,3 +466,4 @@ class GeneticAlgorithm:
             )
             for g in data["population"]
         ]
+        return data

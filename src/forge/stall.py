@@ -73,7 +73,13 @@ MIN_MEMBER_ELAPSED_S = 3600
 
 
 def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
+    # 2026-12-17 (F7): this was naive LOCAL time -- the only clock in
+    # the forge that was not UTC -- so a stall verdict's ``t`` sat an
+    # hour off every cycle receipt's ``written`` (loop.py's ``_now_iso``
+    # reads gmtime), and neither carried a zone suffix to even show the
+    # disagreement. Both now read UTC and say so explicitly; a verdict
+    # and the receipt it cites are comparable again.
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
 
 
 def load_wall_manifest(wall_id: str, repo: Path = REPO) -> dict:

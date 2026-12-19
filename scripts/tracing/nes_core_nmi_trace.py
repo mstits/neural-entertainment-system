@@ -45,7 +45,7 @@ def main():
                       f"ppu_sl={st_before[2]} ppu_slc={st_before[3]}")
                 nmi_seen_this_frame = True
 
-        # Detect frame boundary. $11/$84/$70/$657 are read only for this
+        # Detect frame boundary. $11/$84/$70 are read only for this
         # fidelity trace (cross-checking our CPU/PPU/NMI timing against
         # nes-py on this specific ROM) — never for reward or win logic.
         # $84/$70 are quarantined as TRAINING semantics in
@@ -55,8 +55,7 @@ def main():
             ram = env.get_ram_range(0, 0x800)
             print(f"f{frame_index}: FRAME_END cpu={st_after[4]} "
                   f"$06={ram[0x06]:02X} $11={ram[0x11]:02X} "
-                  f"$84={ram[0x84]:02X} $70={ram[0x70]:02X} "
-                  f"$657={ram[0x657]:02X}")
+                  f"$84={ram[0x84]:02X} $70={ram[0x70]:02X}")
             prev_ppu_frame = st_after[1]
             frame_index += 1
             nmi_seen_this_frame = False

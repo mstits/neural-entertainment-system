@@ -113,6 +113,14 @@ launcher control-panel: box-free
 scoreboard:
 	. .venv/bin/activate && python scripts/scoreboard.py
 
+# T1 diagnosis dispatch (DIAGNOSIS_DISPATCH_T1_2026-12-17.md): print the
+# agent-ready brief for a stalled run. `make diagnose RUN=runs/<dir>`
+# builds the bundle on the spot; an existing bundle JSON from
+# --diagnose-bundle-dir can be passed with BUNDLE= instead.
+.PHONY: diagnose
+diagnose:
+	. .venv/bin/activate && python scripts/diagnose_stall.py $(if $(BUNDLE),--bundle $(BUNDLE),--run $(RUN))
+
 # One heavy job on this box at a time. The lock lives outside every
 # checkout (NES_BOX_LOCK, else ~/.local/state/nes/box.lock), so a suite
 # or a build started in a scratch clone sees the registered run holding

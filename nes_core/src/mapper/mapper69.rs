@@ -1,4 +1,5 @@
 use crate::cartridge::{self, Cartridge, Mirroring};
+use crate::mapper::sunsoft5b::Sunsoft5bAudio;
 use crate::mapper::{self, Mapper};
 
 use serde_derive::{Deserialize, Serialize};
@@ -9,7 +10,15 @@ use serde_derive::{Deserialize, Serialize};
 // We approximate per-CPU-cycle decrement by stepping the counter once
 // per `on_scanline_tick` (≈114 CPU cycles). Good enough for every game
 // that uses FME-7 IRQ for scanline-timed raster effects; tight-timing
-// games get minor jitter. Sunsoft 5B extra audio is currently muted.
+// games get minor jitter.
+//
+// 2026-12-18 (design §2.2): the Sunsoft 5B AY-3-8910-class audio is
+// wired up -- `$C000` is the register index latch, `$E000` the data
+// write, synthesized per CPU cycle in `sunsoft5b.rs`. Reads of
+// `$E000-$FFFF` intentionally still return the fixed PRG bank (the
+// data port is write-only for now -- design risk #3: no readback until
+// a catalog ROM demonstrably reads it; the old silent build also
+// returned ROM here, so behavior is unchanged).
 const PRG_BANK: usize = 0x2000; // 8 KB
 const CHR_BANK: usize = 0x0400; // 1 KB
 
@@ -26,6 +35,8 @@ pub struct Mapper69 {
     irq_counter_enabled: bool,
     irq_counter: u16,
     irq_pending: bool,
+    // Sunsoft 5B AY-3-8910-class audio (2026-12-18, design §2.2).
+    audio: Sunsoft5bAudio,
     // Flat $8000-$FFFF view for the ASM fast path.
     prg_asm_window: Vec<u8>,
 }
@@ -41,6 +52,12 @@ pub struct State {
     pub irq_counter_enabled: bool,
     pub irq_counter: u16,
     pub irq_pending: bool,
+    /// Expansion-audio state. Skipped here and carried in
+    /// `mapper::StateExt`, because a field written in this positional
+    /// struct would break every blob minted before it existed. A blob
+    /// without the trailer restores a silent chip.
+    #[serde(skip)]
+    pub audio: Sunsoft5bAudio,
 }
 
 impl Mapper69 {
@@ -55,6 +72,7 @@ impl Mapper69 {
             irq_counter_enabled: false,
             irq_counter: 0,
             irq_pending: false,
+            audio: Sunsoft5bAudio::new(),
             prg_asm_window: vec![0u8; 32 * 1024],
         };
         m.rebuild_asm_window();
@@ -182,10 +200,16 @@ impl Mapper for Mapper69 {
                 _ => {}
             },
             0xC000..=0xDFFF => {
-                // Sunsoft 5B audio command register — muted for now.
+                // 2026-12-18 (design §2.2): Sunsoft 5B register index
+                // latch (low 4 bits select AY register 0-15).
+                self.audio.write_index(value);
             }
             0xE000..=0xFFFF => {
-                // Sunsoft 5B audio data register — muted.
+                // 2026-12-18 (design §2.2): Sunsoft 5B data write to
+                // the latched register. No readback on $E000 (design
+                // risk #3 -- shipped write-only first); reads of this
+                // range fall through to the fixed PRG bank above.
+                self.audio.write_data(value);
             }
             _ => {}
         }
@@ -220,6 +244,9 @@ impl Mapper for Mapper69 {
         self.irq_counter_enabled = false;
         self.irq_counter = 0;
         self.irq_pending = false;
+        // The 5B audio state is deliberately NOT reset here: a mapper
+        // reset is a console RESET, not a power cycle, and the cartridge
+        // audio keeps its registers (same treatment as VRC6's).
         self.cartridge.mirroring = self.cartridge.default_mirroring;
         self.rebuild_asm_window();
     }
@@ -237,6 +264,17 @@ impl Mapper for Mapper69 {
 
     fn irq_pending(&self) -> bool {
         self.irq_pending
+    }
+
+    // 2026-12-18 (design §2.2/§3.1): per-CPU-cycle synthesis tick and
+    // linear post-gain mix, forwarded to the chip exactly like VRC6
+    // (vrc6.rs:371-377).
+    fn tick_audio(&mut self) {
+        self.audio.tick_cpu_cycle();
+    }
+
+    fn audio_mix(&self) -> f32 {
+        self.audio.mix()
     }
 
     fn prg_asm_ptr(&self) -> Option<*const u8> {
@@ -259,6 +297,7 @@ impl Mapper for Mapper69 {
             irq_counter_enabled: self.irq_counter_enabled,
             irq_counter: self.irq_counter,
             irq_pending: self.irq_pending,
+            audio: self.audio.clone(),
         })
     }
 
@@ -274,6 +313,7 @@ impl Mapper for Mapper69 {
                 self.irq_counter_enabled = state.irq_counter_enabled;
                 self.irq_counter = state.irq_counter;
                 self.irq_pending = state.irq_pending;
+                self.audio = state.audio.clone();
                 self.rebuild_asm_window();
             }
             _ => panic!("Invalid mapper state enum variant in apply_state"),
@@ -295,6 +335,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k_banks as usize * 16 * 1024],
             chr_num_banks: chr_8k_banks,
             chr: vec![0u8; chr_8k_banks as usize * 8 * 1024],
+            chr_is_ram: chr_8k_banks == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -490,7 +531,11 @@ mod tests {
         assert!(!m.irq_pending());
     }
 
-    // Bank plus IRQ counter state survive a get_state/apply_state cycle.
+    // Bank, IRQ counter, and Sunsoft 5B audio state survive a
+    // get_state/apply_state cycle. 2026-12-18 (design §4/§5.3):
+    // extended to cover the appended audio field -- register file,
+    // counters, LFSR and envelope all ride along, and the index latch
+    // is restored so a post-restore data write lands correctly.
     #[test]
     fn state_round_trip() {
         let mut m = Mapper69::new(stamped_cart(4, 2));
@@ -498,15 +543,44 @@ mod tests {
         set_reg(&mut m, 0, 5); // CHR slot 0 -> bank 5
         set_reg(&mut m, 14, 0x34);
         set_reg(&mut m, 15, 0x12); // counter = 0x1234
+        // Program the 5B through the real port path: tone and noise
+        // both disabled for channel A → constant DC output at the
+        // fixed level (the AY pass-through mode).
+        m.prg_write_byte(0xC000, 7);
+        m.prg_write_byte(0xE000, 0x3F); // tone+noise disabled
+        m.prg_write_byte(0xC000, 8);
+        m.prg_write_byte(0xE000, 0x0F); // channel A fixed level 15
+        for _ in 0..100 {
+            m.tick_audio(); // advance prescale/counters/LFSR
+        }
         let snap = m.get_state();
+        let mix_at_snap = m.audio_mix();
+        assert!(mix_at_snap > 0.0);
+
+        // Mutate banking, IRQ, and the chip after the snapshot.
         set_reg(&mut m, 9, 0);
         set_reg(&mut m, 0, 0);
         set_reg(&mut m, 14, 0);
         set_reg(&mut m, 15, 0);
+        m.prg_write_byte(0xC000, 8);
+        m.prg_write_byte(0xE000, 0x00); // mute channel A
+        for _ in 0..37 {
+            m.tick_audio();
+        }
+        assert_eq!(m.audio_mix(), 0.0);
+
         m.apply_state(&snap);
         assert_eq!(m.prg_read_byte(0x8000), 2);
         assert_eq!(m.chr_read_byte(0x0000), 5);
         assert_eq!(irq_counter(&m), 0x1234);
+        // Audio restored: identical mix from the snapshotted chip.
+        assert_eq!(m.audio_mix(), mix_at_snap);
+        // The restored latch still points at register 8, so a data
+        // write lands on channel A's amplitude: 14 volume steps of 3 dB
+        // below the snapshot level.
+        m.prg_write_byte(0xE000, 0x01);
+        let mix_now = m.audio_mix();
+        assert!((mix_now / mix_at_snap - 10f32.powf(-42.0 / 20.0)).abs() < 1e-4);
     }
 
     // reset() clears banks and IRQ state and restores default mirroring.

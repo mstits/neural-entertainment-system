@@ -125,6 +125,14 @@ class SpectatorRenderer:
         self._next_render = [0.0] * self.n_tiles
         self._next_render_hero = 0.0
 
+        # 2026-12-18 (SP2): per-slot snapshot age. The producer pushes at
+        # ~15 snapshots/s/tile (live_solve_show._ingest_frames cadence); a
+        # slot whose newest snapshot is older than STALE_SNAPSHOT_S is being
+        # ANIMATED from frozen state -- dim it so a dead worker reads as
+        # dead instead of silently stepping a stale scene.
+        self.STALE_SNAPSHOT_S = 5.0
+        self._last_snap_t: list[Optional[float]] = [None] * self.n_tiles
+
         # Geometry.
         self.tw = self.NATIVE_W * self.tile_scale
         self.th = self.NATIVE_H * self.tile_scale
@@ -197,6 +205,7 @@ class SpectatorRenderer:
                 try:
                     env.load_state(pending[i])
                     self.restores += 1
+                    self._last_snap_t[i] = now   # fresh state landed here
                     self._next_render[i] = 0.0   # render ASAP post-restore
                 except Exception:
                     pass
@@ -214,6 +223,12 @@ class SpectatorRenderer:
                 buf = self._render_env(env, self.tile_scale)
             except Exception:
                 continue
+            # 2026-12-18 (SP2): no fresh snapshot within the stale window
+            # (or none ever) -- dim the tile instead of animating stale
+            # emulator state as if it were the worker's live picture.
+            last = self._last_snap_t[i]
+            if last is None or (now - last) > self.STALE_SNAPSHOT_S:
+                buf = buf // 3
             y0, x0 = self._slot_rect(i)
             self._composite[y0:y0 + self.th, x0:x0 + self.tw] = buf
             self.tile_frames += 1
@@ -277,6 +292,12 @@ class SpectatorThread(threading.Thread):
         self._latest: Optional[np.ndarray] = None
         self._llock = threading.Lock()
         self.stop = False
+        # 2026-12-18 (SP1): an unhandled raise in tick() used to kill this
+        # daemon thread silently and the window kept displaying the last
+        # composite forever, indistinguishable from a live swarm. The Qt
+        # side checks `dead` and shows a visible error state instead.
+        self.dead = False
+        self.dead_reason: Optional[str] = None
 
     def latest(self) -> Optional[np.ndarray]:
         with self._llock:
@@ -290,7 +311,14 @@ class SpectatorThread(threading.Thread):
             pass
         nxt = time.monotonic()
         while not self.stop:
-            comp = self.r.tick()
+            try:
+                comp = self.r.tick()
+            except Exception as e:
+                self.dead = True
+                self.dead_reason = f"{type(e).__name__}: {e}"
+                sys.stderr.write(
+                    f"[spectator] renderer thread died: {self.dead_reason}\n")
+                return   # one raise here will raise every tick; stop looping
             with self._llock:
                 self._latest = comp.copy()
             nxt += self.dt

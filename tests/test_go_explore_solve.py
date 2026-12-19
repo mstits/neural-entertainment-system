@@ -746,6 +746,48 @@ def test_solution_receipt_records_whether_the_clear_was_replay_verified(
     assert _dump_one_solution(tmp_path)["replay_verified"] is False
 
 
+def test_solution_receipt_names_the_quorum_modality_basis(tmp_path):
+    """2026-12-17 (P1, Rule 2 fail-closed): a confluence clear's receipt
+    says what its vote stood on. Every roster null measured -> "measured";
+    any unmeasured member -> "partially_unmeasured" with the gap named
+    under `unmeasured_modalities`. A non-confluence hook carries neither
+    field: a byte_change clear is not a confluence vote, and stamping a
+    basis onto a receipt whose hook never ran one is a number travelling
+    without its meaning."""
+    (tmp_path / "solutions").mkdir()          # Solver.__init__ makes it
+
+    def _dump(**game_attrs) -> dict:
+        fake = SimpleNamespace(
+            best_sol_len=10**9, sol_counter=0, n_solutions=0,
+            verify_bank=False, verify_checks=0, verify_rejections=0,
+            out=tmp_path,
+            args=SimpleNamespace(profile="configs/x.yaml", workers=1,
+                                 hw_flags=None),
+            roots={"entrance": {"path": "r.state"}}, provenance={},
+            start_wd=(0, 2),
+            game=SimpleNamespace(level_key=lambda ram: (0, 3), **game_attrs))
+        Solver._dump_solution(fake, "entrance", [1], bytearray(2048), 3)
+        return json.loads(
+            (tmp_path / "solutions" / "sol_000.json").read_text())
+
+    measured = _dump(
+        _clear_mode="confluence",
+        _profile={"solve": {"clear": {"mode": "confluence"},
+                            "null_rates": {"tally": 0.0, "coord": 0.0}}})
+    assert measured["quorum_modality_basis"] == "measured"
+    assert "unmeasured_modalities" not in measured
+
+    partial = _dump(
+        _clear_mode="confluence",
+        _profile={"solve": {"clear": {"mode": "confluence"}}})
+    assert partial["quorum_modality_basis"] == "partially_unmeasured"
+    assert "tally" in partial["unmeasured_modalities"]
+    assert "coord" in partial["unmeasured_modalities"]
+
+    plain = _dump()
+    assert "quorum_modality_basis" not in plain
+
+
 # ---------------------------------------------------------------------
 # banking trust: --verify-bank
 #
@@ -965,7 +1007,7 @@ def test_inversion_gate_calls_the_helper_with_the_resolved_flag():
     assert "180.0" not in gate
     assert "time.time()" not in gate
     body = src.split("    def explore(", 1)[1].split("for i, c in enumerate", 1)[0]
-    assert "_pin_elapsed = time.time() - self._pin_time" in body
+    assert "_pin_elapsed = time.time() - self._inv_pin_time" in body
 
 
 def test_the_shows_in_process_namespace_keeps_the_receipted_pin(tmp_path):
@@ -1121,6 +1163,7 @@ def _ortho_solver(cells, **over):
         # Banked torn-read buckets the resume refreeze refused: empty on
         # every run that did not resume, which is every fixture here.
         _gx_phantoms=set(),
+        _stasis_rejects={},
         _sel_cells=None, _sel_n=0, _sel_area=None)
     for k, v in over.items():
         setattr(f, k, v)
@@ -1426,7 +1469,9 @@ def test_the_shallower_area_stays_selectable_by_the_other_arms():
     off._refresh_sel_cache()
     assert {c.key for c in on._sel_cells} == {c.key for c in off._sel_cells}
     assert on._sel_maxscore == off._sel_maxscore
-    assert {c.key for c in on._sel_deep} == {c.key for c in off._sel_deep}
+    # S7 (2026-12-17): _sel_deep was a write-only cache and is gone; the
+    # deep band the arm samples is the pinned surface now.
+    assert {c.key for c in on._sel_band24} == {c.key for c in off._sel_band24}
     assert on._sel_topgx == off._sel_topgx
     picks = {c.key[-5] for c in (on.select() for _ in range(400))}
     assert picks == {1, 2}
@@ -1520,6 +1565,83 @@ def test_a_new_best_yband_forces_the_selection_cache_to_rebuild():
         "# Domination score", 1)[0]
     assert "self._ortho_best = yb" in blk
     assert "self._sel_cells = None" in blk
+
+
+def test_a_within_section_gx_advance_forces_the_selection_cache_to_rebuild():
+    # S1 (2026-12-17): the deep arm's cached bands (_sel_topgx/_sel_band24)
+    # are a snapshot of the gx frontier, but the stale triggers covered
+    # 2% growth, max_area and max_sect only -- a gx advance INSIDE the
+    # deepest area and section left the cache serving the old band, so
+    # the fresh frontier cells sat unselectable until unrelated growth.
+    # Same repair shape as the ortho fix above: drop the cache.
+    import scripts.go_explore_solve as ges
+
+    body = Path(ges.__file__).read_text().split(
+        "    def observe(", 1)[1].split("    def _dump_solution(", 1)[0]
+    blk = body.split("if gx > self.max_gx_in_area.get(area, 0):", 1)[1].split(
+        "if area > self.max_area:", 1)[0]
+    assert "self._sel_cells = None" in blk
+    assert "sect >= self.max_sect" in blk
+
+
+def test_the_count_arm_shouts_when_the_throttle_exhausts_it(capsys):
+    # S2/E3 (2026-12-17): the count arm is the LAST arm -- an exhausted
+    # throttle cannot fall through the way the ortho/room loops fail
+    # closed, and returning None would re-root every worker at the
+    # entrance. So the wall pick ships degraded and LOUD instead of
+    # silently, counted, once.
+    cells = [_ocell(4, 0, barren=3), _ocell(9, 0, barren=3)]
+    f = _ortho_solver(cells, sel_mode="count", frontier_throttle=3)
+    f._refresh_sel_cache()
+    assert f.select() is not None          # the burst still gets a root
+    assert f._count_arm_exhausted == 1
+    assert "THROTTLE EXHAUSTED" in capsys.readouterr().err
+    f.select()
+    assert f._count_arm_exhausted == 2     # counted, not re-shouted
+    assert "THROTTLE EXHAUSTED" not in capsys.readouterr().err
+
+
+def test_the_count_arm_throttle_is_silent_when_a_candidate_survives(capsys):
+    # The control for the shout above: an unthrottled archive must not
+    # emit it (and the throttle default of 0 must never reach the check).
+    f = _ortho_solver([_ocell(4, 0), _ocell(9, 0)], sel_mode="count",
+                      frontier_throttle=3)
+    f._refresh_sel_cache()
+    for _ in range(20):
+        assert f.select() is not None
+    assert not hasattr(f, "_count_arm_exhausted")
+    assert capsys.readouterr().err == ""
+
+
+def test_the_local_kill_high_water_mark_is_seeded_from_the_root_cell():
+    # E1 (2026-12-17): without a seeded kk_max_gx, kill_key_local's first
+    # step read any valid gx as a new high-water mark and zeroed the
+    # seeded `kills` on burst step 1 -- every burst restarted its
+    # "kills since progress froze" at 0, so the kk key component the
+    # local mode exists to sharpen had no gradient at the root.
+    import scripts.go_explore_solve as ges
+
+    src = Path(ges.__file__).read_text()
+    assign = src.split("    def _assign(", 1)[1].split("\n    def ", 1)[0]
+    assert '"kk_max_gx": (int(cell.key[-1]) + 1) * GX_BUCKET - 1' in assign
+
+
+def test_the_transit_re_arm_spares_only_new_destinations():
+    # E2 (2026-12-17): the re-arm used to fire on ANY room-id change,
+    # and a maze loop travels THROUGH a room change (the wrong pipe
+    # drops the lineage back at the maze start) -- the backward gx
+    # collapse that defines the loop was consumed by the re-arm and
+    # `loops` never advanced for exactly the spirals the counter exists
+    # to catch. The re-arm now requires the destination to be new to
+    # this burst; a revisit falls through to the loop check.
+    import scripts.go_explore_solve as ges
+
+    src = Path(ges.__file__).read_text()
+    assert "if _transit and _rid not in _rseen:" in src
+    assert "_rseen.add(_rid)" in src
+    # The unconditional re-arm it replaces is gone.
+    assert "if _transit:\n                            c[\"prev_gx\"]" \
+        not in src
 
 
 def test_ortho_rooted_bursts_are_flagged_and_roll_the_ortho_macro_rate():
@@ -4227,6 +4349,43 @@ def test_t4_lex_yield_actually_discriminates_among_wall_states():
     assert ratio_count >= 1.5, f"count arm decile ratio too small: {ratio_count}"
 
 
+def test_the_stasis_reject_escalation_survives_the_re_root():
+    """The stasis backoff's missing half, pinned at the wiring level.
+
+    `required_hold` escalates with `_stasis_rejects`, but that counter
+    lived in the per-burst ctx and _assign builds a FRESH ctx for every
+    burst: one rejected probe (window * backoff**1 = 180 held steps at
+    the shipped knobs) could never be paid inside the same 64-step
+    burst, the burst ended, the fresh ctx reset the counter to 0, and
+    the SAME state re-paid the full branches*probe_steps probe in the
+    next burst -- forever. The escalation existed only where it could
+    never matter.
+
+    Two wirings close it, and BOTH are asserted here because either one
+    alone re-opens the hole: _assign must SEED each fresh cell ctx from
+    the per-cell map, and _stasis_terminal must MIRROR every confirm()
+    reject into that map. Delete either and the AST keys vanish."""
+    import scripts.go_explore_solve as ges
+
+    tree = ast.parse(Path(ges.__file__).read_text())
+    cls = next(n for n in tree.body
+               if isinstance(n, ast.ClassDef) and n.name == "Solver")
+
+    def body_src(method: str) -> str:
+        fn = next(n for n in cls.body
+                  if isinstance(n, ast.FunctionDef) and n.name == method)
+        return ast.dump(fn)
+
+    seeded = body_src("_assign")
+    assert "_stasis_rejects" in seeded, (
+        "_assign no longer seeds the fresh ctx with the cell's reject "
+        "count -- the backoff resets every burst again")
+    mirrored = body_src("_stasis_terminal")
+    assert "_stasis_rejects" in mirrored, (
+        "_stasis_terminal no longer mirrors a confirm() reject into the "
+        "per-cell map -- the escalation dies with the burst again")
+
+
 # ---------------------------------------------------------------------
 # BL-39: the flush sidecars land atomically, like archive.pkl.
 #
@@ -4282,6 +4441,9 @@ def _flush_solver(tmp_path, *, traces: dict, roots: dict) -> SimpleNamespace:
         key_config=lambda: {},
         traces=traces,
         roots=roots,
+        _stasis_retired=set(), _stasis_rejects={}, _stasis_kill_counts={},
+        rng=np.random.default_rng(0), _gate_rng=np.random.default_rng(0),
+        _gate_swept={}, _lock_bursts={}, _lock_yields={},
         stasis_stats=lambda: {"armed": False, "fired": 0},
         room_index=None,
         game=SimpleNamespace(cell_fn=lambda ram: (0,)),

@@ -92,7 +92,7 @@ def main() -> int:
         return logits
 
     net.train()
-    last_acc = 0.0
+    final_train_argmax_acc = 0.0
     for ep in range(args.epochs):
         perm = torch.randperm(n)
         tot_loss = tot_iq = tot_reg = tot_mar = tot_val = 0.0
@@ -145,18 +145,31 @@ def main() -> int:
             print(f"[iq] epoch {ep}: NON-FINITE loss — unstable; aborting. "
                   f"Lower alpha or tighten --q-clamp.", flush=True)
             break
-        last_acc = tot_correct / n
+        # 2026-12-18 (audit F2): this figure is TRAINING-transition accuracy --
+        # `tot_correct` accumulates over the same batches the loss was
+        # backpropagated on -- so it is renamed to say so. Held-out eval does
+        # not exist in this script (ZOMBIE -- see
+        # docs/proposals/HONEST_1_2_FINDINGS_2026-08-14.md).
+        final_train_argmax_acc = tot_correct / n
         if ep % 10 == 0 or ep == args.epochs - 1:
             print(f"[iq] epoch {ep:3d}  loss={tot_loss/n:.4f} "
                   f"iq={tot_iq/n:.4f} val={tot_val/n:.4f} reg={tot_reg/n:.4f} "
-                  f"mar={tot_mar/n:.4f} argmax_acc={last_acc:.3f}", flush=True)
+                  f"mar={tot_mar/n:.4f} train_argmax_acc={final_train_argmax_acc:.3f}",
+                  flush=True)
 
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     ckpt = out / "vanilla_ppo_iter_00000.pt"
     torch.save({"net_state_dict": {k: v.detach().cpu()
                                    for k, v in net.state_dict().items()},
                 "iter": 0, "provenance": "iq_distill"}, str(ckpt))
-    print(f"[iq] saved {ckpt}  final_argmax_acc={last_acc:.3f}", flush=True)
+    # 2026-12-18 (audit F2): the headline now leads with the honest name.
+    # `final_argmax_acc` is kept as an alias for existing log scrapers --
+    # but it is TRAIN-set accuracy; held-out eval does not exist in this
+    # script (ZOMBIE -- see docs/proposals/HONEST_1_2_FINDINGS_2026-08-14.md).
+    print(f"[iq] saved {ckpt}  final_train_argmax_acc={final_train_argmax_acc:.3f} "
+          f"(final_argmax_acc={final_train_argmax_acc:.3f}; train-set accuracy; held-out "
+          "eval does not exist in this script (ZOMBIE -- see "
+          "docs/proposals/HONEST_1_2_FINDINGS_2026-08-14.md))", flush=True)
     return 0
 
 
