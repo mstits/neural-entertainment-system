@@ -1212,7 +1212,8 @@ mod tests {
         assert!(is_pre_a12_legacy_shape(&legacy));
 
         let mut m = new_mapper();
-        m.apply_state(&legacy);
+        let legacy_latch = legacy.irq_latch;
+        m.apply_state(&mapper::State::State4(legacy));
         assert!(m.a12_prev_high, "repair must assume A12 high at restore");
         assert_eq!(m.a12_last_high_cycle, m.cpu_cycle, "tracker re-baselined");
 
@@ -1233,7 +1234,7 @@ mod tests {
         m.chr_read_byte(0x0000);
         m.set_cpu_cycle(89343 + A12_FILTER_CYCLES + 2);
         m.chr_read_byte(0x1000);
-        assert_eq!(m.irq_counter, legacy.irq_latch, "genuine later rise clocks");
+        assert_eq!(m.irq_counter, legacy_latch, "genuine later rise clocks");
     }
 
     #[test]

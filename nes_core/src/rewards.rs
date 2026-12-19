@@ -866,6 +866,11 @@ impl ZeldaReward {
             self.prev_map_bits = map_bits;
             self.prev_compass_bits = compass_bits;
             self.visited.insert(map_cell);
+            // Latched here, ahead of the dungeon_enter payment below: the
+            // restored dungeon was not entered in this episode.
+            if dungeon_level != 0 {
+                self.dungeons_entered.insert(dungeon_level);
+            }
             self.first_step = false;
         }
 
@@ -1146,12 +1151,6 @@ impl ZeldaReward {
             }
             if dungeon_level == 9 {
                 self.level9_entered = true;
-            }
-            // Same lump class: the restored dungeon would otherwise pay
-            // dungeon_enter on the boot frame without being entered in
-            // this episode.
-            if dungeon_level != 0 {
-                self.dungeons_entered.insert(dungeon_level);
             }
             if song == Self::SONG_GANON {
                 self.ganon_reached = true;
@@ -7078,14 +7077,16 @@ fn double_dragon_forward_is_high_water_not_farmable() {
         ram[0x066F] = 0x33; // 3 of 3 hearts
         ram[0x0670] = 0xFF;
         let _ = r.compute(&ram, 0, false); // anchor
-        // Mash: 2 hearts <-> 3 hearts every step. The up-leg (0x23 ->
-        // 0x33) is the recovery event (+5.0 = weight 5 x 1 heart); the
+        // Mash: 2 hearts <-> 3 hearts every step. Current hearts are the
+        // LOW nibble; toggling the high one would move max hearts and pay
+        // heart_container instead. The up-leg (0x32 -> 0x33) is the
+        // recovery event (+5.0 = weight 5 x 1 heart); the
         // down-leg pays damage (-5.0), never recovery.
         let mut payments = 0;
         let mut last_payment_step: i64 = -1000;
         let mut first_recovery_paid = false;
         for step in 0..60 {
-            ram[0x066F] = if step % 2 == 0 { 0x23 } else { 0x33 };
+            ram[0x066F] = if step % 2 == 0 { 0x32 } else { 0x33 };
             let o = r.compute(&ram, 0, false);
             if (o.reward - 5.0).abs() < 1e-6 {
                 payments += 1;
@@ -7272,7 +7273,7 @@ fn double_dragon_forward_is_high_water_not_farmable() {
         // this pins that the latch did not weaken later detection).
         // The step also carries the 3-heart damage delta (-15), so the
         // total is negative; what matters is done and no second payment.
-        ram[0x066F] = 0x03; // current hearts -> 0
+        ram[0x066F] = 0x30; // current hearts (low nibble) -> 0
         ram[0x0670] = 0x00; // partial heart drains -> dead
         let dead = r.compute(&ram, 0, false);
         assert!(

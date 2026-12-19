@@ -98,9 +98,6 @@ pub struct Vrc24 {
     irq_enabled: bool,
     irq_pending: bool,
     prescaler: i16,
-    /// 2026-12-17 audit (M2): cycle-mode phase accumulator for the /3
-    /// CPU-cycle divider (see `on_scanline_tick`).
-    cycle_phase: u8,
     prg_asm_window: Vec<u8>,
 }
 
@@ -118,11 +115,6 @@ pub struct State {
     pub irq_enabled: bool,
     pub irq_pending: bool,
     pub prescaler: i16,
-    /// 2026-12-17 audit (M2): cycle-mode /3 divider phase. `default`
-    /// keeps pre-existing snapshots deserializable; a restored phase of
-    /// 0 costs at most 2 pseudo-CPU-cycles of cycle-mode IRQ timing.
-    #[serde(default)]
-    pub cycle_phase: u8,
 }
 
 impl Vrc24 {
@@ -141,7 +133,6 @@ impl Vrc24 {
             irq_enabled: false,
             irq_pending: false,
             prescaler: 341,
-            cycle_phase: 0,
             prg_asm_window: vec![0u8; 32 * 1024],
         };
         m.rebuild_asm_window();
@@ -222,13 +213,6 @@ impl Vrc24 {
                 self.irq_latch = (self.irq_latch & 0x0F) | ((value & 0x0F) << 4);
             }
             2 => {
-                // IRQ control. 2026-12-17 audit (M1): the documented
-                // VRC2/4 behavior reloads the 8-bit counter from the
-                // latch when the enable bit (bit 1) is written on — that
-                // reload happens HERE, at the control-register write,
-                // and deliberately NOT on the ack path (reg 3 below),
-                // which only copies the enable-after-ack latch back into
-                // the enable bit. Ack semantics are unchanged.
                 self.irq_mode_cycle = value & 0x04 != 0;
                 self.irq_enable_after_ack = value & 0x01 != 0;
                 self.irq_enabled = value & 0x02 != 0;
@@ -236,7 +220,6 @@ impl Vrc24 {
                 if self.irq_enabled {
                     self.irq_counter = self.irq_latch;
                     self.prescaler = 341;
-                    self.cycle_phase = 0;
                 }
             }
             3 => {
@@ -248,25 +231,22 @@ impl Vrc24 {
     }
 
     // NOTE: per-CPU-cycle VRC prescaler tick lives in `on_scanline_tick`
-    // (scanline-granularity approximation). The canonical rate is one
-    // counter decrement per 3 CPU cycles in cycle mode; the scanline
-    // hook now applies that /3 divider to its 113 pseudo-cycles per
-    // scanline (2026-12-17 audit M2). A future `on_cpu_cycle` hook would
-    // replace the approximation wholesale.
+    // (scanline-granularity approximation). A future `on_cpu_cycle` hook
+    // would replace it with the canonical 3-PPU-cycles-per-CPU-cycle
+    // decrement. Keeping this out of the hot mapper trait for now: the
+    // scanline approximation is accurate enough for every VRC4 game
+    // tested so far.
 
-    // 2026-12-17 audit (M1): the VRC2/4 IRQ counter is an 8-bit DOWN
-    // counter. It is reloaded from the latch when IRQ enable transitions
-    // on (see `handle_irq_write` reg 2), decremented once per tick,
-    // asserts the IRQ when it underflows past zero, and reloads from the
-    // latch as it fires — so the IRQ period is latch + 1 ticks. The
-    // previous implementation counted UP and fired at 0xFF, giving a
-    // period of roughly 0x100 - latch: inverted vs documented hardware.
+    // VRC IRQ counter: counts UP. A clock at $FF reloads from the latch
+    // and trips the IRQ, so the period is 256 - latch clocks. Cycle mode
+    // bypasses the prescaler (one clock per CPU cycle).
+    // https://www.nesdev.org/wiki/VRC_IRQ
     fn tick_counter(&mut self) {
-        if self.irq_counter == 0 {
+        if self.irq_counter == 0xFF {
             self.irq_counter = self.irq_latch;
             self.irq_pending = true;
         } else {
-            self.irq_counter -= 1;
+            self.irq_counter = self.irq_counter.wrapping_add(1);
         }
     }
 
@@ -396,29 +376,18 @@ impl Mapper for Vrc24 {
         self.irq_enabled = false;
         self.irq_pending = false;
         self.prescaler = 341;
-        self.cycle_phase = 0;
         self.cartridge.mirroring = self.cartridge.default_mirroring;
         self.rebuild_asm_window();
     }
 
     fn on_scanline_tick(&mut self) {
-        // Scanline-approx IRQ. 2026-12-17 audit (M2): in cycle mode the
-        // VRC prescaler divides the CPU clock by 3 — one counter
-        // decrement per 3 CPU cycles. The previous approximation clocked
-        // the counter once per CPU cycle (113 times per scanline) — 3x
-        // too fast. The /3 divider is applied to the same 113
-        // pseudo-cycles via `cycle_phase` (113 = 37*3 + 2, so the
-        // remainder carries across scanlines and the long-run rate stays
-        // 113/3 ≈ 37.67 decrements per scanline). Scanline mode is
-        // unchanged: its 341-tap prescaler already ticks ~once per
-        // scanline.
+        // Scanline-approx IRQ: decrement prescaler by 113 (CPU cycles
+        // per scanline), good enough for the majority of VRC4 games.
         if !self.irq_enabled {
             return;
         }
         if self.irq_mode_cycle {
-            self.cycle_phase += 113;
-            while self.cycle_phase >= 3 {
-                self.cycle_phase -= 3;
+            for _ in 0..113 {
                 self.tick_counter();
                 if self.irq_pending {
                     break;
@@ -459,7 +428,6 @@ impl Mapper for Vrc24 {
             irq_enabled: self.irq_enabled,
             irq_pending: self.irq_pending,
             prescaler: self.prescaler,
-            cycle_phase: self.cycle_phase,
         };
         match self.board {
             VrcBoard::M21 => mapper::State::State21(s),
@@ -489,7 +457,6 @@ impl Mapper for Vrc24 {
         self.irq_enabled = inner.irq_enabled;
         self.irq_pending = inner.irq_pending;
         self.prescaler = inner.prescaler;
-        self.cycle_phase = inner.cycle_phase;
         self.rebuild_asm_window();
     }
 }
@@ -604,110 +571,48 @@ mod tests {
         }
     }
 
-    // ---- IRQ (2026-12-17 audit M1/M2 pins) ----
-    //
-    // The VRC IRQ counter is an 8-bit DOWN counter reloaded from the
-    // latch when the enable bit is written on, decremented once per
-    // tick, asserting the IRQ when it underflows past zero and
-    // reloading from the latch as it fires — period = latch + 1 ticks.
-    // Cycle mode decrements once per 3 CPU cycles; the scanline hook
-    // feeds 113 pseudo-cycles per call through the phase accumulator
-    // (113 = 37*3 + 2), i.e. 37 ticks on the first call, then 38/38/37
-    // ... with the remainder carrying. Scanline mode ticks once per
-    // scanline from the second call (341-tap prescaler arithmetic:
-    // 341-339 = 2, then each call underflows once).
-    //
-    // IRQ registers via the M23 (direct-pin) decode:
-    //   $F000 = latch low nibble, $F001 = latch high nibble,
-    //   $F002 = control, $F003 = acknowledge.
-
-    // Hand-computed (scanline mode): latch = 3 reloads the counter to
-    // 3; tick 1 (call 2) 3->2, tick 2 (call 3) 2->1, tick 3 (call 4)
-    // 1->0; tick 4 (call 5) sees 0 and fires, reloading to 3. Calls
-    // 1-4 must NOT assert; call 5 must. The old up-counter fired a
-    // latch=0xFF counter on the first tick — inverted.
+    // $FD -> $FE -> $FF -> trip: period = 256 - latch = 3 clocks. The
+    // first scanline call only warms the prescaler (341 - 339 = 2).
     #[test]
-    fn irq_down_counter_fires_on_latch_plus_one_tick() {
+    fn irq_counter_counts_up_and_trips_past_ff() {
         let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
-        m.write_register(0xF000, 0x03); // IRQ latch = 3
-        m.write_register(0xF002, 0x02); // enable, scanline mode
-        assert_eq!(m.irq_counter, 3, "enable write must reload from latch");
-        for call in 1..=4 {
+        m.write_register(0xF000, 0x0D);
+        m.write_register(0xF001, 0x0F);
+        m.write_register(0xF002, 0x02);
+        for call in 1..=3 {
             m.on_scanline_tick();
-            assert!(!m.irq_pending, "scanline call {call} fired early");
+            assert!(!m.irq_pending(), "call {call} tripped early");
         }
-        m.on_scanline_tick(); // tick 4: counter == 0 -> fire + reload
-        assert!(m.irq_pending);
-        assert_eq!(m.irq_counter, 3, "fire must reload from the latch");
-        m.write_register(0xF003, 0x00); // ack clears the line
-        assert!(!m.irq_pending);
+        assert_eq!(m.irq_counter, 0xFF);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
+        assert_eq!(m.irq_counter, 0xFD, "trip must reload from the latch");
     }
 
-    // Hand-computed (scanline mode): a 0xFF latch reloads the counter
-    // to 255; call N (N >= 2) delivers tick N-1, so after 256 calls
-    // exactly 255 ticks have elapsed (counter = 0, still quiet) and
-    // call 257 delivers tick 256, which sees 0 and fires.
+    // Cycle mode has no divide-by-3. 113 clocks per scanline call against
+    // a period of 256 - 0x90 = 112 trips inside the first call; a /3
+    // divider would deliver only 37 clocks.
     #[test]
-    fn irq_latch_ff_not_before_tick_256() {
+    fn irq_cycle_mode_clocks_every_cpu_cycle() {
         let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
-        // The latch is written as two nibbles: $F000 low, $F001 high.
-        m.write_register(0xF000, 0x0F); // latch low nibble
-        m.write_register(0xF001, 0x0F); // latch high nibble -> latch = 0xFF
-        m.write_register(0xF002, 0x02); // enable, scanline mode
-        for _ in 0..256 {
-            m.on_scanline_tick();
-        }
-        assert!(!m.irq_pending, "255 ticks must not assert a 0xFF latch");
-        assert_eq!(m.irq_counter, 0);
-        m.on_scanline_tick(); // tick 256
-        assert!(m.irq_pending);
+        m.write_register(0xF000, 0x00);
+        m.write_register(0xF001, 0x09);
+        m.write_register(0xF002, 0x06);
+        m.on_scanline_tick();
+        assert!(m.irq_pending());
     }
 
-    // Cycle mode ticks once per 3 CPU cycles (2026-12-17 audit M2):
-    // one on_scanline_tick feeds 113 pseudo-cycles -> exactly 37
-    // ticks (113 = 37*3 + 2). latch = 37 => period = 38 ticks: call 1
-    // delivers exactly 37 ticks (counter 37 -> 0, no fire — the
-    // underflow needs one more tick), call 2 delivers ticks 38+ and
-    // must fire. With the old per-CPU-cycle rate (113 ticks/call) or
-    // a /2 divider (56 ticks/call), call 1 would already have fired —
-    // this pin separates /3 from both.
-    #[test]
-    fn irq_cycle_mode_divides_cpu_cycle_rate_by_three() {
-        let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
-        // Latch = 37 (0x25) is written as two nibbles: $F000 low, $F001
-        // high. Period = latch + 1 = 38 ticks.
-        m.write_register(0xF000, 0x05); // latch low nibble
-        m.write_register(0xF001, 0x02); // latch high nibble -> latch = 37
-        m.write_register(0xF002, 0x06); // enable + cycle mode
-        m.on_scanline_tick(); // 37 ticks: counter 37 -> 0, no underflow
-        assert!(!m.irq_pending);
-        assert_eq!(m.irq_counter, 0);
-        m.on_scanline_tick(); // first tick of call 2 sees 0 -> fire
-        assert!(m.irq_pending);
-    }
-
-    // The enable-bit write reloads the counter from the latch; the ack
-    // write does not. Hand-computed: latch = 5, enable, two scanline
-    // ticks (5 -> 4 -> 3), re-write the control byte with bit 1 set ->
-    // counter snaps back to 5 (and the prescaler restarts). After the
-    // reload, scanline call 1 warms the prescaler and calls 2-5 deliver
-    // ticks 1-4 (5->4->3->2->1); tick 5 (call 6) fires.
     #[test]
     fn irq_enable_write_reloads_counter_from_latch() {
         let mut m = Vrc24::new(test_cartridge(), VrcBoard::M23);
-        m.write_register(0xF000, 0x05); // latch = 5
-        m.write_register(0xF002, 0x02); // enable -> counter = 5
-        m.on_scanline_tick(); // prescaler warm-up, no tick
-        m.on_scanline_tick(); // tick 1: 5 -> 4
-        m.on_scanline_tick(); // tick 2: 4 -> 3
-        assert_eq!(m.irq_counter, 3);
-        m.write_register(0xF002, 0x02); // enable written again -> reload
-        assert_eq!(m.irq_counter, 5, "enable write must reload from latch");
-        for _ in 0..5 {
-            m.on_scanline_tick(); // ticks 1-4 after reload: 5->4->3->2->1
+        m.write_register(0xF000, 0x05);
+        m.write_register(0xF001, 0x00);
+        m.write_register(0xF002, 0x02);
+        for _ in 0..3 {
+            m.on_scanline_tick();
         }
-        assert!(!m.irq_pending, "4 ticks after reload must not fire");
-        m.on_scanline_tick(); // tick 5: counter == 0 -> fire
-        assert!(m.irq_pending);
+        assert_eq!(m.irq_counter, 7);
+        m.write_register(0xF002, 0x02);
+        assert_eq!(m.irq_counter, 5);
     }
 }

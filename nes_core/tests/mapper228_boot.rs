@@ -434,27 +434,15 @@ mod asm_path {
         );
     }
 
-    /// (6) The ASM core's own Cheetahmen II 600-frame change-point digest.
+    /// (6) Cheetahmen II renders the same 600-frame change-point sequence on
+    /// the ASM core as on the interpreter, so both share test (3)'s digest.
     ///
-    /// This value is NOT the one test (3) pins. The two cores render a
-    /// different frame sequence for this ROM, measured at `df33765` with the
-    /// DO-38 fix in place and no other change in the tree:
+    /// Until 2026-12-19 the ASM core had its own pin
+    /// (`7fd56280db2cab10c7ad5dd9796dbace1e11a83e`). Positioning its indexed
+    /// reads and stores on the interpreter's bus cycles closed that gap.
     ///
-    /// * interpreter plus bulk-step: `7d042aa063571b2f203c10e9264bcdd6dee2bce2`
-    /// * ASM core live:              `7fd56280db2cab10c7ad5dd9796dbace1e11a83e`
-    ///
-    /// The divergence predates the DO-38 fix and is not the mapper's: it is
-    /// the batched cycle accounting in the ASM entry path, the same class of
-    /// difference the `asm_vs_slow_*` suites police for the ROMs they cover.
-    /// No `asm_vs_slow_*` suite covers mapper 228, which is why the gap was
-    /// invisible until DO-38 added pins here. This constant is a tripwire on
-    /// the ASM path, not a statement that its output is the correct one; a
-    /// change to it means the ASM core's Cheetahmen II boot moved and wants a
-    /// reason.
-    ///
-    /// Corruption that must fail this test: flip `EXPECTED_SHA1_ASM` to a
-    /// wrong value, or set `disable_asm_cpu` in `load_asm`, which makes the
-    /// run produce the interpreter digest instead.
+    /// Corruption that must fail this test: revert the indexed-read
+    /// pre-charge in `cpu_asm.s`, which restores the old digest.
     #[test]
     fn cheetahmen2_600_frame_digest_with_asm_core_live() {
         let Some(mut nes) = load_asm(CHEETAHMEN2) else {
@@ -462,7 +450,7 @@ mod asm_path {
             return;
         };
 
-        const EXPECTED_SHA1_ASM: &str = "7fd56280db2cab10c7ad5dd9796dbace1e11a83e";
+        const EXPECTED_SHA1_ASM: &str = "7d042aa063571b2f203c10e9264bcdd6dee2bce2";
 
         let mut last: u64 = 0;
         let mut lines = String::new();
@@ -477,7 +465,7 @@ mod asm_path {
         assert_eq!(
             sha1_hex(lines.as_bytes()),
             EXPECTED_SHA1_ASM,
-            "Cheetahmen II 600-frame change-point sequence on the ASM core must match its own pin"
+            "Cheetahmen II 600-frame change-point sequence on the ASM core must match the interpreter"
         );
     }
 }

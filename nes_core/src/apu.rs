@@ -820,20 +820,6 @@ struct Sweep {
     divider: u8,
     period: u8,
     shift_count: u8,
-    /// F1 (audit 2026-12-17): the sweep unit's overflow-mute latch. Set
-    /// when a sweep update computes a target period > 0x7FF (the
-    /// hardware adder's overflow flag); the pulse's `output()` gates on
-    /// it, silencing the channel while the period register itself stays
-    /// at its last written value. Cleared by a timer-period reload
-    /// (write to $4003/$4007), which is when hardware re-arms the
-    /// channel. `#[serde(skip)]` keeps the savestate wire layout
-    /// byte-identical (bincode is positional — an inline field would
-    /// shift every subsequent apu::State field against pre-existing
-    /// blobs and break the golden legacy fixture); the cost is that a
-    /// restore loses a live overflow mute until the next sweep update
-    /// or period write re-derives it.
-    #[serde(skip)]
-    overflow_mute: bool,
 }
 
 impl Sweep {
@@ -845,7 +831,6 @@ impl Sweep {
             divider: 0,
             period: 0,
             shift_count: 0,
-            overflow_mute: false,
         }
     }
 }
@@ -938,14 +923,6 @@ impl Pulse {
 
     fn write_timer_hi(&mut self, value: u8) {
         self.timer_period = (self.timer_period & 0x00FF) | (((value & 0x07) as u16) << 8);
-        // F1 (2026-12-17): a period reload re-arms the channel — the
-        // sweep overflow-mute clears here, matching hardware where the
-        // silencing from an overflowing sweep persists only until the
-        // next $4003/$4007 write. Timer-LOW writes ($4002/$4006) do NOT
-        // clear it: hardware only re-evaluates the mute off the high
-        // reload, and clearing on the low byte would un-mute a channel
-        // whose high bits still point past the 11-bit range.
-        self.sweep.overflow_mute = false;
         if self.enabled {
             self.length_counter.set(value >> 3);
         }
@@ -971,18 +948,10 @@ impl Pulse {
     }
 
     fn set_timer_period_from_sweep(&mut self) {
-        // Real hardware only writes the new period when the shift count is
-        // non-zero AND the computed target period stays within the 11-bit
-        // range (<= 0x7FF). When the target would overflow 0x7FF the
-        // channel is muted but the period register is left UNCHANGED —
-        // and that mute is now actually modeled: the adder's overflow
-        // sets `sweep.overflow_mute` (F1, 2026-12-17), which
-        // `Pulse::output()` gates on, and a $4003/$4007 period reload
-        // clears it. (The mute for period < 8 is separate and needs no
-        // latch — `output()` checks `timer_period < 8` directly.) The
-        // target is computed in a wide signed type so the u16
-        // `timer_period` can never under/overflow (the old unchecked
-        // `+= delta` / `-= delta + 1` could wrap on large periods).
+        // Hardware writes the new period only when the shift count is
+        // non-zero and the target stays within 11 bits. An overflowing
+        // target leaves the period alone; `sweep_mutes` silences the
+        // channel. The wide signed type keeps the arithmetic from wrapping.
         if self.sweep.shift_count == 0 {
             return;
         }
@@ -997,9 +966,16 @@ impl Pulse {
         };
         if (0..=0x7FF).contains(&target) {
             self.timer_period = target as u16;
-        } else if target > 0x7FF {
-            self.sweep.overflow_mute = true;
         }
+    }
+
+    /// The sweep adder runs whether or not the sweep is enabled, and an
+    /// add-mode target above $7FF silences the channel for as long as it
+    /// holds. Derived from the registers, so savestates need no extra field.
+    /// https://www.nesdev.org/wiki/APU_Sweep
+    fn sweep_mutes(&self) -> bool {
+        !self.sweep.negate
+            && self.timer_period + (self.timer_period >> self.sweep.shift_count) > 0x7FF
     }
 
     fn step_timer(&mut self) {
@@ -1012,16 +988,12 @@ impl Pulse {
     }
 
     fn output(&self) -> u8 {
-        // F1 (2026-12-17): `sweep.overflow_mute` added — the channel
-        // stays silent after a sweep whose target exceeded 0x7FF, even
-        // though the (unchanged) period register still sits in the
-        // 0x8..=0x7FF range the checks below would accept.
         if !self.enabled
             || self.length_counter.count == 0
             || DUTY_CYCLE_TABLE[self.duty_mode as usize][self.duty_cycle as usize] == 0
             || self.timer_period < 8
             || self.timer_period > 0x7FF
-            || self.sweep.overflow_mute
+            || self.sweep_mutes()
         {
             0
         } else if self.envelope.enabled {
@@ -1598,47 +1570,33 @@ mod sweep_lowpass_tests {
         );
     }
 
-    /// F1 (audit 2026-12-17): an overflowing sweep mutes the channel
-    /// while the period register stays unchanged. Period $700 + sweep
-    /// register $4005/$4001 = 0x42 (enabled, shift 2) → target $700 +
-    /// $1C0 = $8C0 > $7FF → output silent, timer_period still $700. A
-    /// period reload ($4007/$4003) un-mutes.
+    /// $700 + ($700 >> 2) = $8C0 > $7FF mutes the channel and leaves the
+    /// period register alone, with the sweep enabled or not. The mute tracks
+    /// the registers: an in-range period or negate mode lifts it.
     #[test]
-    fn sweep_overflow_mutes_output_until_period_reload() {
-        let mut p = Pulse::new(SweepNegationType::TwosComplement);
-        // Audible configuration: enabled, length counter loaded, 75%
-        // duty at the first step, constant (non-envelope) volume 15.
-        p.write_control(0xDF);
-        p.enabled = true;
-        p.length_counter.count = 10;
-        p.write_timer_lo(0x00);
-        p.write_timer_hi(0x07); // timer_period = 0x700
-        assert_eq!(p.output(), 15, "precondition: channel is audible");
+    fn sweep_target_overflow_mutes_while_it_holds() {
+        for sweep in [0x42u8, 0xC2] {
+            let mut p = Pulse::new(SweepNegationType::TwosComplement);
+            p.write_control(0xDF);
+            p.enabled = true;
+            p.length_counter.count = 10;
+            p.write_sweep(0x08); // negate, shift 0: never overflows
+            p.write_timer_lo(0x00);
+            p.write_timer_hi(0x07);
+            assert_eq!(p.output(), 15, "precondition: channel is audible");
 
-        // $4005 = 0x42 on pulse 2: sweep enabled, period 5, no negate,
-        // shift 2 — the audit's scenario.
-        p.write_sweep(0x42);
-        p.step_sweep(); // reload path: computes the sweep target once
-        assert_eq!(
-            p.timer_period, 0x700,
-            "overflowing target must leave the period register UNCHANGED"
-        );
-        assert_eq!(
-            p.output(), 0,
-            "target $8C0 > $7FF must mute the output"
-        );
-        assert!(p.sweep.overflow_mute, "the overflow-mute latch is set");
+            p.write_sweep(sweep);
+            assert_eq!(p.output(), 0, "sweep {sweep:#04X} must mute");
+            p.step_sweep();
+            p.step_sweep();
+            assert_eq!(p.timer_period, 0x700, "period register unchanged");
+            assert_eq!(p.output(), 0);
 
-        // The mute persists across further sweep clocks (the period
-        // cannot change while muted, so the target keeps overflowing).
-        p.step_sweep();
-        assert_eq!(p.output(), 0);
-
-        // A $4007/$4003 period reload clears the mute and re-arms the
-        // channel. Timer-low writes deliberately do not.
-        p.write_timer_hi(0x07);
-        assert!(!p.sweep.overflow_mute, "period reload clears the mute");
-        assert_eq!(p.output(), 15, "channel audible again after reload");
+            p.write_timer_hi(0x07);
+            assert_eq!(p.output(), 0, "same period still overflows");
+            p.write_timer_hi(0x03);
+            assert_eq!(p.output(), 15, "$300 + $C0 is in range");
+        }
     }
 
     #[test]

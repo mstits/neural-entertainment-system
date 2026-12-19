@@ -379,6 +379,7 @@ pub struct Vrc7Audio {
     // $9010 register index latch ($9030 writes land here).
     pub latch: u8,
     // Full register file, $00-$3F.
+    #[serde(with = "serde_bytes")]
     pub regs: [u8; 64],
     pub channels: [Channel; NUM_CHANNELS],
     // LFO counters, advanced once per EG tick.

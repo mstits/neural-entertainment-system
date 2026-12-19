@@ -6,16 +6,14 @@
 // square tone channels, one 17-bit LFSR noise source, and one
 // envelope generator shared by all channels.
 //
-// Synthesis model (classic AY, one prescaled tick every 8 CPU cycles):
-//   * Tone: 12-bit down-counter per channel; on underflow the square
-//     polarity toggles and the counter reloads. A toggle every
-//     (T+1) prescaled ticks gives f = CPU / (16 * (T+1)).
-//   * Noise: 17-bit LFSR (polynomial x^17 + x^14 — feedback from
-//     bits 0 and 3 of the shift-right register), shifted when its
-//     5-bit period counter underflows.
-//   * Envelope: 16-bit period, ramp value stepped once per
-//     (E+1) prescaled ticks; the shape's continue/attack/alternate/
-//     hold bits select one of the 16 datasheet patterns.
+// Synthesis model, per https://www.nesdev.org/wiki/Sunsoft_5B_audio
+// (one prescaled tick every 16 CPU cycles; period 0 acts as period 1):
+//   * Tone: the square toggles every T prescaled ticks, so
+//     f = CPU / (32 * T).
+//   * Noise: 17-bit LFSR (feedback from bits 0 and 3 of the shift-right
+//     register), one new bit every 32 * P CPU cycles.
+//   * Envelope: 32-step ramp, one step every E prescaled ticks; the
+//     shape's continue/attack/alternate/hold bits pick the pattern.
 //   * Mixer (datasheet rule): a channel emits its amplitude while
 //     BOTH of its generator gates are high, where a DISABLED
 //     generator is tied high and passes unconditionally:
@@ -27,22 +25,28 @@
 //     into a pass.
 //
 // Known accepted limitations / open items:
-//   * PRESCALE_DIVIDER = 8 is the classic AY prescale. VERIFY against
-//     Gimmick!'s pitch during the live pass (§2.2); the structure is
-//     fixed, the constant is calibratable.
-//   * DAC is linear (`level / 15`) on this first pass. AY output is
-//     logarithmic; if Gimmick's bass sounds thin vs Mesen, swap in the
-//     standard 4-bit AY log table (§2.2). CALIBRATE.
+//   * CHANNEL_GAIN is a level choice, not a measured one. CALIBRATE.
 //   * No $E000 readback: shipped write-only first per design risk #3
 //     (§6) — the mapper's $E000 read arm is intentionally absent.
 
 use serde_derive::{Deserialize, Serialize};
 
-/// Prescaler dividing the CPU clock into the generator tick rate
-/// (§2.2): one prescaled tick every 8 CPU cycles, giving
-/// f = CPU / (16 * (T+1)) for a tone period T. VERIFY the factor of 8
-/// against Gimmick!'s pitch in the live session.
-const PRESCALE_DIVIDER: u32 = 8;
+/// CPU cycles per prescaled tick.
+const PRESCALE_DIVIDER: u32 = 16;
+
+/// Output amplitude for the 5-bit DAC level: 1.5 dB per step below full
+/// scale, with levels 0 and 1 both silent.
+const DAC: [f32; 32] = {
+    let mut table = [0.0f32; 32];
+    let mut level = 31;
+    let mut amp = 1.0f32;
+    while level > 1 {
+        table[level] = amp;
+        amp *= 0.841_395_14; // 10^(-1.5 / 20)
+        level -= 1;
+    }
+    table
+};
 
 /// Per-channel full-scale mix weight (§2.2): one channel at level 15
 /// lands at this gain, ≈ 1.0-1.3× a solo 2A03 pulse at vol 15
@@ -78,7 +82,7 @@ pub struct Sunsoft5bAudio {
     /// lands the data in the right register.
     index: u8,
 
-    /// CPU-cycle prescaler phase (0..7). Serialized so a savestate
+    /// CPU-cycle prescaler phase (0..=15). Serialized so a savestate
     /// restores mid-prescale timing exactly.
     prescale_phase: u8,
 
@@ -93,10 +97,8 @@ pub struct Sunsoft5bAudio {
     noise_counter: u8,
 
     /// Envelope 16-bit period down-counter, position inside the
-    /// current 16-step ramp, ramp direction, hold flag, and the
-    /// current 4-bit envelope value. `env_pos` + `env_up` together
-    /// encode the 32-step shape-cycle position the design lists for
-    /// serialization.
+    /// current 32-step ramp, ramp direction, hold flag, and the
+    /// current 5-bit envelope level.
     env_counter: u16,
     env_pos: u8,
     env_up: bool,
@@ -151,17 +153,16 @@ impl Sunsoft5bAudio {
         self.env_up = shape & 0x04 != 0; // attack bit: ramp starts low
         self.env_pos = 0;
         self.env_holding = false;
-        self.env_value = if self.env_up { 0 } else { 15 };
+        self.env_value = if self.env_up { 0 } else { 31 };
         // Reset the divider too, reloaded to the full period so the
-        // first ramp step lands (E+1) prescaled ticks after the
-        // write, same cadence as steady state. VERIFY whether the
+        // first ramp step lands E prescaled ticks after the write, same cadence as steady state. VERIFY whether the
         // real chip instead clears the divider (first step one
         // prescaled tick after the write) — observable only as the
         // phase of the first step after a retrigger.
-        self.env_counter = self.env_period();
+        self.env_counter = self.env_period() - 1;
     }
 
-    /// One CPU cycle. Increments the shared prescaler; every 8th CPU
+    /// One CPU cycle. Increments the shared prescaler; every 16th CPU
     /// cycle issues one prescaled tick to the tone counters, the
     /// noise counter, and the envelope counter (§3.5: allocation-free
     /// and branch-light hot path).
@@ -178,20 +179,17 @@ impl Sunsoft5bAudio {
         for ch in 0..3 {
             let period = self.tone_period(ch);
             if self.tone_counter[ch] == 0 {
-                self.tone_counter[ch] = period;
+                self.tone_counter[ch] = period - 1;
                 self.tone_polarity[ch] = !self.tone_polarity[ch];
             } else {
                 self.tone_counter[ch] -= 1;
             }
         }
 
-        // Noise: 5-bit period, LFSR shift on underflow. Period 0
-        // shifts every prescaled tick (same degenerate handling as
-        // tone/envelope period 0). VERIFY against Mesen whether the
-        // real chip clamps period 0 to 1.
-        let noise_period = self.regs[6] & 0x1F;
+        // Noise runs at half the tone rate: one shift per 2 * P ticks.
+        let noise_period = (self.regs[6] & 0x1F).max(1) * 2;
         if self.noise_counter == 0 {
-            self.noise_counter = noise_period;
+            self.noise_counter = noise_period - 1;
             self.shift_noise_lfsr();
         } else {
             self.noise_counter -= 1;
@@ -200,7 +198,7 @@ impl Sunsoft5bAudio {
         // Envelope: 16-bit period, ramp step on underflow.
         let env_period = self.env_period();
         if self.env_counter == 0 {
-            self.env_counter = env_period;
+            self.env_counter = env_period - 1;
             self.step_envelope();
         } else {
             self.env_counter -= 1;
@@ -221,82 +219,58 @@ impl Sunsoft5bAudio {
     }
 
     /// Tone period T for channel 0-2: fine byte + low nibble of the
-    /// coarse byte (12 bits).
+    /// coarse byte (12 bits). Period 0 acts as period 1.
     fn tone_period(&self, ch: usize) -> u16 {
-        (self.regs[ch * 2] as u16) | (((self.regs[ch * 2 + 1] as u16) & 0x0F) << 8)
+        ((self.regs[ch * 2] as u16) | (((self.regs[ch * 2 + 1] as u16) & 0x0F) << 8)).max(1)
     }
 
     /// Envelope period E: 16-bit fine (reg 11) / coarse (reg 12).
     fn env_period(&self) -> u16 {
-        (self.regs[11] as u16) | ((self.regs[12] as u16) << 8)
+        ((self.regs[11] as u16) | ((self.regs[12] as u16) << 8)).max(1)
     }
 
-    /// Advance the envelope one step. The ramp runs 0..15 within a
-    /// half-cycle; at the ramp end the shape's continue/attack/
-    /// alternate/hold bits decide what follows, reproducing the 16
-    /// datasheet patterns:
-    ///   0-3  \___   (decay once, hold 0)
-    ///   4-7  /|__   (attack once, then output 0 — continue=0 forces
-    ///                the post-cycle value to 0)
-    ///   8    \|\|   (repeating decay sawtooth)
-    ///   9,11 \___   (decay once, hold 0)
-    ///   10   \|/\|   (triangle, starts decaying)
-    ///   12   /|/|   (repeating attack sawtooth)
-    ///   13,15 /‾‾   (attack once, hold 15)
-    ///   14   /|\|   (triangle, starts attacking)
+    /// Advance the envelope one step. At the end of a 32-step ramp:
+    ///   0-7       hold 0 (continue clear)
+    ///   8, 12     sawtooth, restart the same ramp
+    ///   10, 14    triangle, reverse direction
+    ///   9, 13     hold the level the ramp reached
+    ///   11, 15    flip to the opposite level and hold it
     fn step_envelope(&mut self) {
         if self.env_holding {
             return;
         }
         let shape = self.regs[13];
+        let (cont, alternate, hold) =
+            (shape & 0x08 != 0, shape & 0x02 != 0, shape & 0x01 != 0);
         self.env_pos += 1;
-        if self.env_pos < 16 {
-            // Mid-ramp: value follows the current direction.
-            self.env_value = if self.env_up {
-                self.env_pos
-            } else {
-                15 - self.env_pos
-            };
-            return;
+        if self.env_pos == 32 {
+            self.env_pos = 0;
+            if !cont {
+                self.env_holding = true;
+                self.env_value = 0;
+                return;
+            }
+            if hold {
+                self.env_holding = true;
+                self.env_value = if self.env_up != alternate { 31 } else { 0 };
+                return;
+            }
+            if alternate {
+                self.env_up = !self.env_up;
+            }
         }
-
-        // Ramp boundary (end of one 16-step half-cycle).
-        self.env_pos = 0;
-        let end_value = if self.env_up { 15 } else { 0 };
-
-        if shape & 0x01 != 0 {
-            // Hold: freeze at the value the ramp just reached.
-            self.env_holding = true;
-            self.env_value = end_value;
-            return;
-        }
-        if shape & 0x08 == 0 {
-            // Continue clear: one cycle only, output forced to 0
-            // afterwards (this is what turns the attack shapes
-            // 4-7 into "/|__").
-            self.env_holding = true;
-            self.env_value = 0;
-            return;
-        }
-        if shape & 0x02 != 0 {
-            // Alternate: reverse direction each ramp for a triangle.
-            self.env_up = !self.env_up;
-        } else {
-            // Sawtooth: restart every ramp from the attack side.
-            self.env_up = shape & 0x04 != 0;
-        }
-        self.env_value = if self.env_up { 0 } else { 15 };
+        self.env_value = if self.env_up { self.env_pos } else { 31 - self.env_pos };
     }
 
-    /// Amplitude driving a channel: the envelope value when the
-    /// channel's amplitude register has the envelope-mode bit set,
-    /// else its fixed 4-bit level (§2.2).
+    /// 5-bit DAC level driving a channel: the envelope when the
+    /// amplitude register's envelope-mode bit is set, else the fixed
+    /// 4-bit volume, which spans every other envelope level.
     fn channel_amplitude(&self, ch: usize) -> u8 {
         let amp_reg = self.regs[8 + ch];
         if amp_reg & 0x10 != 0 {
             self.env_value
         } else {
-            amp_reg & 0x0F
+            (amp_reg & 0x0F) * 2 + 1
         }
     }
 
@@ -310,9 +284,6 @@ impl Sunsoft5bAudio {
     /// into a pass).
     fn channel_output(&self, ch: usize) -> u8 {
         let amp = self.channel_amplitude(ch);
-        if amp == 0 {
-            return 0;
-        }
         let tone_gate = self.regs[7] & (1 << ch) != 0 || self.tone_polarity[ch];
         let noise_gate = self.regs[7] & (1 << (3 + ch)) != 0 || self.noise_output();
         if tone_gate && noise_gate {
@@ -322,13 +293,11 @@ impl Sunsoft5bAudio {
         }
     }
 
-    /// Internally-summed, gain-applied mix (§3.2). Linear DAC first
-    /// pass (`level / 15`); the log-table upgrade is the documented
-    /// CALIBRATE follow-up (§2.2).
+    /// Linear sum of the three channels through the logarithmic DAC.
     pub fn mix(&self) -> f32 {
         let mut sum = 0.0f32;
         for ch in 0..3 {
-            sum += self.channel_output(ch) as f32 / 15.0;
+            sum += DAC[self.channel_output(ch) as usize];
         }
         (sum * CHANNEL_GAIN).min(1.0)
     }
@@ -387,8 +356,7 @@ mod tests {
     // resets the envelope counter (documented quirk, design §2.2).
     #[test]
     fn reg13_write_resets_envelope_counter() {
-        // Envelope period 5 → one ramp step every (5+1) prescaled
-        // ticks = 48 CPU cycles.
+        // Envelope period 5: one ramp step every 5 * 16 = 80 CPU cycles.
         let mut chip = chip_with(|c| {
             c.write_index(11);
             c.write_data(5);
@@ -397,7 +365,7 @@ mod tests {
             c.write_index(13);
             c.write_data(0x0F); // attack, hold 15
         });
-        run(&mut chip, 3 * 48); // three envelope steps
+        run(&mut chip, 3 * 80); // three envelope steps
         assert_eq!(chip.env_pos, 3);
         assert_eq!(chip.env_value, 3);
 
@@ -408,7 +376,7 @@ mod tests {
         assert_eq!(chip.env_pos, 0);
         assert_eq!(chip.env_value, 0); // attack shape starts at 0
         assert!(!chip.env_holding);
-        run(&mut chip, 47);
+        run(&mut chip, 79);
         assert_eq!(chip.env_pos, 0); // still waiting out the period
         run(&mut chip, 1);
         assert_eq!(chip.env_pos, 1); // first step of the fresh ramp
@@ -417,92 +385,81 @@ mod tests {
         chip.write_index(13);
         chip.write_data(0x09); // decay, hold 0
         assert_eq!(chip.env_pos, 0);
-        assert_eq!(chip.env_value, 15); // decay shape starts at 15
+        assert_eq!(chip.env_value, 31); // decay shape starts at the top
         assert!(!chip.env_holding);
     }
 
-    // (c) An envelope-mode channel follows the shape cycle at the
-    // programmed envelope rate. Shape 9 (decay, hold 0) with period 0
-    // steps once per prescaled tick = once per 8 CPU cycles.
+    // (c) An envelope-mode channel steps down 1.5 dB per 16 CPU cycles at
+    // period 1, and period 0 runs at the same rate.
     #[test]
     fn envelope_mode_channel_follows_shape_cycle() {
-        // Reg 7 = 0x3F: tone AND noise disabled for every channel →
-        // both gates tied high → constant amplitude pass-through, so
-        // the mix isolates the envelope value (structure-level
-        // assertion, independent of DAC calibration).
-        let mut chip = chip_with(|c| {
-            c.write_index(7);
-            c.write_data(0x3F);
-            c.write_index(8);
-            c.write_data(0x10); // channel A: envelope mode
-            c.write_index(11);
-            c.write_data(0); // envelope period 0
-            c.write_index(12);
-            c.write_data(0);
-            c.write_index(13);
-            c.write_data(0x09); // decay, hold 0
-        });
-
-        // Ramp: 15 initially, then 14, 13, ... one step per 8 cycles.
-        assert!((chip.mix() - GAIN).abs() < 1e-6); // value 15
-        for step in 1..=16u32 {
-            run(&mut chip, 8);
-            let expected = (15 - step) as f32 / 15.0 * GAIN;
-            assert!(
-                (chip.mix() - expected).abs() < 1e-6,
-                "step {}: mix {} != {}",
-                step,
-                chip.mix(),
-                expected
-            );
+        for period in [0, 1] {
+            let mut chip = chip_with(|c| {
+                for (reg, value) in [(7, 0x3F), (8, 0x10), (11, period), (13, 0x09)] {
+                    c.write_index(reg);
+                    c.write_data(value);
+                }
+            });
+            assert!((chip.mix() - GAIN).abs() < 1e-6);
+            for step in 1..=29i32 {
+                run(&mut chip, 16);
+                let expected = GAIN * 10f32.powf(-1.5 * step as f32 / 20.0);
+                assert!((chip.mix() - expected).abs() < 1e-5, "step {step}");
+            }
+            run(&mut chip, 16); // level 1 is already silent
+            assert_eq!(chip.mix(), 0.0);
         }
-        // Shape 9 holds at 0 after the first ramp.
-        run(&mut chip, 8);
-        assert!(chip.env_holding);
-        assert_eq!(chip.env_value, 0);
-        assert_eq!(chip.mix(), 0.0);
-        run(&mut chip, 64);
-        assert_eq!(chip.mix(), 0.0);
     }
 
-    // Shape 15 (attack, hold 15) ramps up once and sustains; shape 8
-    // (continue, no alternate, no hold) restarts its decay every ramp.
+    // First ramp, then the level one step and one full ramp later, for all
+    // 16 shapes. Expected values are the glyph table on the NESdev page.
     #[test]
-    fn envelope_shapes_attack_hold_and_repeat() {
-        let mut chip = chip_with(|c| {
-            c.write_index(7);
-            c.write_data(0x3F);
-            c.write_index(8);
-            c.write_data(0x10);
-            c.write_index(11);
-            c.write_data(0);
-            c.write_index(13);
-            c.write_data(0x0F); // attack, hold 15
-        });
-        for step in 1..=16u32 {
-            run(&mut chip, 8);
-            assert_eq!(chip.env_value, step as u8);
+    fn envelope_shapes_match_the_documented_table() {
+        for shape in 0..16u8 {
+            let mut chip = chip_with(|c| {
+                c.write_index(13);
+                c.write_data(shape);
+            });
+            let attack = shape & 0x04 != 0;
+            let (start, end) = if attack { (0, 31) } else { (31, 0) };
+            assert_eq!(chip.env_value, start, "shape {shape} start");
+            run(&mut chip, 31 * 16);
+            assert_eq!(chip.env_value, end, "shape {shape} ramp end");
+            run(&mut chip, 16);
+            let (next, later) = match shape {
+                0..=7 | 9 | 15 => (0, 0),
+                11 | 13 => (31, 31),
+                8 => (31, 0),
+                12 => (0, 31),
+                10 => (0, 31),
+                _ => (31, 0), // 14
+            };
+            assert_eq!(chip.env_value, next, "shape {shape} after the ramp");
+            run(&mut chip, 31 * 16);
+            assert_eq!(chip.env_value, later, "shape {shape} one ramp later");
         }
-        run(&mut chip, 8);
-        assert!(chip.env_holding);
-        assert_eq!(chip.env_value, 15);
-
-        // Shape 8: decay restarts from 15 at each 16-step boundary.
-        chip.write_index(13);
-        chip.write_data(0x08);
-        run(&mut chip, 15 * 8); // 15 steps down: value reached 0
-        assert_eq!(chip.env_value, 0);
-        run(&mut chip, 8); // boundary: restart
-        assert!(!chip.env_holding);
-        assert_eq!(chip.env_value, 15);
-        run(&mut chip, 8);
-        assert_eq!(chip.env_value, 14);
     }
 
-    // (d) Tone frequency arithmetic: period T toggles the square
-    // every (T+1) prescaled ticks = every 8*(T+1) CPU cycles. For
-    // T = 9 that is a toggle every 80 CPU cycles → full square period
-    // 160 CPU cycles → f = CPU / (16 * (T+1)).
+    // 4-bit volume steps are 3 dB apart and volume 0 is silent.
+    #[test]
+    fn fixed_volume_is_logarithmic() {
+        let level = |v: u8| {
+            chip_with(|c| {
+                c.write_index(7);
+                c.write_data(0x3F);
+                c.write_index(8);
+                c.write_data(v);
+            })
+            .mix()
+        };
+        assert_eq!(level(0), 0.0);
+        for v in 2..=15 {
+            let ratio = level(v) / level(v - 1);
+            assert!((ratio - 10f32.powf(3.0 / 20.0)).abs() < 1e-3, "volume {v}");
+        }
+    }
+
+    // (d) T = 9 toggles every 9 * 16 = 144 CPU cycles: f = CPU / (32 * T).
     #[test]
     fn tone_square_toggles_at_documented_frequency() {
         let mut chip = chip_with(|c| {
@@ -522,15 +479,14 @@ mod tests {
         assert!(!chip.tone_polarity[0]);
         assert_eq!(chip.mix(), 0.0);
 
-        // First prescaled tick lands on CPU cycle 8: reload + toggle.
-        run(&mut chip, 7);
+        // The counter starts empty, so the first tick (cycle 16) toggles.
+        run(&mut chip, 15);
         assert!(!chip.tone_polarity[0]);
         run(&mut chip, 1);
         assert!(chip.tone_polarity[0]);
         assert!((chip.mix() - GAIN).abs() < 1e-6);
 
-        // Next toggle at prescaled tick 11 = CPU cycle 88.
-        run(&mut chip, 79);
+        run(&mut chip, 143);
         assert!(chip.tone_polarity[0]);
         run(&mut chip, 1);
         assert!(!chip.tone_polarity[0]);
@@ -540,9 +496,7 @@ mod tests {
     // Discriminating mixer case (2026-12-18 adjudication): tone
     // ENABLED with noise disabled must gate the amplitude with the
     // tone polarity itself — audible on the HIGH half, silent on the
-    // LOW half — NOT the inverse. With the fast period T=1 the square
-    // toggles every 2 prescaled ticks = every 16 CPU cycles (at CPU
-    // cycles 8, 24, 40, ...).
+    // LOW half, NOT the inverse. Period 1 toggles every 16 CPU cycles.
     #[test]
     fn mixer_tone_only_channel_follows_polarity_not_its_inverse() {
         let mut chip = chip_with(|c| {
@@ -556,18 +510,14 @@ mod tests {
             c.write_data(0x0F); // fixed level 15
         });
 
-        // Polarity starts LOW: silent for cycles 0-7.
         assert!(!chip.tone_polarity[0]);
         assert_eq!(chip.mix(), 0.0);
-        // CPU cycle 8: first toggle → polarity HIGH → audible.
-        run(&mut chip, 8);
+        run(&mut chip, 16);
         assert!(chip.tone_polarity[0]);
         assert!((chip.mix() - GAIN).abs() < 1e-6);
-        // Still the high half through cycle 23 (next toggle at 24).
-        run(&mut chip, 8);
+        run(&mut chip, 15);
         assert!((chip.mix() - GAIN).abs() < 1e-6);
-        // CPU cycle 24: second toggle → polarity LOW → silent.
-        run(&mut chip, 8);
+        run(&mut chip, 1);
         assert!(!chip.tone_polarity[0]);
         assert_eq!(chip.mix(), 0.0);
     }
@@ -589,25 +539,22 @@ mod tests {
         chip.shift_noise_lfsr();
         assert_ne!(chip.noise_lfsr, seed); // not a shorter cycle
 
-        // The 5-bit noise period divides the prescaled tick rate:
-        // period 3 shifts the LFSR once per 4 prescaled ticks. The
-        // counter starts empty, so the first shift lands on the first
-        // prescaled tick (CPU cycle 8) and the next one 4 ticks later
-        // (CPU cycle 40).
+        // Period 3 shifts every 3 * 32 = 96 CPU cycles after the first
+        // prescaled tick.
         let mut chip = chip_with(|c| {
             c.write_index(6);
             c.write_data(3);
         });
         let before = chip.noise_lfsr;
-        run(&mut chip, 7);
-        assert_eq!(chip.noise_lfsr, before); // no prescaled tick yet
+        run(&mut chip, 15);
+        assert_eq!(chip.noise_lfsr, before);
         run(&mut chip, 1);
-        assert_ne!(chip.noise_lfsr, before); // first shift at cycle 8
+        assert_ne!(chip.noise_lfsr, before);
         let after_first = chip.noise_lfsr;
-        run(&mut chip, 31);
-        assert_eq!(chip.noise_lfsr, after_first); // counting down
+        run(&mut chip, 95);
+        assert_eq!(chip.noise_lfsr, after_first);
         run(&mut chip, 1);
-        assert_ne!(chip.noise_lfsr, after_first); // shift at cycle 40
+        assert_ne!(chip.noise_lfsr, after_first);
     }
 
     // (f) Full-envelope bincode roundtrip through the real savestate

@@ -590,11 +590,11 @@ mod tests {
         // Audio restored: identical mix from the snapshotted chip.
         assert_eq!(m.audio_mix(), mix_at_snap);
         // The restored latch still points at register 8, so a data
-        // write lands on channel A's amplitude (level 1 → exactly
-        // 1/15 of the snapshot level).
+        // write lands on channel A's amplitude: 14 volume steps of 3 dB
+        // below the snapshot level.
         m.prg_write_byte(0xE000, 0x01);
         let mix_now = m.audio_mix();
-        assert!((mix_now * 15.0 - mix_at_snap).abs() < 1e-6);
+        assert!((mix_now / mix_at_snap - 10f32.powf(-42.0 / 20.0)).abs() < 1e-4);
     }
 
     // reset() clears banks and IRQ state and restores default mirroring.

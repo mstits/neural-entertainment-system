@@ -516,7 +516,7 @@ mod tests {
         let fields = [
             0x01, // byte 4: prg_lo (1 PRG bank)
             0x01, // byte 5: chr_lo (1 CHR-ROM bank — the ambiguous shape)
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         let chr_payload: Vec<u8> =
             (0..CHR_ROM_BANK_SIZE as usize).map(|i| (i % 251 + 1) as u8).collect();

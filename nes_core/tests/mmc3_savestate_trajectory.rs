@@ -25,7 +25,7 @@
 //!
 //! How the scanline counter is kept live: the fixture ROM arms the MMC3
 //! IRQ (latch 100 via $C000/$C001/$E001), enables rendering with BG
-//! pattern table $0000 and sprite table $1000 ($2000 = 0, $2001 = $1E)
+//! pattern table $0000 and sprite table $1000 ($2000 = 8, $2001 = $1E)
 //! — the exact `(0x0000, 0x1000)` configuration `ppu.rs`'s scanline
 //! heuristic clocks — and its IRQ handler acknowledges ($E000) and
 //! re-arms ($E001) on every fire, so the counter is continuously live
@@ -88,7 +88,7 @@ impl AudioSink for DiscardSinks {
 ///   filter chain charges through real playback — the ST1 filter
 ///   component must then travel non-default through the envelope;
 ///   MMC3 IRQ latch 100 ($C000), reload ($C001), enable ($E001);
-///   rendering on ($2000 = 0: BG $0000 / sprites $1000 / NMI off;
+///   rendering on ($2000 = 8: BG $0000 / sprites $1000 / NMI off;
 ///   $2001 = $1E: show BG + sprites); CLI;
 ///   main loop: INC $10 (free-running counter), LDA $4016 → STA $13
 ///   (input script → RAM), JMP loop;
@@ -104,9 +104,9 @@ fn mmc3_rom() -> Vec<u8> {
     rom.extend_from_slice(&[0u8; 8]); // header padding 8..=15
 
     const BASE: usize = 0x6000; // $E000 in the last 8 KB bank
-    const LOOP_OFF: usize = 41; // INC $10 (main loop head)
-    const IRQ_OFF: usize = 51; // INC $11 (IRQ handler head)
-    const NMI_TRAP_OFF: usize = 60; // RTI (NMI trap)
+    const LOOP_OFF: usize = 51; // INC $10 (main loop head)
+    const IRQ_OFF: usize = 61; // INC $11 (IRQ handler head)
+    const NMI_TRAP_OFF: usize = 70; // RTI (NMI trap)
 
     let code: &[u8] = &[
         0x78, // SEI
@@ -121,7 +121,11 @@ fn mmc3_rom() -> Vec<u8> {
         0x8D, 0x00, 0xC0, // STA $C000  — scanline IRQ latch
         0x8D, 0x01, 0xC0, // STA $C001  — reload the counter now
         0x8D, 0x01, 0xE0, // STA $E001  — enable scanline IRQs
-        0xA9, 0x00, // LDA #$00
+        // $2000/$2001 writes are ignored during PPU warm-up, so wait two
+        // vblanks before touching them.
+        0x2C, 0x02, 0x20, 0x10, 0xFB, // BIT $2002 ; BPL -5
+        0x2C, 0x02, 0x20, 0x10, 0xFB, // BIT $2002 ; BPL -5
+        0xA9, 0x08, // LDA #$08
         0x8D, 0x00, 0x20, // STA $2000  — BG $0000 / sprites $1000 / NMI off
         0xA9, 0x1E, // LDA #$1E
         0x8D, 0x01, 0x20, // STA $2001  — rendering on
@@ -195,9 +199,9 @@ fn advance_one_frame(nes: &mut Nes, input: u8) {
 /// run and every restore is the trajectory-equality requirement.
 fn frame_signature(nes: &Nes) -> (Vec<u8>, u8, bool) {
     (
-        nes.ram_for_diff_test().to_vec(),
+        nes.get_state().ram.to_vec(),
         nes.apu.peek_byte(0x4015),
-        nes.cpu_state_for_diff_test().irq_line_low,
+        nes.get_state().cpu.irq_line_low,
     )
 }
 
@@ -255,7 +259,7 @@ fn mmc3_savestate_trajectories_resume_byte_identically() {
          {IRQ_LATCH} and ~241 clocks/frame; investigate determinism",
     );
     assert!(
-        src.ram_for_diff_test()[0x11] > 0,
+        src.get_state().ram[0x11] > 0,
         "the scanline IRQ handler never ran during warmup — the fixture's \
          IRQ chain is broken and this test would prove nothing",
     );
@@ -273,6 +277,12 @@ fn mmc3_savestate_trajectories_resume_byte_identically() {
     // component.
     for (i, blob) in blobs.iter().enumerate() {
         let save_frame = SAVE_POINTS[i];
+        // `src` above has already run past this save point, so the
+        // reference is a fresh unbroken run brought up to it.
+        let mut src = mmc3_nes(&rom);
+        for frame in 0..save_frame {
+            advance_one_frame(&mut src, input_for(frame));
+        }
         let mut restored = mmc3_nes(&rom);
         let (state, oam_dma, odo, filter) = decode_state(blob).expect("v6 decode");
         // ST1: the v6 filter component arrives intact and is applied —

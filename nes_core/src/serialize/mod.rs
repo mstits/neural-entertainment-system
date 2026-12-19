@@ -537,7 +537,7 @@ mod tests {
         let src = mid_dma_machine();
 
         let legacy = encode_state_with(&src, false).expect("legacy encode");
-        let (state, oam_dma, odo, _filter) = decode_state(&legacy).expect("legacy decode");
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
         assert!(!oam_dma.active);
         assert_eq!(oam_dma, crate::oam_dma::State::default());
 

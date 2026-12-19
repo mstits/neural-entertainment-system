@@ -58,6 +58,7 @@ pub struct N163Audio {
     /// each), 0x40-0x7F typically wave tables (nibble-packed); byte
     /// 0x7F bits 6-4 carry the active channel count. Registers and
     /// wave data share this array — plain indexing, no shadow file.
+    #[serde(with = "serde_bytes")]
     ram: [u8; 128],
     /// $F800 bits 0-6: 7-bit address into `ram` for the data port.
     addr_latch: u8,
@@ -394,7 +395,7 @@ mod tests {
         chip.write_data(0x5A); // mid-sequence latch + auto-increment state
 
         let bytes = bincode::serialize(&chip).expect("serialize");
-        let restored: N163Audio = bincode::deserialize(&bytes).expect("deserialize");
+        let mut restored: N163Audio = bincode::deserialize(&bytes).expect("deserialize");
 
         assert_eq!(restored.ram, chip.ram);
         assert_eq!(restored.addr_latch, chip.addr_latch);

@@ -84,9 +84,11 @@ fn assert_partial_commit_pc(rmw: &[u8; 3], label: &str) {
     let mut ram = vec![0u8; 2048];
 
     let mut cpu = Cpu::new();
-    cpu.regs.pc = 0xC000;
-    cpu.regs.sp = 0xFD;
-    cpu.flags = 0x24.into();
+    let mut st = cpu.get_state();
+    st.regs.pc = 0xC000;
+    st.regs.sp = 0xFD;
+    st.flags = 0x24.into();
+    cpu.apply_state(&st);
 
     let rmw_addr: u16 = 0xC002;
     // bus = None: the batch's only instructions are a RAM/imm load and
@@ -116,13 +118,13 @@ fn assert_partial_commit_pc(rmw: &[u8; 3], label: &str) {
     // The load-bearing assertion (A-1): PC must be the RMW opcode's own
     // address so the scalar fallback re-executes the full instruction.
     assert_eq!(
-        cpu.regs.pc, rmw_addr,
+        cpu.regs().pc, rmw_addr,
         "{label}: PC must be rewound to the RMW opcode, not opcode-1 \
          (the A-1 double-rewind would land at {:#06X})",
         rmw_addr - 1
     );
     // The committed instruction's register effect is visible.
-    assert_eq!(cpu.regs.a, 0x05, "{label}: LDA #$05 must be committed");
+    assert_eq!(cpu.regs().a, 0x05, "{label}: LDA #$05 must be committed");
 }
 
 #[test]
@@ -182,7 +184,7 @@ fn scalar_resumes_from_committed_pc_and_executes_rmw() {
 
     assert_eq!(cyc, 6, "INC abs must charge exactly 6 cycles in the scalar");
     assert_eq!(
-        nes.cpu.regs.pc, 0xC005,
+        nes.cpu_state_for_diff_test().regs.pc, 0xC005,
         "scalar resume from the committed PC must execute the full 3-byte \
          RMW and land on the next opcode"
     );

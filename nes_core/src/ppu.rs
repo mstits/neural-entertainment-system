@@ -4653,8 +4653,8 @@ mod advance_equivalence_tests {
             m.prg_write_byte(0x5204, 0x80); // irq_enable = true
             let mut p = restore(&seed(5, 250, true));
             p.regs.ppu_ctrl.val = bg | sp;
-            for _ in 0..70 {
-                p.tick(&mut m, &mut sink); // dots 251..=320
+            for _ in 0..71 {
+                p.tick(&mut m, &mut sink); // dots 250..=320
             }
             assert_eq!(
                 m.prg_read_byte(0x5204),
@@ -4698,7 +4698,7 @@ mod advance_equivalence_tests {
         m.prg_write_byte(0x5203, 1);
         m.prg_write_byte(0x5204, 0x80);
         let mut p = restore(&seed(261, 250, true));
-        for _ in 0..70 {
+        for _ in 0..71 {
             p.tick(&mut m, &mut sink);
         }
         assert_eq!(
