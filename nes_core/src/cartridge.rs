@@ -60,6 +60,18 @@ pub struct Cartridge {
     pub prg_rom: Vec<u8>,
     pub chr_num_banks: u8,
     pub chr: Vec<u8>,
+    /// True when the pattern table is writable CHR-RAM rather than ROM.
+    /// 2026-12-18 (open item #12): set at load by the iNES convention —
+    /// a zero CHR-ROM size means the board carries RAM at $0000-$1FFF
+    /// (the same rule that drives the 8 KB CHR-RAM fallback below, and
+    /// the only load path that allocates writable CHR). Every site that
+    /// loads real CHR-ROM banks leaves it false, so an exactly-8 KB
+    /// CHR-ROM dump is no longer indistinguishable from CHR-RAM (the
+    /// hole the mapper1 write gate previously papered over with a
+    /// shape-only heuristic). Load-derived provenance, immutable for
+    /// the cartridge's lifetime — deliberately NOT serialized in
+    /// `State` (see the bincode hazard note there).
+    pub chr_is_ram: bool,
     pub prg_ram: Vec<u8>,
     pub is_battery_backed: bool,
     /// True when the header declared NES 2.0 (flags7 bits 2-3 == 0b10).
@@ -74,6 +86,21 @@ pub struct Cartridge {
     pub md5: String,
 }
 
+// 2026-12-18 (open item #12): `chr_is_ram` is deliberately NOT a field
+// of this struct. `cartridge::State` sits MID-STREAM in the savestate
+// envelope: `nes::State` = (ram, mapper::State, cpu, ppu, apu, input,
+// cycles) and `mapper1::State` = (cartridge, shift, regs), so bytes for
+// cpu/ppu/apu/input follow immediately after this struct's payload.
+// bincode is positional and `#[serde(default)]` is inert for it —
+// appending a field here would shift every later decode and EOF-corrupt
+// every legacy blob (the exact hazard documented at mapper4.rs:794-796
+// and in serialize/mod.rs; a prior fixer corrupted legacy blobs by
+// appending to a nested State positionally). Instead the bit is
+// load-derived provenance: it comes from the ROM header
+// (`chr_rom_size == 0`), which `apply_state` never changes — a restore
+// copies chr/prg_ram bytes into the same cartridge image and never
+// swaps ROM identity, so the load-time value stays authoritative at
+// zero stream cost and with full legacy-blob compatibility.
 #[derive(Deserialize, Serialize)]
 pub struct State {
     pub mirroring: Mirroring,
@@ -288,6 +315,14 @@ impl Cartridge {
         // Checking chr_num_banks here would wrongly treat that payload as
         // "no CHR-ROM in file" and discard it.
         let mut chr_num_banks = chr_num_banks;
+        // 2026-12-18 (open item #12): the iNES convention — a zero
+        // CHR-ROM size means the board carries writable pattern-table
+        // RAM. This is exactly the condition that drives the CHR-RAM
+        // fallback below (the only path that allocates writable CHR),
+        // so one boolean captures both: every header that declares real
+        // CHR-ROM banks (including NES 2.0 exponent forms smaller than
+        // one bank) yields false; only the CHR-RAM fallback yields true.
+        let chr_is_ram = chr_rom_size == 0;
         if chr_rom_size == 0 {
             chr_num_banks = 1;
             chr = vec![0u8; CHR_ROM_BANK_SIZE as usize];
@@ -304,6 +339,7 @@ impl Cartridge {
             prg_rom,
             chr_num_banks,
             chr,
+            chr_is_ram,
             prg_ram,
             is_battery_backed,
             is_nes20,
@@ -320,6 +356,8 @@ impl Cartridge {
     }
 
     pub fn apply_state(&mut self, state: &State) {
+        // `chr_is_ram` is intentionally untouched here: it is load-derived
+        // ROM provenance (see the hazard note on `State`), not savestate.
         self.mirroring = state.mirroring;
         // Copy into the existing buffers in place when the lengths agree,
         // preserving the current allocation instead of dropping it and
@@ -446,6 +484,80 @@ mod tests {
         ];
         let rom = build_rom(fields, PRG_ROM_BANK_SIZE as usize, 0);
         Cartridge::load(&mut Cursor::new(rom)).unwrap()
+    }
+
+    // 2026-12-18 (open item #12): a zero CHR-ROM size (the iNES CHR-RAM
+    // convention) must set chr_is_ram — and it must stay set for a
+    // NES 2.0 header with the same zero size.
+    #[test]
+    fn zero_chr_size_sets_chr_is_ram() {
+        let cart = build_ram_cart();
+        assert!(cart.chr_is_ram, "chr_lo = 0 is CHR-RAM by the iNES convention");
+        assert_eq!(cart.chr.len(), CHR_ROM_BANK_SIZE as usize);
+
+        // Same shape declared as NES 2.0 (flags7 = 0x08): the decoded
+        // chr_rom_size is still 0, so the rule must not depend on the
+        // header version.
+        let fields = [
+            0x01, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0,
+        ];
+        let rom = build_rom(fields, PRG_ROM_BANK_SIZE as usize, 0);
+        let cart = Cartridge::load(&mut Cursor::new(rom)).unwrap();
+        assert!(cart.is_nes20);
+        assert!(cart.chr_is_ram);
+    }
+
+    // 2026-12-18 (open item #12): a dump that DECLARES one 8 KB CHR-ROM
+    // bank is byte-shape identical to the CHR-RAM fallback — exactly the
+    // residual hole. The loader must set chr_is_ram = false for it, so
+    // mapper1's write gate can tell the two apart.
+    #[test]
+    fn one_chr_rom_bank_clears_chr_is_ram() {
+        let fields = [
+            0x01, // byte 4: prg_lo (1 PRG bank)
+            0x01, // byte 5: chr_lo (1 CHR-ROM bank — the ambiguous shape)
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let chr_payload: Vec<u8> =
+            (0..CHR_ROM_BANK_SIZE as usize).map(|i| (i % 251 + 1) as u8).collect();
+        let mut rom = build_rom(fields, PRG_ROM_BANK_SIZE as usize, CHR_ROM_BANK_SIZE as usize);
+        // build_rom zero-fills; stamp the CHR region with a recognizable
+        // payload so the load path must carry it through verbatim.
+        rom[16 + PRG_ROM_BANK_SIZE as usize..].copy_from_slice(&chr_payload);
+        let cart = Cartridge::load(&mut Cursor::new(rom)).unwrap();
+        assert!(!cart.chr_is_ram, "an exactly-8KB CHR-ROM dump is ROM, not RAM");
+        assert_eq!(cart.chr, chr_payload, "the CHR payload must survive load");
+        assert_eq!(cart.chr_num_banks, 1);
+    }
+
+    // 2026-12-18 (open item #12): chr_is_ram is NOT serialized in
+    // cartridge::State (bincode positional hazard — see the note on
+    // State). It is load-derived ROM provenance, so a get_state →
+    // apply_state round trip must leave the load-time value untouched
+    // and authoritative — for a CHR-RAM cart (still writable) and for a
+    // CHR-ROM cart (still read-only).
+    #[test]
+    fn apply_state_preserves_chr_is_ram_provenance() {
+        let mut ram_cart = build_ram_cart();
+        let state = ram_cart.get_state();
+        ram_cart.apply_state(&state);
+        assert!(
+            ram_cart.chr_is_ram,
+            "CHR-RAM provenance must survive a state round trip"
+        );
+
+        // The CHR-ROM twin: same buffers, opposite provenance.
+        let fields = [
+            0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let rom = build_rom(fields, PRG_ROM_BANK_SIZE as usize, CHR_ROM_BANK_SIZE as usize);
+        let mut rom_cart = Cartridge::load(&mut Cursor::new(rom)).unwrap();
+        let state = rom_cart.get_state();
+        rom_cart.apply_state(&state);
+        assert!(
+            !rom_cart.chr_is_ram,
+            "CHR-ROM provenance must survive a state round trip"
+        );
     }
 
     // apply_state must write into the existing buffers rather than dropping

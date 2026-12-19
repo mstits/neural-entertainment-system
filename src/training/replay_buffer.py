@@ -29,6 +29,18 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 
+class ReplayBufferShapeError(ValueError):
+    """Raised when an append's obs rank/shape doesn't match the buffer's
+    pre-allocated slot shape, or a bulk append exceeds capacity.
+
+    F6 (2026-12-17): both entry points used to let `np.copyto` /
+    slice-assignment handle mismatches, and numpy SILENTLY BROADCASTS a
+    wrong-rank obs — e.g. a (84, 84) frame copied into a (4, 84, 84)
+    slot fills all four stack channels with that one frame, poisoning
+    the world model's temporal input with zero diagnostics. Named
+    subclass so callers can catch shape refusals specifically."""
+
+
 @dataclass
 class _BufferShapes:
     obs: tuple[int, ...]
@@ -87,7 +99,20 @@ class SequentialReplayBuffer:
         reward: float,
         done: bool,
     ) -> None:
-        """Append a single step. Wraps around when `capacity` is reached."""
+        """Append a single step. Wraps around when `capacity` is reached.
+
+        F6 (2026-12-17): the obs must match the slot shape exactly —
+        `np.copyto` would silently broadcast a wrong-rank obs (e.g. a
+        (84, 84) frame into a (4, 84, 84) slot) into N identical stacked
+        frames, and the corruption would only surface as an unlearning
+        world model far downstream."""
+        if tuple(obs.shape) != self._shapes.obs:
+            raise ReplayBufferShapeError(
+                f"add: obs shape {tuple(obs.shape)} does not match the "
+                f"buffer's slot shape {self._shapes.obs} — np.copyto would "
+                f"silently broadcast a wrong-rank obs into "
+                f"{self._shapes.obs[0]} identical stack channels"
+            )
         i = self._cursor
         # `np.copyto` is the fastest path for uint8 arrays of known
         # shape; avoids a per-step allocation in the hot append loop.
@@ -107,10 +132,29 @@ class SequentialReplayBuffer:
         rewards: np.ndarray,
         dones: np.ndarray,
     ) -> None:
-        """Bulk append. All inputs must be aligned: shape `(N, ...)`."""
+        """Bulk append. All inputs must be aligned: shape `(N, ...)`.
+
+        F6 (2026-12-17): capacity and per-obs shape are validated BEFORE
+        any write, so a refused batch leaves the buffer byte-identical —
+        the old path failed mid-write with an opaque numpy broadcast
+        error (`n > capacity` blew up inside the straddle arithmetic)
+        after already corrupting the first slots."""
         n = obs.shape[0]
         if not (actions.shape[0] == n == rewards.shape[0] == dones.shape[0]):
             raise ValueError("add_batch: all input arrays must share leading dim")
+        if n > self.capacity:
+            raise ReplayBufferShapeError(
+                f"add_batch: n={n} exceeds capacity={self.capacity} — "
+                "refusing the whole batch before any partial write"
+            )
+        if obs.ndim != 1 + len(self._shapes.obs) \
+                or tuple(obs.shape[1:]) != self._shapes.obs:
+            raise ReplayBufferShapeError(
+                f"add_batch: per-step obs shape {tuple(obs.shape[1:])} "
+                f"(ndim {obs.ndim}) does not match the buffer's slot "
+                f"shape {self._shapes.obs} — refusing instead of "
+                "silently broadcasting into the ring"
+            )
         # Vectorize via two contiguous slices when the write doesn't
         # straddle the ring boundary; fall back to per-step otherwise.
         end = self._cursor + n

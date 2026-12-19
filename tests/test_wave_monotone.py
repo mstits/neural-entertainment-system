@@ -4,9 +4,17 @@
 stream to the peak-augmented (monotone) potential: shaping pays only on new
 per-episode peaks of Phi, true deaths charge -peak (the Grzes zero-terminal
 rule on the augmented potential, so any non-clearing episode telescopes to
-exactly zero net shaping), and stall/timeout cuts (the WAVE_LOST_K
-off-envelope cut) become TRUNCATIONS — no terminal charge, and GAE
-bootstraps V instead of 0 (Pardo partial-episode bootstrapping).
+exactly zero net shaping).
+
+CLASSIFICATION (retreat-farm repair, 2026-12-17): the WAVE_LOST_K
+off-envelope cut is a TRUE terminal, not a truncation — the episode ended
+because the policy abandoned the solution envelope, not because a clock ran
+out. It charges -peak exactly like a death and GAE does NOT bootstrap past
+it. (It briefly shipped as a truncation; that re-opened the
+retreat-to-Phi=0 farm the wavefront exists to close: climb to peak P,
+retreat, linger — net +P per loop with a zero charge.) Genuine time-limit
+cuts (the backward-curriculum rung budget) remain truncations with the
+Pardo bootstrap.
 
 Key absent (the default) = the legacy -peak-on-any-non-clear behavior,
 byte-identical — pinned by the C0 master golden
@@ -185,7 +193,10 @@ def test_trainer_wires_the_monotone_rule() -> None:
     assert "wave_terminal_charge" in src, (
         "terminal branch does not use the helper"
     )
-    # The lost-cut marks a truncation under monotone.
+    # The rung-budget cut (unrelated to wave_monotone) still marks a
+    # truncation. The lost-cut does NOT: it is a true terminal under the
+    # monotone rule (retreat-farm repair, 2026-12-17) and charges -peak
+    # via wave_terminal_charge instead.
     assert "trunc_buf[t, i] = True" in src
     # CORRECTED 2026-08-28 (external audit): this used to assert
     # "trunc_buf=(trunc_buf if wave_monotone else None)" -- i.e. it PINNED
@@ -223,7 +234,7 @@ _PROFILE = ROOT / "configs" / "mario_tiles_vanilla.yaml"
     not _SMB_ROM.exists() or not _PROFILE.exists(),
     reason="SMB ROM / mario_tiles_vanilla profile not present.",
 )
-def test_monotone_lost_cut_truncates_in_real_loop(monkeypatch) -> None:
+def test_monotone_lost_cut_charges_terminal_in_real_loop(monkeypatch) -> None:
     import pickle
     import queue as _queue
     import random
@@ -282,12 +293,22 @@ def test_monotone_lost_cut_truncates_in_real_loop(monkeypatch) -> None:
 
     _run("monotone")
     assert len(captured) == 2
+    # CORRECTED 2026-12-17 (retreat-farm repair): the WAVE_LOST_K
+    # off-envelope cut is now a TRUE terminal under the monotone rule —
+    # it charges -peak like a death and does NOT mark trunc_buf. (It
+    # briefly shipped as a truncation; that re-opened the retreat-to-0
+    # farm the wavefront exists to close — climb to peak P, retreat to
+    # Phi~0, linger WAVE_LOST_K steps, bank +P with a zero charge,
+    # repeat.) The budget-cut truncation path is untouched and still
+    # covered by its own test.
     for tb, db in captured:
         assert tb is not None, "monotone run must hand the mask to GAE"
-        assert tb.any(), "the 150-step off-envelope cut never truncated"
-        assert not (tb & ~db).any(), "truncation marked on a non-done step"
+        assert not tb.any(), (
+            "the off-envelope lost-cut fired as a TRUNCATION under the "
+            "monotone rule -- it must be a true terminal charging -peak"
+        )
         # Phi==0 everywhere -> the cut is exactly 150 consecutive steps in.
-        assert tb[149].any()
+        assert db[149].any(), "lost-cut never ended the episode at step 150"
 
     captured.clear()
     _run(None)  # legacy default: wave-monotone's own lost-cut never fires

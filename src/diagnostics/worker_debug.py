@@ -229,7 +229,14 @@ class WorkerDebug:
         """Dump RAM + frame + recent actions so we can replay the sequence
         on a fresh emulator and see if it reproduces."""
         out = self._dir / tag
-        out.mkdir(parents=True, exist_ok=True)
+        # Same invariant as every write below (disk full, unwritable
+        # dir): diagnostics must never crash the worker they're trying
+        # to diagnose. The mkdir and the meta.json write at the bottom
+        # are the last two unwrapped file operations in this bundle.
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
         # Frame as raw PNG via imageio (optional; fall back to .npy).
         # Catch BOTH ImportError (no imageio) AND any write-side failure
         # (disk full, weird shape) — diagnostics must never crash the
@@ -263,5 +270,8 @@ class WorkerDebug:
             "note": note,
             "action_history_len": len(self._action_history),
         }
-        with open(out / "meta.json", "w") as f:
-            json.dump(meta, f, indent=2)
+        try:
+            with open(out / "meta.json", "w") as f:
+                json.dump(meta, f, indent=2)
+        except Exception:
+            pass

@@ -4,7 +4,6 @@ Performance benchmarks with regression thresholds.
 Measures:
   * Frame-preprocessing throughput (ops/sec)
   * Policy forward pass latency (ms) on CPU and MPS
-  * ParallelPool step throughput with FakeNESEnvironment
   * BC pretraining step time
 
 Each benchmark prints its result and, if a baseline file exists, fails
@@ -19,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -75,23 +75,38 @@ def bench_policy_forward(device: torch.device) -> float:
     return (50.0 * 8) / t  # forward-pass-samples per second
 
 
-def bench_parallel_pool() -> float:
-    from src.emulation.parallel_pool import ParallelPool
-    pool = ParallelPool(
-        rom_path="/dev/null",
-        num_workers=4,
-        env_spec="src.emulation.fake_environment:FakeNESEnvironment",
-    )
-    pool.start()
-    try:
-        pool.reset_all()
-        def loop():
-            for _ in range(50):
-                pool.step_all([0, 0, 0, 0])
-        t = _time(loop, warmup=1, trials=3)
-    finally:
-        pool.shutdown()
-    return (50.0 * 4) / t  # per-worker steps/sec
+# (2026-12-17) The old bench_parallel_pool section is gone. It imported
+# src/emulation/parallel_pool (with FakeNESEnvironment from
+# src.emulation.fake_environment) — neither file ever existed in this
+# repo's git history, so main() died with ModuleNotFoundError on every
+# run and `make bench` was broken end-to-end before it ever reached the
+# BC benchmark. The pool benchmark itself was never committed either;
+# the live pool path is the Rust nes_core Pool (see
+# src/emulation/rust_pool_adapter.py and make bench-hot for the
+# real-pool throughput numbers). This script now measures only what
+# exists: preprocessing, policy forward pass, BC step.
+
+# (2026-09-03 MISTAKES.md, bench-ancestry rule): a bench result must be
+# attributable to the code that produced it, so every run records the
+# commit, branch, and merge-base with main. Best-effort by design — a
+# null field (not an exception) when git is absent or this is not a
+# repo, so bench still runs anywhere.
+def _git_provenance() -> dict:
+    fields = {
+        "git_head": ("git", "rev-parse", "HEAD"),
+        "git_branch": ("git", "rev-parse", "--abbrev-ref", "HEAD"),
+        "git_merge_base_with_main": ("git", "merge-base", "HEAD", "main"),
+    }
+    out = {}
+    for name, cmd in fields.items():
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=10
+            )
+            out[name] = proc.stdout.strip() if proc.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            out[name] = None
+    return out
 
 
 def bench_bc_pretrain_step() -> float:
@@ -132,15 +147,18 @@ def main() -> int:
         print("policy_forward_mps ...")
         results["policy_forward_mps_samples_per_sec"] = bench_policy_forward(torch.device("mps"))
 
-    print("parallel_pool_4workers ...")
-    results["parallel_pool_steps_per_sec"] = bench_parallel_pool()
-
     print("bc_pretrain_step ...")
     results["bc_pretrain_steps_per_sec"] = bench_bc_pretrain_step()
+
+    # Provenance rides in the same JSON as the metrics (baseline file
+    # included); the print/compare loops below skip non-numeric entries.
+    results["provenance"] = _git_provenance()
 
     print()
     print("Results:")
     for k, v in results.items():
+        if isinstance(v, dict):
+            continue
         print(f"  {k}: {v:.1f}")
 
     # Compare to baseline
@@ -152,6 +170,8 @@ def main() -> int:
     baseline = json.loads(BASELINE_PATH.read_text())
     regressions = []
     for k, v in results.items():
+        if not isinstance(v, (int, float)):
+            continue
         base = baseline.get(k)
         if base is None:
             continue

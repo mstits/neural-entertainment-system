@@ -106,6 +106,15 @@ CASES = [
     ("Crystalis (USA).nes",                            265),  # MMC3 IRQ timing
     ("Rygar (USA).nes",                                  6),
     ("Ghosts'n Goblins (USA).nes",                      22),
+    # Captured, never baselined. The tape exists (34 .bin files live in
+    # mesen_tapes/, 33 of them wired above with measured ceilings) but
+    # no ceiling measurement was ever recorded for this one, and
+    # inventing one -- "like Rygar's, probably" -- would be exactly the
+    # unmeasured-constant defect the provenance discipline exists to
+    # refuse. A ceiling of None skips LOUDLY, naming the missing
+    # measurement, until a capture-verify pass supplies a real number
+    # with its own provenance comment.
+    ("Karate Kid, The (USA).nes",                     None),
 ]
 
 
@@ -143,10 +152,18 @@ def _max_divergence(rom_basename: str, mesen_tape_path: Path) -> tuple[int, int]
 @pytest.mark.parametrize("rom, ceiling", CASES, ids=[c[0] for c in CASES])
 def test_mesen_ram_divergence_within_ceiling(rom: str, ceiling: int):
     """nes_core stays within `ceiling` bytes of Mesen at any of the
-    first 120 cold-boot idle frames."""
+    first 120 cold-boot idle frames. A None ceiling is a tape captured
+    but never baselined: the case skips with that stated as the reason
+    rather than silently dropping out of the gate's coverage."""
     rom_path = REPO / "roms" / rom
     if not rom_path.exists():
         pytest.skip(f"ROM missing: {rom}")
+    if ceiling is None:
+        pytest.skip(
+            f"Mesen tape captured but never baselined: no ceiling "
+            f"measurement on record for {rom}. Run the capture-verify "
+            f"pass, record the max divergence, and give this case a "
+            f"real ceiling with provenance.")
     tape_path = TAPES_DIR / f"{rom}.bin"
     if not tape_path.exists():
         pytest.skip(

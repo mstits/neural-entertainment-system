@@ -21,11 +21,21 @@
 //!   restore at a mid-DMA cycle-locked frame boundary resumes
 //!   byte-identically instead of dropping the remaining stall.
 //!
-//! Writes stay legacy by default: version-2 blobs are produced only
-//! when `NES_STATE_V2` is set in the environment (or a caller opts in
-//! via `encode_state_with`), so the default write path is byte-
-//! identical to the pre-envelope core. The reader accepts every
-//! format unconditionally.
+//! Writes use the version-2 envelope by default as of 2026-12-17: the
+//! legacy untagged write silently DROPPED an in-flight OAM DMA (the
+//! reader forced `oam_dma::State::default()` — inactive), so a savestate
+//! taken in the 513/514-cycle $4014 window restarted without the
+//! remaining ~500-cycle stall, and every downstream replay of that
+//! blob diverged from the run that minted it. The envelope was already
+//! unconditional for odometer-on paths (v5), so the "default write path
+//! is byte-identical to the pre-envelope core" story was already
+//! conditional in practice. As of 2026-12-18 the default envelope is v6
+//! (it additionally carries the APU filter-chain accumulators, ST1 —
+//! the same defect class: state the legacy write silently dropped and
+//! every downstream replay forked on). `NES_STATE_V2=0` opts OUT
+//! explicitly for a caller that needs the legacy bytes — the knob's
+//! "v2" name is historical; it now selects "any envelope" vs the
+//! untagged format. The reader accepts every format unconditionally.
 
 use std::sync::OnceLock;
 
@@ -39,9 +49,13 @@ pub const ENVELOPE_MAGIC: u32 = 0x5341_5645;
 pub const ENVELOPE_VERSION_1: u32 = 1;
 pub const ENVELOPE_VERSION_2: u32 = 2;
 /// version 3 — payload is `bincode((nes::State, oam_dma::State,
-/// ppu::OdoState))`. Written only when the PPU odometer is enabled, so
-/// default saves stay byte-identical to the previous writer and every
-/// consumer that has not opted in sees no format change at all. The
+/// ppu::OdoState))`. Written only when the PPU odometer is enabled.
+/// (2026-12-17: this comment used to claim default saves stay
+/// byte-identical to the previous writer and every consumer that has
+/// not opted in sees no format change at all — false since the
+/// default write flipped to the version-2 envelope; see the module
+/// header, `NES_STATE_V2=0` opts out. What follows concerns a
+/// different dimension, the OdoState history:) The
 /// odometer accumulator MUST travel inside the savestate: Go-Explore
 /// restores states thousands of times per run, and an external
 /// accumulator desyncs on the first restore.
@@ -56,6 +70,22 @@ pub const ENVELOPE_VERSION_4: u32 = 4;
 /// bump: bincode is positional, so the field addition needs its own
 /// version; v4 blobs decode through `OdoStateV4` and get blank = 0.
 pub const ENVELOPE_VERSION_5: u32 = 5;
+/// version 6 — same triple as v5 plus a fourth component:
+/// `apu::FilterState`, the mixer filter chain's accumulators (ST1,
+/// savestate audit 2026-12-18). Before this version the filter chain was
+/// the one undocumented unserialized field: a restore started it from
+/// zero — an audible transient on resume, and audio-tape continuity
+/// forked at the restore point while CPU state did not. The state does
+/// NOT ride inside `nes::State` (that struct is the frozen version-1
+/// payload and bincode is positional — `apu::State` is followed in the
+/// stream by `input::State` and `cycles`, so appended fields would shift
+/// their decode and EOF-fail every legacy blob; `#[serde(default)]` is
+/// inert under bincode). Legacy blobs (untagged/v1-v5) carry no filter
+/// component and decode with the zeroed default, which `apply_decoded`
+/// declines to apply — the restore leaves the destination's filters
+/// untouched, exactly the pre-2026-12-18 behavior. Audio-only state:
+/// nothing here is CPU-observable.
+pub const ENVELOPE_VERSION_6: u32 = 6;
 
 /// The v3-era odometer payload layout, kept only to decode old blobs.
 #[derive(serde_derive::Deserialize)]
@@ -82,47 +112,52 @@ struct OdoStateV4 {
 }
 pub const ENVELOPE_HEADER_LEN: usize = 8;
 
-/// Opt-in knob for version-2 writes. Read once per process: flipping
-/// the variable mid-run cannot produce a mixed-format save stream.
+/// Knob for the write format, read once per process: flipping the
+/// variable mid-run cannot produce a mixed-format save stream. The
+/// DEFAULT is the current envelope (v6 as of 2026-12-18 — an in-flight
+/// OAM DMA has survived since the 2026-12-17 v2 flip, and the APU
+/// filter accumulators since v6; the legacy writer dropped both
+/// silently, see the module header). `NES_STATE_V2=0` opts OUT
+/// explicitly for a caller that needs the legacy untagged bytes. The
+/// "v2" name is historical — it now gates "envelope" vs "legacy".
 pub fn v2_writes_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         std::env::var_os("NES_STATE_V2")
-            .map(|v| !v.is_empty() && v != *"0")
-            .unwrap_or(false)
+            .map(|v| v != "0")
+            .unwrap_or(true)
     })
 }
 
-/// Encode with the process-default format (legacy unless
-/// `NES_STATE_V2` is set).
+/// Encode with the process-default format (the v6 envelope as of
+/// 2026-12-18 unless `NES_STATE_V2=0` opts out into the legacy untagged
+/// bytes).
 pub fn encode_state(nes: &Nes) -> bincode::Result<Vec<u8>> {
     encode_state_with(nes, v2_writes_enabled())
 }
 
 /// Encode with an explicit format choice. `v2 == false` is the legacy
 /// untagged writer, byte-identical to `bincode::serialize(&get_state())`.
+/// `v2 == true` is the current default envelope — v6 as of 2026-12-18
+/// (the name is historical; see `v2_writes_enabled`).
 pub fn encode_state_with(nes: &Nes, v2: bool) -> bincode::Result<Vec<u8>> {
-    // Odometer on -> version 5 unconditionally: coherence across
+    // Odometer on -> envelope unconditionally: coherence across
     // restores is the entire point of carrying it in the blob.
-    if nes.ppu.odometer_enabled {
-        let payload = bincode::serialize(&(
-            nes.get_state(),
-            nes.oam_dma.get_state(),
-            nes.ppu.get_odo_state(),
-        ))?;
-        let mut blob = Vec::with_capacity(ENVELOPE_HEADER_LEN + payload.len());
-        blob.extend_from_slice(&ENVELOPE_MAGIC.to_le_bytes());
-        blob.extend_from_slice(&ENVELOPE_VERSION_5.to_le_bytes());
-        blob.extend_from_slice(&payload);
-        return Ok(blob);
-    }
-    if !v2 {
+    // Otherwise the knob opts out into the legacy untagged bytes.
+    // v6 carries the odometer payload (superseding v5's triple) plus
+    // the APU filter accumulators (ST1, 2026-12-18).
+    if !nes.ppu.odometer_enabled && !v2 {
         return bincode::serialize(&nes.get_state());
     }
-    let payload = bincode::serialize(&(nes.get_state(), nes.oam_dma.get_state()))?;
+    let payload = bincode::serialize(&(
+        nes.get_state(),
+        nes.oam_dma.get_state(),
+        nes.ppu.get_odo_state(),
+        nes.apu.get_filter_state(),
+    ))?;
     let mut blob = Vec::with_capacity(ENVELOPE_HEADER_LEN + payload.len());
     blob.extend_from_slice(&ENVELOPE_MAGIC.to_le_bytes());
-    blob.extend_from_slice(&ENVELOPE_VERSION_2.to_le_bytes());
+    blob.extend_from_slice(&ENVELOPE_VERSION_6.to_le_bytes());
     blob.extend_from_slice(&payload);
     Ok(blob)
 }
@@ -133,24 +168,43 @@ pub fn has_envelope(body: &[u8]) -> bool {
 }
 
 /// Decode a state blob of any supported format. Legacy and version-1
-/// blobs yield a default (inactive) OAM-DMA snapshot.
+/// blobs yield a default (inactive) OAM-DMA snapshot; every blob older
+/// than v6 yields the zeroed `apu::FilterState` default, which
+/// `apply_decoded` declines to apply (see its comment) — the restore
+/// leaves the destination's filter chain exactly as the pre-2026-12-18
+/// reader did.
 pub fn decode_state(
     body: &[u8],
-) -> bincode::Result<(nes::State, oam_dma::State, crate::ppu::OdoState)> {
+) -> bincode::Result<(
+    nes::State,
+    oam_dma::State,
+    crate::ppu::OdoState,
+    crate::apu::FilterState,
+)> {
     if !has_envelope(body) {
         let state: nes::State = bincode::deserialize(body)?;
-        return Ok((state, oam_dma::State::default(), Default::default()));
+        return Ok((
+            state,
+            oam_dma::State::default(),
+            Default::default(),
+            Default::default(),
+        ));
     }
     let version = u32::from_le_bytes(body[4..8].try_into().expect("length checked"));
     let payload = &body[ENVELOPE_HEADER_LEN..];
     match version {
         ENVELOPE_VERSION_1 => {
             let state: nes::State = bincode::deserialize(payload)?;
-            Ok((state, oam_dma::State::default(), Default::default()))
+            Ok((
+                state,
+                oam_dma::State::default(),
+                Default::default(),
+                Default::default(),
+            ))
         }
         ENVELOPE_VERSION_2 => {
             let (s, o) = bincode::deserialize::<(nes::State, oam_dma::State)>(payload)?;
-            Ok((s, o, Default::default()))
+            Ok((s, o, Default::default(), Default::default()))
         }
         ENVELOPE_VERSION_3 => {
             let (s, o, v3) = bincode::deserialize::<(
@@ -167,7 +221,7 @@ pub fn decode_state(
                 prev_modal_x: v3.prev_modal_x,
                 prev_modal_y: v3.prev_modal_y,
                 have_prev: v3.have_prev,
-            }))
+            }, Default::default()))
         }
         ENVELOPE_VERSION_4 => {
             let (s, o, v4) = bincode::deserialize::<(
@@ -184,21 +238,30 @@ pub fn decode_state(
                 prev_modal_x: v4.prev_modal_x,
                 prev_modal_y: v4.prev_modal_y,
                 have_prev: v4.have_prev,
-            }))
+            }, Default::default()))
         }
-        ENVELOPE_VERSION_5 => bincode::deserialize::<(
+        ENVELOPE_VERSION_5 => {
+            let (s, o, od) = bincode::deserialize::<(
+                nes::State,
+                oam_dma::State,
+                crate::ppu::OdoState,
+            )>(payload)?;
+            Ok((s, o, od, Default::default()))
+        }
+        ENVELOPE_VERSION_6 => bincode::deserialize::<(
             nes::State,
             oam_dma::State,
             crate::ppu::OdoState,
+            crate::apu::FilterState,
         )>(payload),
         v => Err(Box::new(bincode::ErrorKind::Custom(format!(
             "unsupported savestate envelope version {v} \
-             (this build reads versions 1..={ENVELOPE_VERSION_5})"
+             (this build reads versions 1..={ENVELOPE_VERSION_6})"
         )))),
     }
 }
 
-/// Apply a decoded pair. The OAM-DMA snapshot is applied
+/// Apply a decoded tuple. The OAM-DMA snapshot is applied
 /// unconditionally: a legacy/version-1 decode carries the inactive
 /// default, so a restore never inherits a stale in-flight transfer
 /// from the destination machine.
@@ -207,6 +270,7 @@ pub fn apply_decoded(
     state: &nes::State,
     oam_dma: &oam_dma::State,
     odo: &crate::ppu::OdoState,
+    filter: &crate::apu::FilterState,
 ) {
     nes.apply_state(state);
     nes.oam_dma.apply_state(oam_dma);
@@ -223,6 +287,18 @@ pub fn apply_decoded(
         // phantom delta (or bump the scene) across two unrelated
         // timelines.
         nes.ppu.odo_reanchor();
+    }
+    // ST1 (2026-12-18): the filter component arrived with v6. A legacy
+    // blob carries the zeroed default and carries no filter knowledge
+    // at all — applying it would erase the destination's accumulator
+    // charge on legacy-rooted restores into an already-running machine,
+    // a behavior CHANGE, not a repair — so the default is declined and
+    // the destination's filters are left untouched, exactly as the
+    // pre-v6 reader did. A non-default snapshot is applied verbatim
+    // (that IS audio-tape coherence: the restored machine's mixer
+    // continues the source's filter history instead of restarting it).
+    if *filter != crate::apu::FilterState::default() {
+        nes.apu.apply_filter_state(filter);
     }
 }
 
@@ -378,8 +454,9 @@ mod tests {
         old_nes.apply_state(&state);
 
         let mut new_nes = fixture_nes();
-        let (state, oam_dma, odo) = decode_state(&golden).expect("new reader parses golden blob");
-        apply_decoded(&mut new_nes, &state, &oam_dma, &odo);
+        let (state, oam_dma, odo, filter) =
+            decode_state(&golden).expect("new reader parses golden blob");
+        apply_decoded(&mut new_nes, &state, &oam_dma, &odo, &filter);
 
         assert_eq!(state_digest(&old_nes), state_digest(&new_nes));
         for frame in 0..60 {
@@ -409,15 +486,17 @@ mod tests {
         }
         // The 2048 prefix is structural, not incidental: it IS the
         // serialized RAM length, pinned by the RAM array size.
-        let (state, _, _) = decode_state(&golden).expect("decode golden");
+        let (state, _, _, _) = decode_state(&golden).expect("decode golden");
         assert_eq!(state.ram.len(), 0x0800);
 
         let v2 = encode_state_with(&mid_dma_machine(), true).expect("v2 encode");
         assert!(has_envelope(&v2));
         assert_eq!(v2[..4], ENVELOPE_MAGIC.to_le_bytes());
+        // `v2 == true` selects the current default envelope — v6 as of
+        // 2026-12-18 (ST1); the version constant here tracks it.
         assert_eq!(
             u32::from_le_bytes(v2[4..8].try_into().unwrap()),
-            ENVELOPE_VERSION_2,
+            ENVELOPE_VERSION_6,
         );
     }
 
@@ -429,12 +508,12 @@ mod tests {
         let mut src = mid_dma_machine();
         let blob = encode_state_with(&src, true).expect("v2 encode");
 
-        let (state, oam_dma, odo) = decode_state(&blob).expect("v2 decode");
+        let (state, oam_dma, odo, filter) = decode_state(&blob).expect("v2 decode");
         assert_eq!(oam_dma, src.oam_dma.get_state());
         assert!(oam_dma.active, "mid-transfer DMA must survive the round trip");
 
         let mut restored = fixture_nes();
-        apply_decoded(&mut restored, &state, &oam_dma, &odo);
+        apply_decoded(&mut restored, &state, &oam_dma, &odo, &filter);
         assert_eq!(state_digest(&src), state_digest(&restored));
         assert_eq!(restored.oam_dma.get_state(), src.oam_dma.get_state());
 
@@ -458,7 +537,7 @@ mod tests {
         let src = mid_dma_machine();
 
         let legacy = encode_state_with(&src, false).expect("legacy encode");
-        let (state, oam_dma, odo) = decode_state(&legacy).expect("legacy decode");
+        let (state, oam_dma, odo, _filter) = decode_state(&legacy).expect("legacy decode");
         assert!(!oam_dma.active);
         assert_eq!(oam_dma, crate::oam_dma::State::default());
 
@@ -466,7 +545,7 @@ mod tests {
         v1.extend_from_slice(&ENVELOPE_MAGIC.to_le_bytes());
         v1.extend_from_slice(&ENVELOPE_VERSION_1.to_le_bytes());
         v1.extend_from_slice(&bincode::serialize(&src.get_state()).expect("serialize"));
-        let (v1_state, v1_dma, _v1_odo) = decode_state(&v1).expect("v1 envelope decode");
+        let (v1_state, v1_dma, _v1_odo, _v1_filter) = decode_state(&v1).expect("v1 envelope decode");
         assert!(!v1_dma.active);
         assert_eq!(
             bincode::serialize(&v1_state).expect("serialize"),
@@ -475,7 +554,7 @@ mod tests {
 
         let mut target = mid_dma_machine();
         assert!(target.oam_dma.active);
-        apply_decoded(&mut target, &state, &oam_dma, &odo);
+        apply_decoded(&mut target, &state, &oam_dma, &odo, &filter);
         assert!(
             !target.oam_dma.active,
             "legacy restore must not inherit the destination's stale DMA",
@@ -501,33 +580,117 @@ mod tests {
         );
     }
 
-    /// Knob-off default: with `NES_STATE_V2` unset, `encode_state`
-    /// produces exactly the golden legacy bytes.
+    /// Knob-on default (2026-12-17 flip; superseded to v6 on
+    /// 2026-12-18 — ST1): with `NES_STATE_V2` unset, `encode_state`
+    /// produces a version-6 envelope — an in-flight OAM DMA and the APU
+    /// filter accumulators both survive, state the legacy default
+    /// silently dropped. The golden LEGACY bytes are still pinned, via
+    /// the explicit opt-out in `legacy_write_round_trips_golden_bytes`
+    /// below, and the legacy blob itself is pinned unchanged as a
+    /// DECODE fixture.
     #[test]
-    fn v2_writes_default_off() {
+    fn envelope_writes_default_on() {
+        if std::env::var_os("NES_STATE_V2").is_some() {
+            return; // an explicit override is respected either way
+        }
+        assert!(v2_writes_enabled());
+        let blob = encode_state(&fixture_machine()).expect("encode");
+        assert!(has_envelope(&blob));
+        let version = u32::from_le_bytes(blob[4..8].try_into().unwrap());
+        assert_eq!(version, ENVELOPE_VERSION_6);
+        // And the envelope body parses through the universal reader
+        // (which still accepts legacy blobs — that path is pinned by
+        // the fixture decode tests).
+        decode_state(&blob).expect("decode");
+    }
+
+    /// ST1 (2026-12-18): the filter accumulators ride the v6 component
+    /// and are applied on restore — audio-tape coherence — while a
+    /// legacy blob's absent component is declined by `apply_decoded`,
+    /// leaving the destination's filter charge untouched (the pre-v6
+    /// behavior).
+    #[test]
+    fn v6_round_trips_filter_accumulators_and_legacy_declines() {
+        let mut nes = fixture_machine();
+        // Charge via the public apply path (the fixture ROM's audio is
+        // silent, so a tick-driven charge would leave the accumulators
+        // at zero and prove nothing).
+        let charged = crate::apu::FilterState {
+            low_pass_last_out: 0.125,
+            high_pass_1_last_in: -0.5,
+            high_pass_1_last_out: 1.25e-2,
+            high_pass_2_last_in: 2.0,
+            high_pass_2_last_out: -7.5e-3,
+        };
+        nes.apu.apply_filter_state(&charged);
+
+        // Explicit format choice, not `encode_state`, so the test is
+        // deterministic under the `NES_STATE_V2` knob either way.
+        let v6 = encode_state_with(&nes, true).expect("v6 encode");
+        let (state, oam_dma, odo, filter) = decode_state(&v6).expect("v6 decode");
+        assert_eq!(filter, charged, "v6 blob must carry the filter snapshot");
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
+        assert_eq!(
+            nes.apu.get_filter_state(),
+            charged,
+            "v6 restore must apply the filter snapshot verbatim"
+        );
+
+        // Legacy bytes carry no filter component: the decode yields the
+        // zeroed default and the apply leaves the destination alone.
+        let legacy = encode_state_with(&nes, false).expect("legacy encode");
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
+        assert_eq!(filter, crate::apu::FilterState::default());
+        // The destination is carrying the charged snapshot (re-affirmed
+        // so the next assertion is against a known state) — the legacy
+        // apply must leave it exactly as it is.
+        nes.apu.apply_filter_state(&charged);
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
+        assert_eq!(
+            nes.apu.get_filter_state(),
+            charged,
+            "legacy restore must not touch the destination's filter charge"
+        );
+    }
+
+    /// The explicit opt-out still produces exactly the golden legacy
+    /// bytes, so a caller that needs the pre-envelope format has a
+    /// pinned path to it.
+    #[test]
+    fn legacy_write_round_trips_golden_bytes() {
         if std::env::var_os("NES_STATE_V2").is_some() {
             return;
         }
-        assert!(!v2_writes_enabled());
-        let blob = encode_state(&fixture_machine()).expect("encode");
+        let legacy =
+            encode_state_with(&fixture_machine(), false).expect("legacy encode");
+        assert!(!has_envelope(&legacy));
         assert_eq!(
-            blob,
+            legacy,
             std::fs::read(fixture_path()).expect("golden fixture present"),
         );
     }
 
+    /// Renamed from `odometer_off_keeps_writer_byte_identical`
+    /// (2026-12-18, ST1): that name's premise — the odometer-off
+    /// default write stays byte-identical to the pre-odometer core —
+    /// was already invalidated by the 2026-12-17 v2-default flip (the
+    /// old body asserted `!has_envelope` on the DEFAULT write, which
+    /// the v2 flip made false). Pin the actual contract today: the
+    /// explicit opt-out still produces the untagged legacy bytes, and
+    /// the default envelope write is v6.
     #[test]
-    fn odometer_off_keeps_writer_byte_identical() {
-        // The entire compatibility story: with the odometer disabled,
-        // both writer modes produce exactly the bytes they did before
-        // the odometer existed.
+    fn opt_out_writes_untagged_and_default_writes_v6() {
         let nes = fixture_machine();
         assert!(!nes.ppu.odometer_enabled);
-        let legacy = encode_state(&nes).expect("legacy encode");
-        assert!(!has_envelope(&legacy));
-        let v2 = encode_state_with(&nes, true).expect("v2 encode");
-        let version = u32::from_le_bytes(v2[4..8].try_into().unwrap());
-        assert_eq!(version, ENVELOPE_VERSION_2);
+        let opt_out = encode_state_with(&nes, false).expect("opt-out encode");
+        assert!(!has_envelope(&opt_out));
+        assert_eq!(
+            opt_out,
+            std::fs::read(fixture_path()).expect("golden fixture present"),
+        );
+        let default = encode_state(&nes).expect("default encode");
+        let version = u32::from_le_bytes(default[4..8].try_into().unwrap());
+        assert_eq!(version, ENVELOPE_VERSION_6);
     }
 
     #[test]
@@ -565,7 +728,7 @@ mod tests {
         blob.extend_from_slice(&ENVELOPE_MAGIC.to_le_bytes());
         blob.extend_from_slice(&ENVELOPE_VERSION_3.to_le_bytes());
         blob.extend_from_slice(&payload);
-        let (_, _, odo) = decode_state(&blob).expect("v3 decode");
+        let (_, _, odo, _) = decode_state(&blob).expect("v3 decode");
         assert!(odo.enabled);
         assert_eq!(odo.odometer_x, 777);
         assert_eq!(odo.scene, 0);
@@ -608,7 +771,7 @@ mod tests {
         blob.extend_from_slice(&ENVELOPE_MAGIC.to_le_bytes());
         blob.extend_from_slice(&ENVELOPE_VERSION_4.to_le_bytes());
         blob.extend_from_slice(&payload);
-        let (_, _, odo) = decode_state(&blob).expect("v4 decode");
+        let (_, _, odo, _) = decode_state(&blob).expect("v4 decode");
         assert!(odo.enabled);
         assert_eq!(odo.odometer_x, 555);
         assert_eq!(odo.scene, 9, "scene must still decode correctly through the v4 path");
@@ -616,7 +779,11 @@ mod tests {
     }
 
     #[test]
-    fn odometer_on_writes_v5_and_round_trips() {
+    fn odometer_on_writes_v6_and_round_trips() {
+        // Renamed from `..._writes_v5_...` (2026-12-18, ST1): the v6
+        // envelope superseded v5's write path — same odometer triple
+        // plus the ST1 filter component — so an odometer-on machine
+        // now writes v6. v5 blobs remain READABLE (decode test above).
         let mut nes = fixture_machine();
         nes.ppu.apply_odo_state(&crate::ppu::OdoState {
             scene: 0,
@@ -630,12 +797,12 @@ mod tests {
         });
         nes.ppu.odometer_scene = 5;
         nes.ppu.odo_blank = 7;
-        let blob = encode_state(&nes).expect("v5 encode");
+        let blob = encode_state(&nes).expect("v6 encode");
         assert!(has_envelope(&blob));
         let version = u32::from_le_bytes(blob[4..8].try_into().unwrap());
-        assert_eq!(version, ENVELOPE_VERSION_5);
+        assert_eq!(version, ENVELOPE_VERSION_6);
 
-        let (state, oam_dma, odo) = decode_state(&blob).expect("v5 decode");
+        let (state, oam_dma, odo, filter) = decode_state(&blob).expect("v6 decode");
         assert!(odo.enabled);
         assert_eq!(odo.scene, 5);
         assert_eq!(odo.blank, 7);
@@ -644,7 +811,7 @@ mod tests {
         assert_eq!(odo.prev_modal_x, 300);
 
         let mut target = fixture_nes();
-        apply_decoded(&mut target, &state, &oam_dma, &odo);
+        apply_decoded(&mut target, &state, &oam_dma, &odo, &filter);
         assert!(target.ppu.odometer_enabled);
         assert_eq!(target.ppu.odometer_x, 12345);
         assert_eq!(target.ppu.odometer_y, -67);
@@ -669,8 +836,8 @@ mod tests {
         });
         let blob = encode_state(&nes).expect("encode at 1000");
         nes.ppu.odometer_x = 2000;
-        let (state, oam_dma, odo) = decode_state(&blob).expect("decode");
-        apply_decoded(&mut nes, &state, &oam_dma, &odo);
+        let (state, oam_dma, odo, filter) = decode_state(&blob).expect("decode");
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
         assert_eq!(nes.ppu.odometer_x, 1000);
     }
 
@@ -691,9 +858,9 @@ mod tests {
             prev_modal_y: 6,
             have_prev: true,
         });
-        let (state, oam_dma, odo) = decode_state(&legacy).expect("legacy decode");
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
         assert!(!odo.enabled);
-        apply_decoded(&mut nes, &state, &oam_dma, &odo);
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
         assert!(nes.ppu.odometer_enabled, "restore must not disable");
         assert_eq!(nes.ppu.odometer_x, 777);
         assert_eq!(nes.ppu.odometer_y, 42);
@@ -714,9 +881,9 @@ mod tests {
         nes.ppu.odo_test_fold_uniform(316, 0);
         assert_eq!(nes.ppu.odometer_x, 16);
 
-        let (state, oam_dma, odo) = decode_state(&legacy).expect("legacy decode");
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
         assert!(!odo.enabled);
-        apply_decoded(&mut nes, &state, &oam_dma, &odo);
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
 
         // First fold after the restore comes from the restored
         // timeline's origin. A stale anchor at 316 would read 380 as
@@ -738,8 +905,8 @@ mod tests {
         nes.ppu.odo_test_fold_uniform(300, 0);
         nes.ppu.odo_test_fold_uniform(316, 0);
 
-        let (state, oam_dma, odo) = decode_state(&legacy).expect("legacy decode");
-        apply_decoded(&mut nes, &state, &oam_dma, &odo);
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
 
         // Restored origin far from the stale anchor (|100 - 316| > 64):
         // a stale anchor would read it as a rendered cut.
@@ -756,8 +923,8 @@ mod tests {
         // Worker abandoned mid-frame by a cycle-locked save.
         nes.ppu.odo_test_seed_lines(130, 999, 0);
 
-        let (state, oam_dma, odo) = decode_state(&legacy).expect("legacy decode");
-        apply_decoded(&mut nes, &state, &oam_dma, &odo);
+        let (state, oam_dma, odo, filter) = decode_state(&legacy).expect("legacy decode");
+        apply_decoded(&mut nes, &state, &oam_dma, &odo, &filter);
         assert_eq!(
             nes.ppu.odo_test_line_n(),
             0,

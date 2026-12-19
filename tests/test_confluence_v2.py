@@ -90,6 +90,11 @@ def _game(**clear) -> GenericGame:
             "level_key": [],
             "lives": A_LIVES,
             "clear": dict({"mode": "confluence"}, **clear),
+            # 2026-12-17 (P1, Rule 2 fail-closed): the integer path rides
+            # MEASURED. These tests pin the live hook's dead-before-clear
+            # ordering and veto behavior, not the unmeasured dropout; a
+            # signal with no measured null fire-rate casts nothing now.
+            "null_rates": {"tally": 0.0, "coord": 0.0},
         }
     })
 
@@ -674,8 +679,22 @@ def test_the_shipped_confluence_profiles_stay_on_the_default_path() -> None:
     for name, (prof, cl) in found.items():
         for knob in ("persist_checks", "progress_median", "room_veto"):
             assert knob not in cl, f"{name} silently opted into {knob}"
+        # 2026-12-17 (P1, Rule 2 fail-closed): a confluence profile whose
+        # null fire-rates are unmeasured no longer adjudicates on them —
+        # it fails CLOSED at launch (UNFIREABLE, gap named) until its
+        # nulls are measured, which is the same trip the dead-hook configs
+        # below already get. A profile that measured its nulls must still
+        # reach its own bar. What may NOT come back is the third state the
+        # old assertion permitted: silent, unmeasured, "fireable".
         r = clear_reachability(prof)
-        assert r.ok, f"{name} declares a hook that cannot fire: {r.reason}"
+        measured = bool((prof.get("solve") or {}).get("null_rates"))
+        if measured:
+            assert r.ok, f"{name} is measured and must fire: {r.reason}"
+        else:
+            assert not r.ok, (
+                f"{name} declares a hook that cannot fire: {r.reason}")
+            assert "UNMEASURED, IGNORED" in r.reason, (
+                f"{name}: the fail-closed refusal must name the gap")
 
 
 # --------------------------------------------------------------------------

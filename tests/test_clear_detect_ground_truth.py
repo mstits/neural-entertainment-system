@@ -78,4 +78,13 @@ def test_a_bad_action_id_in_one_run_does_not_discard_the_others(tmp_path) -> Non
     bad_result = summary["per_run"][1]
     assert "error" in bad_result
 
+    # The isolation contract is untouched by the 2026-12-17 Rule 2
+    # fail-closed change: a profile-less replay's rows still classify
+    # without a quorum table (n_valid counts the completed good row), and
+    # the fold inside run_episode simply no longer counts unmeasured
+    # modalities toward the bar — the report names them instead of
+    # scoring them.
     assert summary["n_valid"] == 1
+    assert summary["per_run"][0]["unmeasured_modalities"], (
+        "the profile-less roster is unmeasured, and the report says so "
+        "rather than scoring it")

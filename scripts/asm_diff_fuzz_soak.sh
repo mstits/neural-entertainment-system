@@ -23,6 +23,8 @@ cd "$REPO"
 
 ITERATIONS=${ITERATIONS:-216000000}
 INSTRS=${INSTRS:-16}
+# Reproducibility contract: a soak is reproducible ONLY with the SEED
+# echoed into its log below; re-run with SEED=<n> to repeat it exactly.
 SEED=${SEED:-$(date +%s)}
 
 mkdir -p logs

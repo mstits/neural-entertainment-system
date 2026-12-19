@@ -401,6 +401,13 @@ impl Nes {
         // 95%+ of calls not at a boundary pay 2 field loads + 2
         // branches, comparable to the baseline's own checks inside
         // `Cpu::tick`.
+        //
+        // Cheat gate (2026-12-17, D3 audit): armed Game Genie cheats
+        // exclude the whole fast path — the ASM batcher reads PRG/RAM
+        // through raw pointers and bypasses the SystemBus::read_byte
+        // site where cheats apply, so cheat+ASM would silently play
+        // different gameplay than cheat+scalar. See the
+        // `cheats.is_empty()` clause below.
         if self.cpu.cycle == 0
             && self.cpu.instruction.is_none()
             && !self.trace
@@ -423,6 +430,29 @@ impl Nes {
             // per-cycle path. Same trade as the two flags below: the
             // fidelity lane pays speed for exactness.
             && !self.cpu.hw_mmio_read_timing
+            // 2026-12-17 (D1, audit): write-side counterpart of the read
+            // gate above. The ASM batcher commits absolute-mode
+            // PPU-register stores at the batch boundary, so
+            // `hw_mmio_write_timing`'s final-cycle write deferral never
+            // happens on the batched path — arming write-timing alone
+            // (without `--hw-all`'s read gate) left ASM running without
+            // exact-dot write placement. Same single-knob hole the read
+            // check closed; `--hw-all` behavior is unchanged (it sets
+            // both knobs, and was already excluded via the read gate).
+            && !self.cpu.hw_mmio_write_timing
+            // 2026-12-17 (D3, audit): Game Genie cheats are applied
+            // inside SystemBus::read_byte (system_bus.rs) — a
+            // compare/value override on the byte the CPU reads. The
+            // ASM fast path reads PRG through the raw x28 window
+            // pointer and RAM through the raw RAM pointer, never
+            // through `read_byte`, so an armed cheat on a code/data
+            // address silently stops applying for ASM-run
+            // instructions: cheat+ASM plays different gameplay than
+            // cheat+scalar. Exclude the whole fast-path gate (ASM and
+            // the Rust bulk batcher behind it) whenever any cheat is
+            // armed. `cheats` is empty for the entire training/solver
+            // pipeline, so the HashMap len check costs nothing there.
+            && self.cheats.is_empty()
             // φ2 NMI-line sampling needs the per-dot interleave in
             // Nes::tick: the ASM/bulk paths sample the line once at
             // batch end — coarser even than end-of-cycle — and cannot
@@ -556,6 +586,17 @@ impl Nes {
                 let cb_stall_extra = crate::cpu_asm::take_asm_stall_extra();
                 drop(bus);
                 if let Some(r) = result {
+                    // 2026-12-17 (D2, audit): `try_step_asm` never touches
+                    // `cpu.cycles_total` — the per-cycle path books one
+                    // CYC per tick inside `Cpu::tick` and the Rust bulk
+                    // path books inside `try_bulk_step`, but the ASM fast
+                    // path only reported its consumption as
+                    // `r.cycles_consumed`. Book it here so a savestate
+                    // taken after ASM-run instructions doesn't carry a
+                    // stale CYC counter. Contained today (ASM only runs
+                    // when `!trace`, and trace is the CYC consumer), which
+                    // is why it survived this long.
+                    self.cpu.book_cycles(r.cycles_consumed as u64);
                     // MMIO callbacks already ticked PPU/APU for
                     // `cycles_ticked_in_callback` cycles via real sinks.
                     // Remainder (non-MMIO cycles) gets ticked here.
@@ -1237,6 +1278,41 @@ impl Nes {
         // the only path (besides construction / reset / apply_state)
         // that changes what `asm_bulk_cycles()` returns.
         self.cached_asm_bulk_cycles = self.mapper.asm_bulk_cycles();
+        // 2026-12-17 (D5, audit): the invariant "a mapper reports a PRG
+        // window only while batch > 1 is safe" is a convention, not
+        // something this API enforces — the budget a mapper runs is
+        // whatever its `set_asm_bulk_cycles_override` impl decides, and
+        // a caller can ask for bulk 16 on a banked mapper (MMC3 is
+        // bulk 1 by design) with nothing here pushing back. Batch > 1
+        // on a banked mapper is unsafe for two reasons: a mid-batch
+        // bank switch leaves the ASM's cached PRG window (x28) stale
+        // for the rest of the batch, and mapper/scanline IRQs can
+        // assert mid-batch where batching delays service past the
+        // instruction boundary (see the MMC3 note on
+        // `Mapper::set_asm_bulk_cycles_override` in mapper.rs, and the
+        // zelda_bulk16 IRQ-slip receipt in tests/asm_bulk_override.rs).
+        // Only MMC1 and UxROM are structurally batch-safe (no IRQ
+        // line; bank-switch writes rebuild the window in place).
+        // Debug builds get a loud message when a >1 request lands on a
+        // mapper that still reports 1 after the call — i.e. the
+        // override was a no-op and the mapper is (still) at the banked
+        // default. Release keeps the silent no-op behavior byte-for-
+        // byte; this comment is the only guard there.
+        #[cfg(debug_assertions)]
+        {
+            if cycles > 1 && self.cached_asm_bulk_cycles == 1 {
+                eprintln!(
+                    "set_asm_bulk_cycles_override({cycles}) REFUSED: mapper \
+                     still reports asm_bulk_cycles()=1 after the call, i.e. \
+                     the override is a no-op for this mapper. Forcing batch>1 \
+                     on a banked mapper is a hazard: a mid-batch bank switch \
+                     leaves the ASM PRG window stale, and mapper/scanline IRQs \
+                     can assert mid-batch where batching delays service. Only \
+                     MMC1 (mapper 1) and UxROM (mapper 2) honor the override; \
+                     keeping bulk=1."
+                );
+            }
+        }
     }
 
     /// Coarse batchability sample for `cached_ppu_batchable`. See the
@@ -1264,6 +1340,13 @@ impl Nes {
             );
             self.cpu.reset(&mut bus);
         }
+        // 2026-12-17 (F1, audit): quiesce an in-flight OAM DMA. A $4014
+        // write armed just before the reset left `oam_dma.active` set, so
+        // up to 256 stale-page transfers ran through `handle_oam_dma`
+        // before the first boot instruction. `OamDma` has no reset of its
+        // own; `new()` is the fully-quiesced state (active/page/count/
+        // data/dummy_read).
+        self.oam_dma = OamDma::new();
         self.ppu.reset();
         self.apu.reset();
         // Cartridge-side state (PRG/CHR bank registers, mirroring,
@@ -1557,6 +1640,61 @@ mod oam_dma_bus_tests {
                 "OAM[{i}] from mirrored page $0A did not resolve to $0200",
             );
         }
+    }
+
+    /// 2026-12-17 (F1, audit): a reset landing mid-OAM-DMA used to leave
+    /// `oam_dma.active` set, so `Nes::tick`'s `handle_oam_dma` kept
+    /// running the stale page's transfers — up to 256 of them — before
+    /// the first boot instruction. Post-fix, `Nes::reset` quiesces the
+    /// engine and no transfer progress happens afterward.
+    #[test]
+    fn reset_quiesces_in_flight_oam_dma() {
+        let mut nes = build_nes();
+        nes.reset();
+
+        // Arm a DMA from page $02 exactly the real path does ($4014).
+        {
+            let mut bus = SystemBus::new(
+                &mut nes.ram,
+                &mut nes.mapper,
+                &mut nes.ppu,
+                &mut nes.apu,
+                &mut nes.oam_dma,
+                &mut nes.input,
+                &nes.cheats,
+            );
+            bus.write_byte(OAMADDR_ADDRESS, 0x00);
+            bus.write_byte(crate::system_bus::OAMDMA_ADDRESS, 0x02);
+        }
+        assert!(nes.oam_dma.active, "$4014 write must arm OAM DMA");
+
+        // Run partway into the 513/514-cycle transfer so the engine is
+        // mid-flight (count > 0) when the reset lands.
+        let mut v = NullSinks;
+        let mut a = NullSinks;
+        for _ in 0..16 {
+            nes.tick(&mut v, &mut a);
+        }
+        assert!(
+            nes.oam_dma.active,
+            "setup: DMA must still be mid-transfer after 16 ticks"
+        );
+
+        nes.reset();
+
+        assert!(
+            !nes.oam_dma.active,
+            "reset must quiesce an in-flight OAM DMA"
+        );
+        assert_eq!(nes.oam_dma.count, 0, "stale transfer progress dropped");
+
+        // No stale transfers run post-reset: a full DMA's worth of ticks
+        // (600 > 514) never re-arms the engine or advances the counter.
+        for _ in 0..600 {
+            nes.tick(&mut v, &mut a);
+        }
+        assert!(!nes.oam_dma.active, "no stale transfers after reset");
+        assert_eq!(nes.oam_dma.count, 0, "no transfer progress after reset");
     }
 }
 
@@ -3100,6 +3238,7 @@ mod mapper_reset_tests {
             prg_rom: vec![0u8; 8 * 16 * 1024],
             chr_num_banks: 8,
             chr: vec![0u8; 8 * 8 * 1024],
+            chr_is_ram: false,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,

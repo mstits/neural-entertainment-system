@@ -154,7 +154,32 @@ class GoExploreArchive:
         # (the state `record()` most recently accepted for it) — a resumed
         # archive therefore starts every key at merit 0 (`.get(key, 0.0)`),
         # never at a value banked under a different build's merit function.
+        # 2026-12-17 (M2, determinism audit — the cost of that tradeoff, on
+        # the record): the non-persistence means a resumed run's incumbents
+        # read merit 0.0 in the selector's `merit_map.get` until THIS run
+        # re-earns a merit for the key, so between the resume and the first
+        # re-banking a resumed run under-weights lock cells relative to the
+        # never-interrupted run, whose merit_map carried the banked values
+        # at that same point. K6's `_merit_resumed` flag below already stops
+        # the WORSE failure (a phantom 0.0 losing a tie it should win); what
+        # remains is this under-weighting — accepted here because persisting
+        # a merit banked under an unknown build's function would trade a
+        # bounded, K6-guarded bias for an unguarded wrong-merit comparison.
         self._merit: dict[CellKey, float] = {}
+        # 2026-12-17 (K6): True once load() has replaced the cells from
+        # disk. A resumed incumbent's merit is UNKNOWN — `_merit` is
+        # deliberately not persisted (a value banked under a different
+        # build's merit function must not be trusted) — but comparing new
+        # merits against the DEFAULT 0.0 as if it were the incumbent's
+        # real merit let any positive merit displace the incumbent at an
+        # equal score: the tie broke the WRONG way relative to a fresh
+        # run, where the banked merit is known. With this flag, a
+        # merit-bearing observation at a resumed key cannot use merit to
+        # win a tie until THIS run has banked a merit for that key; the
+        # un-armed (score, then steps) rule governs until then. Fresh
+        # runs are unaffected (the flag is False, so `merit_known` below
+        # is always True, textually the pre-K6 rule).
+        self._merit_resumed = False
         self._rng = random.Random(seed)
         # Monotone counters for reporting / convergence checks.
         self.total_records = 0
@@ -201,7 +226,15 @@ class GoExploreArchive:
         different score. Deliberately NOT a `Cell` field: kept in
         `self._merit`, which `save()`/`load()` never touch, so it cannot
         leak into `archive.pkl` or into any score/steps a plain reader of
-        this archive sees."""
+        this archive sees.
+
+        On a RESUMED archive (after `load()`), an incumbent whose merit
+        this run has not banked yet has UNKNOWN merit, and merit breaks
+        no tie against it — the un-armed (score, steps) rule governs
+        until this run records a merit for that key (2026-12-17, K6:
+        comparing against the default 0.0 let a lower merit displace a
+        higher-merit incumbent after a resume, inverting the fresh-run
+        rule)."""
         # Caller-supplied key override: lets a harvester augment the state
         # key with trajectory features (e.g. the maze loop-count) that a
         # ram-only cell_fn cannot see. Default preserves prior behavior.
@@ -231,15 +264,23 @@ class GoExploreArchive:
             )
         else:
             best_merit = self._merit.get(key, 0.0)
+            # 2026-12-17 (K6): on a resumed archive the incumbent's merit
+            # is unknown until this run banks one — see `_merit_resumed`
+            # at __init__. Until then merit may not break the tie at all;
+            # the steps rule (the un-armed comparator) governs, so the
+            # tie cannot break the wrong way off a default 0.0.
+            merit_known = (key in self._merit) or not self._merit_resumed
             dominates = (
                 score > existing.best_score + 1e-9
                 or (
                     abs(score - existing.best_score) <= 1e-9
+                    and merit_known
                     and merit > best_merit + 1e-9
                 )
                 or (
                     abs(score - existing.best_score) <= 1e-9
-                    and abs(merit - best_merit) <= 1e-9
+                    and (not merit_known
+                         or abs(merit - best_merit) <= 1e-9)
                     and steps < existing.best_steps
                 )
             )
@@ -451,6 +492,12 @@ class GoExploreArchive:
                     )
         with open(path, "rb") as f:
             self._cells = pickle.load(f)
+        # 2026-12-17 (K6): every incumbent just loaded has UNKNOWN merit —
+        # see `_merit_resumed` at __init__ for the tie-break rule this
+        # arms. (Deliberately not persisted with the cells: a value
+        # banked under a different build's merit function must not be
+        # trusted; neutral-until-re-earned is the honest middle.)
+        self._merit_resumed = True
 
 
 # ---------------------------------------------------------------------

@@ -107,12 +107,26 @@ def summarize(game_key: str, display_name: str, base: Path = Path("checkpoints")
         out["seed"] = man.get("seed")
         out["commit"] = man.get("git_commit")
 
-    # Latest eval.
+    # Latest eval. (2026-12-17 audit, S5: eval.jsonl only gains a row on
+    # a SUCCESSFUL eval, so after a failed eval run `evals[-1]` is the
+    # previous run's number presented as current. Display the last row
+    # that actually measured a clear rate, carry its own timestamp and
+    # episode count so a reader can see its age, and flag `eval_stale`
+    # when any later row exists with a non-ok status.)
     evals = _read_jsonl(ckpt_dir / "eval.jsonl")
-    if evals:
-        e = evals[-1]
+    last_ok = max(
+        (i for i, e in enumerate(evals) if e.get("clear_rate") is not None),
+        default=None,
+    )
+    if last_ok is not None:
+        e = evals[last_ok]
         out["eval_clear_rate"] = e.get("clear_rate")
         out["eval_max_byte"] = e.get("mean_max_byte")
+        out["eval_timestamp"] = e.get("timestamp")
+        out["eval_n_episodes"] = e.get("n_episodes")
+        if any(r.get("status") not in (None, "ok")
+               for r in evals[last_ok + 1:]):
+            out["eval_stale"] = True
 
     return out
 
@@ -130,11 +144,21 @@ def main() -> int:
     rows = [summarize(k, n) for k, n in GAMES]
 
     print(f"{'game':<13}{'status':<9}{'iter':>7}{'best_fit':>10}"
-          f"{'clears':>8}{'entropy':>9}{'RTx':>7}{'stage':>6}{'eval%':>7}")
-    print("-" * 76)
+          f"{'clears':>8}{'entropy':>9}{'RTx':>7}{'stage':>6}{'eval':>14}")
+    print("-" * 83)
     for r in rows:
         rtx = r.get("realtime_x")
         cr = r.get("eval_clear_rate")
+        # 2026-12-17 audit (S5): show the eval's own sample size, and
+        # mark the cell STALE when the displayed eval predates a later
+        # failed run, so an old clear rate is never read as current.
+        ev = "-"
+        if cr is not None:
+            ev = _fmt(cr * 100, ".0f") + "%"
+            if r.get("eval_n_episodes") is not None:
+                ev += f" (n{r['eval_n_episodes']})"
+            if r.get("eval_stale"):
+                ev += " STALE"
         print(
             f"{r['game']:<13}"
             f"{r['status']:<9}"
@@ -144,7 +168,7 @@ def main() -> int:
             f"{_fmt(r.get('last_entropy'), '.2f'):>9}"
             f"{(_fmt(rtx, '.0f') + 'x') if rtx is not None else '-':>7}"
             f"{r.get('curriculum_stage', 0):>6}"
-            f"{(_fmt(cr * 100, '.0f') + '%') if cr is not None else '-':>7}"
+            f"{ev:>14}"
         )
 
     # Provenance footer for trained games.

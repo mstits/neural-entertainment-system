@@ -74,6 +74,26 @@ def test_missing_reinforce_block_behaves_like_empty_dict():
     )
 
 
+def test_ppo_clip_eps_zero_resolves_to_engine_default():
+    """ppo_clip_eps <= 0 means "use the engine default 0.2" — the same
+    resolution on BOTH learning paths.
+
+    2026-12-17 reconciliation: ppo_losses() (the shared loss helper behind
+    the vanilla-PPO and recurrent paths) has always fallen back to 0.2
+    when clip_eps <= 0, but the GA path's inline surrogate used to treat
+    0 as "disable clipping entirely" (vanilla REINFORCE). Trainer.__init__
+    now normalizes at the single resolution site and from_profile mirrors
+    it, so a profile's 0 can't mean two different trust regions.
+    """
+    zero = PPOConfig.from_profile({"reinforce": {"ppo_clip_eps": 0}})
+    negative = PPOConfig.from_profile({"reinforce": {"ppo_clip_eps": -0.5}})
+    assert zero.clip_eps == 0.2
+    assert negative.clip_eps == 0.2
+    # An explicit positive value passes through untouched.
+    explicit = PPOConfig.from_profile({"reinforce": {"ppo_clip_eps": 0.3}})
+    assert explicit.clip_eps == 0.3
+
+
 def test_value_loss_kind_is_lowercased_and_validated():
     cfg = PPOConfig.from_profile({"reinforce": {"value_loss": "HUBER"}})
     assert cfg.value_loss_kind == "huber"

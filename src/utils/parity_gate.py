@@ -20,6 +20,18 @@ integrity failure on a good tape and froze a 127G archival decision on
 uses the same domain so a receipt and a ledger entry are comparable by
 hash without either side re-deriving anything.
 
+THE RECEIPT MUST BE FOR THE ROM THE TAPE WILL RUN ON. `tape_sha256`
+hashes the action ARRAY, not the replay, so on its own a receipt says
+nothing about which cartridge it was replayed against: a receipt
+produced against ROM B satisfies the gate for a tape being banked to
+run on ROM A. So the gate also cross-checks `rom_sha256`: callers pass
+the ROM being banked for (`rom_sha256=`) and a receipt recorded against
+any other ROM is refused like a missing one. A caller that genuinely
+cannot know the ROM passes `rom_sha256=None`, and that never passes
+silently either -- the returned receipt records a DEGRADED verdict
+naming the gap, so a later reader can tell an unchecked ROM from a
+verified one.
+
 WHAT IS NOT GATED, STATED RATHER THAN IMPLIED. A solver writing its own
 `solutions/` directory (`scripts/go_explore_solve.py:3663`,
 `scripts/go_explore_2_1.py:113`) is NOT gated and cannot be: a parity
@@ -87,7 +99,16 @@ def iter_receipts(extra: Optional[Sequence[Path]] = None) -> Iterable:
 
 def tape_identity(path: Path):
     """``(sha256, frames)`` for a banked ``.npy`` tape, or ``None`` if
-    the file is not a tape.
+    the file is not a tape AT ALL -- a wrong extension, or a ``.npy``
+    that holds no 1-D integer array.
+
+    A ``.npy`` that exists but cannot be read (truncated mid-write,
+    corrupt header) is NOT "not a tape": it is a tape whose parity
+    evidence cannot be checked, and skipping it would bank a file with
+    zero parity evidence as if it were a sidecar. Same for a 1-D float
+    array, which is never a legal tape. Both raise
+    ``ParityReceiptError`` rather than returning None, so the bank gate
+    refuses loudly instead of silently passing.
 
     ``frames`` is None here on purpose: a bare action array does not
     record its own ``frame_skip``, and inventing one would let a
@@ -97,13 +118,24 @@ def tape_identity(path: Path):
     a solver tape)."""
     if path.suffix != ".npy":
         return None
+    import numpy as np
     try:
-        import numpy as np
         arr = np.load(path, allow_pickle=False)
-    except Exception:
-        return None
+    except Exception as exc:
+        raise ParityReceiptError(
+            f"[parity_gate] refusing to bank {path.name}: it is a .npy "
+            "that cannot be read (truncated or corrupt), so its parity "
+            "status is unknowable and it is not a sidecar to pass "
+            f"through. sha256 domain: raw array bytes. Cause: {exc}"
+        ) from exc
     if getattr(arr, "ndim", 0) != 1 or arr.size == 0:
         return None
+    if arr.dtype.kind == "f":
+        raise ParityReceiptError(
+            f"[parity_gate] refusing to bank {path.name}: a 1-D float "
+            "array is never a legal action tape, and refusing loudly is "
+            "the only way a corrupted or mislabeled .npy cannot slip "
+            "past the gate as if it were metadata.")
     if arr.dtype.kind not in ("u", "i"):
         return None
     return hashlib.sha256(arr.tobytes()).hexdigest(), int(arr.size)
@@ -111,6 +143,7 @@ def tape_identity(path: Path):
 
 def require_parity_receipt(tape_sha: str, frames: int, *,
                            label: str = "tape",
+                           rom_sha256: Optional[str] = None,
                            extra_roots: Optional[Sequence[Path]] = None) -> dict:
     """Return the full-length parity receipt for ``tape_sha``, or raise.
 
@@ -125,7 +158,17 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
         by this clause, which is the whole point of the word
         "full-length";
       * ``parity_held`` is true;
-      * every field in ``REQUIRED_FIELDS`` is present.
+      * every field in ``REQUIRED_FIELDS`` is present;
+      * when ``rom_sha256`` is given, its ``rom_sha256`` equals the ROM
+        being banked for. The tape hash is over the action array, not
+        the replay, so without this clause a receipt produced against
+        ROM B banks a tape destined for ROM A.
+
+    ``rom_sha256=None`` (a caller that genuinely cannot know the ROM)
+    does NOT pass silently: the returned receipt carries
+    ``gate_rom_check: "degraded ..."`` so the unchecked ROM is visible
+    to every later reader of the verdict. A verified receipt carries
+    ``gate_rom_check: "verified"``.
 
     ``frames_compared`` is compared with ``>=`` rather than ``==``
     because the reference tape is phase-extended: `mesen_parity.py`
@@ -138,6 +181,8 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
             f"[parity_gate] refusing to bank {label}: no tape sha256 was "
             "computed, so no receipt can be matched against it.")
     frames = int(frames)
+    rom_sha = (str(rom_sha256).strip().lower()
+               if rom_sha256 is not None else None)
     near_misses = []
     for path, rec in iter_receipts(extra_roots):
         if rec.get("tape_sha256") != tape_sha:
@@ -158,7 +203,25 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
             near_misses.append(
                 f"{path}: full length but parity_held is false")
             continue
-        return rec
+        rec_rom = str(rec.get("rom_sha256") or "").strip().lower()
+        if rom_sha is not None and rec_rom != rom_sha:
+            near_misses.append(
+                f"{path}: ROM MISMATCH, receipt ran rom_sha256 "
+                f"{rec_rom[:16] or '<empty>'}... but this tape is being "
+                f"banked for {rom_sha[:16]}...")
+            continue
+        # Copy, never mutate: the parsed receipt is the operator's
+        # artifact on disk, and the verdict below is the GATE's, not
+        # the parity run's.
+        verdict = dict(rec)
+        if rom_sha is not None:
+            verdict["gate_rom_check"] = "verified"
+        else:
+            verdict["gate_rom_check"] = (
+                "degraded: the gate was not given the sha256 of the ROM "
+                "being banked for, so the receipt's rom_sha256 was NOT "
+                "cross-checked")
+        return verdict
 
     detail = ("\n  " + "\n  ".join(near_misses)) if near_misses else ""
     searched = ", ".join(str(r) for r in receipt_roots(extra_roots))
@@ -174,15 +237,24 @@ def require_parity_receipt(tape_sha: str, frames: int, *,
 
 def gate_bank_files(paths: Sequence[Path], *, frame_skip: int = 1,
                     label: str = "solution",
+                    rom_sha256: Optional[str] = None,
                     extra_roots: Optional[Sequence[Path]] = None) -> list:
     """Run the gate over every file about to be banked and return the
     tapes it cleared, as ``(path, sha, frames)``.
+
+    ``rom_sha256`` is threaded to ``require_parity_receipt``: a receipt
+    recorded against a different ROM than the one being banked for is
+    refused, and ``None`` degrades the verdict (recorded on the returned
+    receipt) rather than skipping the check silently.
 
     Non-tape files (a solver's ``sol_*.json`` sidecar, a log, a state
     blob) carry no replayable tape and pass through untouched -- the
     gate is about tapes, and pretending a metadata file needs a parity
     receipt would make the refusal meaningless. Every ``.npy`` holding a
-    1-D integer array IS a tape and must have its receipt.
+    1-D integer array IS a tape and must have its receipt, and a
+    ``.npy`` that cannot be read at all is refused loudly (see
+    ``tape_identity``): a truncated tape is exactly the artifact most
+    in need of a refusal, never a pass.
     """
     cleared = []
     for p in paths:
@@ -191,8 +263,8 @@ def gate_bank_files(paths: Sequence[Path], *, frame_skip: int = 1,
             continue
         sha, actions = ident
         frames = actions * max(1, int(frame_skip))
-        require_parity_receipt(sha, frames,
-                               label=f"{label} {Path(p).name}",
-                               extra_roots=extra_roots)
+        require_parity_receipt(
+            sha, frames, label=f"{label} {Path(p).name}",
+            rom_sha256=rom_sha256, extra_roots=extra_roots)
         cleared.append((str(p), sha, frames))
     return cleared

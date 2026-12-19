@@ -5,6 +5,9 @@ mod mapper3;
 pub(crate) mod mapper4;
 mod mapper5;
 pub mod mmc5_audio;
+// 2026-12-18: Namco 163 expansion audio chip (used by mapper19), per
+// docs/design/expansion_audio_2026-12-18.md §2.1.
+pub mod n163_audio;
 mod mapper7;
 mod mapper9;
 mod mapper10;
@@ -19,6 +22,9 @@ mod mapper47;
 mod mapper64;
 mod mapper66;
 mod mapper68;
+// 2026-12-18: Sunsoft 5B (FME-7) expansion audio chip (used by
+// mapper69), per docs/design/expansion_audio_2026-12-18.md §2.2.
+pub mod sunsoft5b;
 mod mapper69;
 mod mapper71;
 mod mapper79;
@@ -31,6 +37,7 @@ mod mapper234;
 mod vrc24;
 mod vrc6;
 pub mod vrc6_audio;
+pub mod vrc7_audio;
 
 use self::mapper0::Mapper0;
 use self::mapper1::Mapper1;
@@ -64,8 +71,6 @@ use self::mapper234::Mapper234;
 use self::vrc24::{Mapper21, Mapper22, Mapper23, Mapper25};
 use self::vrc6::{Mapper24, Mapper26};
 use super::cartridge::{Cartridge, Mirroring};
-use super::cpu::Cpu;
-use super::ppu::Ppu;
 
 use enum_dispatch::enum_dispatch;
 use serde_derive::{Deserialize, Serialize};
@@ -85,8 +90,17 @@ pub trait Mapper {
 
     fn mirroring(&self) -> Mirroring;
 
-    // Called for every PPU cycle. Most mappers don't need to do anything.
-    fn step(&mut self, _cpu: &mut Cpu, _ppu: &Ppu) {}
+    // F5 (audit 2026-12-17): `Mapper::step(&mut Cpu, &Ppu)` was deleted
+    // as pure dead code. An exhaustive grep found NO dispatch site — the
+    // only callers of a mapper's `step` were the mapper 37/47 forwarders
+    // inside their own `step` impls, which were themselves never called.
+    // The mapper4/mapper64 `step` bodies duplicated the live
+    // `on_scanline_tick` IRQ-clock logic behind a gate that contradicted
+    // it (step excluded the pre-render scanline; the heuristic includes
+    // it) — a trap waiting for whoever wired it up later and double-
+    // clocked the counter. The only live per-scanline clock paths are
+    // `on_scanline_tick` (PPUCTRL heuristic, ppu.rs) and `clock_a12`
+    // (real CHR-fetch edges).
 
     /// Push the current CPU cycle counter to the mapper. Called once
     /// per CPU cycle by `Nes::tick`. Most mappers don't care; MMC1
@@ -97,9 +111,43 @@ pub trait Mapper {
 
     /// Called by the PPU once per scanline (at the canonical MMC3
     /// "cycle 260" boundary for visible + pre-render lines). Mappers
-    /// that clock an IRQ counter per scanline (MMC3, MMC5 etc.)
-    /// override this. Default impl is a no-op.
+    /// that clock an IRQ counter per scanline (MMC3 etc.) override
+    /// this; MMC5 deliberately does NOT — its counter clocks from
+    /// `on_rendered_scanline` below (F3, 2026-12-18). Default impl is
+    /// a no-op.
     fn on_scanline_tick(&mut self) {}
+
+    /// F2 (audit 2026-12-17): MMC5-shaped rendered-scanline signal.
+    /// Fires once per RENDERED scanline — every visible scanline AND the
+    /// pre-render scanline — regardless of PPUCTRL pattern-table
+    /// selection. This is the signal the MMC5 scanline counter is
+    /// specified to clock from (nesdev MMC5: the counter counts rendered
+    /// scanlines via PPU fetch activity, wholly independent of the BG/
+    /// sprite table split that gates the MMC3-shaped `on_scanline_tick`
+    /// heuristic — which goes silent whenever bg==sp tables or 8x16
+    /// sprite mode leaves the (bg, sp) pair outside its two known
+    /// trigger shapes).
+    ///
+    /// MMC3-family mappers (4/64, and the 37/47 wrappers) deliberately
+    /// ignore this signal — the default no-op below is their impl — so
+    /// their clocking stays byte-for-byte on the unchanged
+    /// `on_scanline_tick` heuristic + `clock_a12` path.
+    ///
+    /// Delivery status (F3, 2026-12-18): LANDED. The PPU emits this
+    /// once per rendered scanline (visible + pre-render) at the fixed
+    /// dot 320 — the end of the dots-257-320 sprite-fetch window MMC5
+    /// monitors — inside the same `rendering_enabled && (visible ||
+    /// pre-render)` guard as `on_scanline_tick`, on the per-dot body
+    /// only. The Mapper5 `on_scanline_tick` forwarder is deleted, so
+    /// this signal is the MMC5 counter's ONLY clock path (no
+    /// double-count; `on_scanline_tick` is a no-op for Mapper5).
+    /// Batched-render exclusion holds structurally: the emit is never
+    /// delivered on `advance`'s batched classes, and Mapper5 has no
+    /// `chr_static_ptr`, so it is never batch-skipped today (mapper 5
+    /// batching would freeze the counter — see the emit-site comment in
+    /// ppu.rs). OPEN ITEM: MMC5 lockstep validation pending (no MMC5
+    /// tape exists yet).
+    fn on_rendered_scanline(&mut self) {}
 
     /// Whether `on_scanline_tick` does real work (clocks a scanline
     /// IRQ counter that can assert an A12-driven IRQ), as opposed to

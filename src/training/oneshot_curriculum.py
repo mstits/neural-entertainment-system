@@ -163,7 +163,18 @@ def advance_ready(pastfrac_history: Sequence, window: int, pct: float) -> bool:
     """
     if len(pastfrac_history) < int(window):
         return False
-    return (sum(pastfrac_history) / len(pastfrac_history)) >= float(pct)
+    # 2026-12-17 audit: mean over the LAST `window` entries, not the whole
+    # list — the docstring always promised last-window, but the body used
+    # to average everything the caller had accumulated. Current behavior
+    # is preserved where it matters because the gate's real caller
+    # (Trainer's SMB advance detection in `_run_vanilla_ppo`, the inline
+    # rolling-mean block that caps `smb_pastfrac_history` with
+    # `pop(0)` at SMB_ADVANCE_WINDOW — trainer.py ~:8995) already kept
+    # the history capped at exactly `window` entries before computing
+    # the same mean inline; this function is the pure decision form of
+    # that block, and last-window is what it always claimed.
+    recent = pastfrac_history[-int(window):]
+    return (sum(recent) / len(recent)) >= float(pct)
 
 
 def furthest_rank(furthest: Union[str, Sequence, None]) -> Optional[int]:

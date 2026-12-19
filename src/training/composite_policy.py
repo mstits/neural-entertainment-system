@@ -49,6 +49,7 @@ zero-padding leak on the incoming net's first forward.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -77,6 +78,8 @@ from src.training.smb_sequential import (
 PIXEL_ENCODERS = ("nature_dqn", "impala")
 
 DEFAULT_LEVEL_KEY = "default"
+
+log = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------
@@ -331,6 +334,15 @@ def _build_pixel_net(sd: dict, encoder: str, num_actions: int) -> PolicyNetwork:
             f"pixel checkpoint is missing weights for {encoder}: "
             f"{list(res.missing_keys)}; refusing a partially-initialized policy."
         )
+    # 2026-12-17 audit: unexpected keys were silently ignored — a
+    # checkpoint saved under a different architecture would load with
+    # its extras dropped and nothing said. Mirror kl_anchor.py: warn
+    # once per load, listing the keys (missing keys already raise).
+    if res.unexpected_keys:
+        log.warning(
+            "[composite] pixel checkpoint (%s) has unexpected keys "
+            "ignored: %s", encoder, list(res.unexpected_keys),
+        )
     return net
 
 
@@ -373,6 +385,13 @@ def build_level_net(
         raise ValueError(
             f"tile checkpoint {ckpt_path} is missing weights: "
             f"{list(res.missing_keys)}; refusing a partially-initialized policy."
+        )
+    # 2026-12-17 audit: unexpected keys were silently ignored — mirror
+    # kl_anchor.py and warn listing them (missing keys already raise).
+    if res.unexpected_keys:
+        log.warning(
+            "[composite] tile checkpoint %s has unexpected keys "
+            "ignored: %s", ckpt_path, list(res.unexpected_keys),
         )
     net.to(device).eval()
     return LevelNet(
@@ -488,12 +507,26 @@ class CompositeController:
         _opts = self.entry_opts.get(self._active_key) or {}
         self._gx_continuous = bool(_opts.get("continuous_stack", False))
         _pad = int(_opts.get("noop_pad", 0))
+        # 2026-12-17 audit (adapter lifecycle): the INCOMING level's
+        # adapter is now built in BOTH branches. Pre-fix the pad branch
+        # skipped adapter creation entirely, so an area-byte change
+        # during the pad with `continuous_stack: true` hit
+        # `self.adapter.push(...)` on None in observe()'s area-change
+        # branch — AttributeError, silently scoring the episode 0 via
+        # the eval_composite sentinel. The pad-end reset (observe()'s
+        # `_gx_pad` branch) still re-seeds the stack from the pad-end
+        # frame (the load -> one-noop -> act replay convention), so
+        # arming the adapter here changes nothing about what the net is
+        # first fed; it only makes the pad a well-defined state instead
+        # of a None-shaped trap.
+        self.adapter = self.active_net.new_adapter()
+        self.obs = self.adapter.reset(ram, pp)
         if _pad > 0:
             self._gx_pad = _pad
+            # `hidden` stays unset until the pad ends (act() emits
+            # noops through the pad and never forwards the net).
         else:
             self._gx_pad = 0
-            self.adapter = self.active_net.new_adapter()
-            self.obs = self.adapter.reset(ram, pp)
             self.hidden = self.active_net.initial_hidden()
 
     def act(self) -> int:
@@ -544,13 +577,23 @@ class CompositeController:
             self.switches += 1
             self.segments.append(Segment(level=switched, entered_step=step))
             _pad = int(_opts.get("noop_pad", 0))
+            # 2026-12-17 audit (adapter lifecycle): the adapter is
+            # REPLACED with the incoming net's at the MOMENT the pad is
+            # armed, in both branches. Pre-fix the pad branch left the
+            # OUTGOING level's adapter live, so any frame pushed during
+            # the pad (an area change with `continuous_stack: true`)
+            # flowed through the outgoing level's stacker — the exact
+            # encoder-specific-buffer mismatch the module docstring's
+            # transition note forbids. The pad-end reset below still
+            # re-seeds from the pad-end frame (the replay convention),
+            # so the net's first fed observation is unchanged.
+            self.adapter = self.active_net.new_adapter()
+            self.obs = self.adapter.reset(ram, pp)
             if _pad > 0:
                 # act() emits noops through the pad; the incoming net's
                 # stack seeds at pad end (the replay convention).
                 self._gx_pad = _pad
             else:
-                self.adapter = self.active_net.new_adapter()
-                self.obs = self.adapter.reset(ram, pp)
                 self.hidden = self.active_net.initial_hidden()
             return switched
         # Scene cut WITHIN a level: an area-byte change (pipe entry, bonus
@@ -590,7 +633,11 @@ class CompositeController:
         if self._gx_pad > 0:
             # Mid-pad: the incoming stage net's stack seeds AFTER the pad
             # so its first observation matches the load -> one-noop ->
-            # act replay convention its demos were minted under.
+            # act replay convention its demos were minted under. (The
+            # adapter already exists from pad-arm time — see the
+            # lifecycle audit notes above — but it is re-created and
+            # re-seeded HERE so whatever was pushed through it mid-pad
+            # is discarded and the seed frame is the pad-end frame.)
             self._gx_pad -= 1
             if self._gx_pad == 0:
                 self.adapter = self.active_net.new_adapter()
@@ -616,12 +663,19 @@ class CompositeController:
                     "gx": gx, "step": step, "net": net_key,
                     "noop_pad": noop_pad, "continuous_stack": continuous,
                 })
+                # 2026-12-17 audit (adapter lifecycle): same rule as the
+                # level-switch pad above — the adapter is replaced with
+                # the incoming stage net's at the moment the pad is
+                # armed, so frames pushed during the pad (continuous-
+                # stack area change) flow through the INCOMING net's
+                # stacker, never the outgoing one's. Pad-end reset below
+                # still seeds from the pad-end frame.
+                self.adapter = self.active_net.new_adapter()
+                self.obs = self.adapter.reset(ram, pp)
                 if noop_pad > 0:
                     # act() emits noops for the pad; stack seeds at pad end.
                     self._gx_pad = noop_pad
                 else:
-                    self.adapter = self.active_net.new_adapter()
-                    self.obs = self.adapter.reset(ram, pp)
                     self.hidden = self.active_net.initial_hidden()
                 return None
         self.obs = self.adapter.push(ram, pp)

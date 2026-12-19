@@ -108,6 +108,53 @@ def test_one_way_shape_is_a_clear():
     assert track.stats()["n_fires"] == 1
 
 
+def test_canonical_clear_settles_the_new_room_during_the_lock_window():
+    """THE CANONICAL CLEAR ALIGNMENT, pinned separately from the case above.
+
+    On a real stage clear the new level's fingerprint settles WHILE THE
+    LOCK IS STILL HELD -- the fade completes and the next stage renders
+    before the game hands control back -- so at the falling edge the
+    post-release room is already in the live visited set. Novelty is
+    therefore judged against the visited set AS OF THE LOCK OPENING (the
+    snapshot taken at the rising edge), not against the live set: a test
+    against the live set reads every genuine clear respawn-shaped and
+    this signal can never fire on the exact event it was built to
+    detect. The pre-fix behavior is executable here: feed the SAME
+    stream to a snapshot-free novelty test and room_B's mid-lock settle
+    kills the candidate (`n_respawn_shaped: 1`, no fire)."""
+    m = 10
+    track = LockReleaseNoveltyTrack(lock_max=100, m=m)
+    events = (_hold(False, "room_A", 10)
+              + _hold(True, "room_B", 12)      # new stage settles mid-lock
+              + _hold(False, "room_B", 1))     # control releases into it
+    v = _drive(track, events)
+    assert v == 0, "no fire before the horizon, same as any candidate"
+    v = _drive(track, _hold(False, "room_B", m))
+    assert v == 1
+    stats = track.stats()
+    assert stats["n_fires"] == 1
+    assert stats["n_respawn_shaped"] == 0, (
+        "a canonical clear is not respawn-shaped: the room it releases "
+        "into was unseen before the lock opened")
+
+
+def test_a_death_still_reads_respawn_shaped_when_the_new_room_settles_mid_lock():
+    """The snapshot must not open a death-shaped hole. A death whose lock
+    window flashes a NEW intermediate fingerprint (explosion / wipe
+    screen) and then releases back into the pre-lock room is still
+    respawn-shaped: the FALLING-EDGE fingerprint is the pre-lock room,
+    which the snapshot contains. The mid-lock novelty of the explosion
+    screen is irrelevant -- the release point is what is adjudicated."""
+    track = LockReleaseNoveltyTrack(lock_max=100, m=10)
+    events = (_hold(False, "room_A", 10)
+              + _hold(True, "explosion_wipe", 8)   # death flash, never seen
+              + _hold(False, "room_A", 200))       # respawn into room A
+    assert _drive(track, events) == 0
+    stats = track.stats()
+    assert stats["n_respawn_shaped"] == 1
+    assert stats["n_fires"] == 0
+
+
 def test_kirby_room_shape_still_votes_on_lock_release_novelty():
     """THE FP CONTROL, as a positive assertion. An ORDINARY room transition
     -- a door leading to a novel room, with no notion of "level progress"

@@ -41,6 +41,10 @@ sys.path.insert(0, str(REPO))
 from nes_core import Pool  # noqa: E402
 from src.training.composite_policy import build_level_net  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402
+from src.training.tape_provenance import (  # noqa: E402
+    BACKEND_NES_CORE,
+    write_provenance,
+)
 
 ROM = str(REPO / "roms/Super Mario Bros. (World).nes")
 DEATH_STATES = (6, 11)
@@ -114,6 +118,22 @@ def main() -> int:
         trim = max(0, len(actions) - args.trim_tail)
         np.save(args.record_actions,
                 np.array(actions[:trim], dtype=np.int64))
+        # 2026-12-17 audit (S9): the bare .npy said nothing about which
+        # ROM or boot state produced it. Stamp the same provenance
+        # sidecar the GUI writes for BC tapes (sidecar only; the tape
+        # bytes are untouched) so build_dataset's H3 warm/cold
+        # contradiction check fires on script-captured tapes too. This
+        # tape is one action INDEX per profile frame_skip step, not one
+        # mask byte per frame; this script always records warm-started
+        # (--start-state is required).
+        write_provenance(
+            args.record_actions,
+            kind="bc_tape",
+            backend=BACKEND_NES_CORE,
+            rom_path=ROM,
+            warm_start=args.start_state,
+            frame_count=trim,
+        )
         print(f"saved {trim} actions -> {args.record_actions} "
               f"(best gx {best_gx})")
         pool.shutdown()

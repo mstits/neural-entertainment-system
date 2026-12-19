@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import sys
 import time
@@ -114,6 +115,12 @@ ACTION_SPACE = [[], ["right"], ["right", "A"], ["right", "B"], ["right", "A", "B
 # ---------------------------------------------------------------------------
 WEIGHTS = {"audio": 0.25, "tally": 0.25, "lock": 0.25, "coord": 0.25}
 THRESHOLD = 0.75
+
+# 2026-12-17 (P7a): the NOOP margin replayed past the last scripted action
+# was retyped as a bare `[0] * 90` / `margin_actions=90` literal in
+# run_episode and in clear_calibrate.measure_tape; one named constant so
+# the two stay the same measurement by construction.
+CLEAR_MARGIN_ACTIONS = 90
 
 
 # ===========================================================================
@@ -176,7 +183,9 @@ class AudioCadenceSignal:
         self.fp_frame: list[int] = []   # raw frame index the fingerprint window closed on
         self._cusum = 0.0
         self._consec = 0
-        self.trigger_sec: int | None = None
+        self.trigger_sec: int | None = None     # FIRST trigger (receipt key)
+        self.trigger_secs: list[int] = []       # every sustained excursion
+        self._sustained = False
         self._frame = -1
         self.n_frames_seen = 0
 
@@ -196,20 +205,47 @@ class AudioCadenceSignal:
                 self.deltas.append(d)
                 self._cusum = max(0.0, self._cusum + (d - AUDIO_DELTA_GATE))
                 self._consec = self._consec + 1 if self._cusum > 0 else 0
-                if self._consec >= AUDIO_SUSTAIN_SECS and self.trigger_sec is None:
-                    self.trigger_sec = len(self.fingerprints) - AUDIO_SUSTAIN_SECS + 1
+                # ONE trigger per sustained excursion, not one per run:
+                # the original `and self.trigger_sec is None` latched the
+                # FIRST excursion for the whole episode, so a change point
+                # declared in the first seconds of ordinary music churn
+                # consumed the signal's only vote and the CUSUM's later --
+                # possibly the actual clear's -- excursion could never
+                # vote at all. Each excursion's TRANSITION into sustain
+                # now opens its own hold window (a CUSUM dip resets
+                # _consec to 0, so _sustained falls and a later
+                # re-sustain fires again); the 0.25 weight that made an
+                # early false trigger harmless makes every window
+                # harmless the same way, and Rule 2's measured null rate
+                # is what retires a signal that pulses on churn.
+                now_sustained = self._consec >= AUDIO_SUSTAIN_SECS
+                if now_sustained and not self._sustained:
+                    sec = len(self.fingerprints) - AUDIO_SUSTAIN_SECS + 1
+                    self.trigger_secs.append(sec)
+                    if self.trigger_sec is None:
+                        self.trigger_sec = sec
+                self._sustained = now_sustained
             self.fingerprints.append(fp)
 
     def trigger_frame(self) -> int | None:
+        """The FIRST trigger's frame -- unchanged for receipts. The full
+        set a vote reads is trigger_frames()."""
         if self.trigger_sec is None:
             return None
         return self.fp_frame[self.trigger_sec]
 
+    def trigger_frames(self) -> list[int]:
+        """Start frame of EVERY sustained excursion's hold window, in
+        order. A run with one excursion has exactly one entry and this
+        list is [trigger_frame()]; the two can never disagree about the
+        first element."""
+        return [self.fp_frame[s] for s in self.trigger_secs]
+
     def vote_at(self, frame: int) -> int:
-        tf = self.trigger_frame()
-        if tf is None:
-            return 0
-        return int(tf <= frame < tf + AUDIO_HOLD_SECS * FRAME_HZ)
+        for tf in self.trigger_frames():
+            if tf <= frame < tf + AUDIO_HOLD_SECS * FRAME_HZ:
+                return 1
+        return 0
 
 
 # ===========================================================================
@@ -293,12 +329,23 @@ LOCK_DIFF_TOL = 2      # bytes allowed to differ and still call it "locked"
 
 
 def differential_input_lock_probe(env, dir_bitmask: int,
-                                   probe_frames: int = LOCK_PROBE_FRAMES
+                                   probe_frames: int = LOCK_PROBE_FRAMES,
+                                   lock_diff_tol: int | None = LOCK_DIFF_TOL
                                    ) -> tuple[bool, int]:
     """From env's CURRENT state: run probe_frames holding dir_bitmask, then
     (from the same saved point) probe_frames of NOOP, diff the resulting
     RAM, and restore env to the pre-probe state before returning. A
-    near-zero diff means player input had no effect: control is locked."""
+    near-zero diff means player input had no effect: control is locked.
+
+    `lock_diff_tol` (2026-12-17, P6): the LOCKED threshold, now a
+    parameter. The shipped global LOCK_DIFF_TOL=2 is this parameter's
+    default so every existing caller is unchanged, but a caller that
+    cannot produce a per-profile measured threshold passes None and gets
+    `(False, n_diff)` back -- the n_diff is a real measurement and is
+    reported, while the LOCKED verdict is NOT GUESSED from a constant with
+    no per-game meaning. (CORRECTION 1's per-profile contract lives in
+    measure_input_lock_null/lock_null_threshold; this parameter is the
+    bridge that lets the offline harness honor it instead of the global.)"""
     state = env.save_state()
     for _ in range(probe_frames):
         env.step(int(dir_bitmask))
@@ -311,7 +358,13 @@ def differential_input_lock_probe(env, dir_bitmask: int,
     ram_b = np.array(env.get_ram_range(0, 2048), dtype=np.int16)
     env.load_state(state)   # resume the real trajectory exactly where it left off
     n_diff = int(np.count_nonzero(np.abs(ram_a - ram_b)))
-    return n_diff <= LOCK_DIFF_TOL, n_diff
+    if lock_diff_tol is None:
+        # No measured threshold: the verdict is unavailable, not False.
+        # False is safe only because the caller excludes the lock vote from
+        # the fold in the same breath (run_episode's lock_diff_tol
+        # resolution) and records why.
+        return False, n_diff
+    return n_diff <= lock_diff_tol, n_diff
 
 
 class InputLockTrack:
@@ -1183,10 +1236,51 @@ COORD_RESET_ABS_MAX = 200     # "toward init": landed near a level-start x
 COORD_RESET_DROP_MIN = 300    # must have dropped by at least this much
 ENTITY_WIPE_MIN_BYTES = 8     # size of the contiguous zeroed RAM block
 ENTITY_WIPE_TOL = 4           # "nonzero" before / "zero" after tolerance
+#
+# PROVENANCE OF THE COORD PAIR, stated where it lives because these are
+# the last constants in the clear stack whose gate carries no measurement
+# and has no knob: both are SMB-shaped numbers (the campaign's own
+# documents name 300 as the constant that was applied to 45 games and
+# made `coord` arithmetically dead on most of them). Three things bound
+# the damage, and none of them is a per-profile dial -- a tuned default
+# is the COORD_RESET_DROP_MIN story again:
+#   * clear_reachability._coord_status refuses the profile shapes where
+#     the drop is arithmetically impossible (odometer, fight_gate,
+#     single-byte readouts), so the pair cannot silently deaden a hook.
+#   * the gate is a JOINT check with the wipe half and coord is
+#     corroboration-only in every fold -- it can never carry a clear.
+#   * scripts/clear_calibrate.py measures, from a profile's own play,
+#     whether the shipped gate separates that profile's null at all
+#     (CoordResetNull.n_gate_fires) -- run it before citing coord as
+#     transition evidence on any new profile.
+#
+# OPEN ITEM (do not close with a constant): a single-frame endpoint is a
+# combat-blip LOCUS -- a wave of enemies that happens to despawn on the
+# sampled frame (or a position glitch on it) manufactures a 60-frame hit
+# from one frame of evidence, while the identical blip one frame away is
+# missed; the fire is decided by where the stride grid samples, not by
+# whether a level load happened. A first cut folded
+# COORD_ENDPOINT_FRAMES=3 frames into each endpoint to close it; that
+# cut is REVERTED (see coord_entity_windows' docstring for the full
+# adjudication -- it silently killed the measured aligned-blip behavior
+# four pins in tests/test_confluence_v2.py calibrate). Closing the locus
+# for real needs a coord calibration run and a re-measured persistence
+# margin, landing together with updated pins.
+
+
+# 2026-12-17 (P7a): named home for the coord-window defaults. They were
+# previously retyped as bare literals at every call site that wanted "the
+# default" (CoordResetNull in clear_calibrate, the run_episode fold here),
+# which is D2's one-directional coupling in miniature -- clear_calibrate
+# already imports SCENE_CUT_WINDOW/SCENE_CUT_STRIDE from this file for the
+# same reason, so the coord pair travels the same way.
+COORD_WINDOW = 60
+COORD_STRIDE = 15
 
 
 def coord_entity_windows(ram_hist: np.ndarray, gx_series: np.ndarray,
-                          window: int = 60, stride: int = 15
+                          window: int = COORD_WINDOW,
+                          stride: int = COORD_STRIDE
                           ) -> list[tuple[int, int]]:
     """A short window where the position readout drops sharply toward a
     level-start value AND a contiguous RAM block collapses to (near) zero
@@ -1195,7 +1289,27 @@ def coord_entity_windows(ram_hist: np.ndarray, gx_series: np.ndarray,
     (go_explore_solve.SmbGame.progress); no new addresses are introduced
     here. The "entity wipe" block is discovered generically by scanning for
     the longest contiguous nonzero->zero run, not assumed at a fixed
-    address."""
+    address.
+
+    Each endpoint is a SINGLE SAMPLED FRAME (the window's first and last),
+    and this is now a DELIBERATE, DOCUMENTED choice rather than an
+    oversight: a first cut (2026-12-17, reverted before landing) folded
+    COORD_ENDPOINT_FRAMES frames into each endpoint so a transient could
+    only suppress a hit, never fabricate one. Adversarial review of that
+    cut found it arithmetically sound but silently fatal to the measured
+    behavior the confluence pins calibrate: with k=3, a 2-sample aligned
+    blip (Double Dragon's spike) can never satisfy
+    gx_before - gx_after >= 300 -- every 3-frame prefix containing the
+    spike also contains a low frame -- so with default knobs coord (the
+    only fire path for an aligned blip) goes silent everywhere, and four
+    pinned tests in tests/test_confluence_v2.py that record the measured
+    blip-vs-load persistence margin fail. That margin is a MEASUREMENT
+    (blip streak 8 vs a real load's 10, so persistence alone needs N=9);
+    hardening the gate without a re-measurement would be inventing a
+    verdict, which this stack does not do. The combat-blip LOCUS the cut
+    targeted is real and remains OPEN: closing it needs a calibration run
+    (scripts/clear_calibrate.py extended to the coord gate) plus a
+    re-measured persistence margin, not a tighter constant."""
     t_total = ram_hist.shape[0]
     hits: list[tuple[int, int]] = []
     for start in range(0, max(t_total - window, 0) + 1, stride):
@@ -1947,10 +2061,18 @@ class LockReleaseNoveltyTrack:
     MECHANISM. Track the current lock window's start (t0) and the last
     settled room_fp seen before it opened (the "pre-lock" fingerprint). On
     the falling edge of `locked` (t1), if (t1 - t0) <= lock_max:
-      1. NOVELTY -- is the settled room_fp AT t1 one this scope has not
-         produced before now? If not (a RESPAWN -- most commonly landing
-         back in the exact pre-lock room, but any previously-visited room
-         reads the same way), discard: no candidate armed, vote unchanged.
+      1. NOVELTY -- is the settled room_fp AT t1 one this scope had not
+         produced BEFORE THE LOCK OPENED? (A snapshot of the visited set
+         is taken at the rising edge and the falling edge tests against
+         that snapshot, not the live set: the canonical clear settles the
+         new level's room DURING the lock -- the fade completes and the
+         next stage renders before control releases -- so a test against
+         the live set reads every genuine clear respawn-shaped, the room
+         it releases into having been added to `_seen` by the very lock
+         window being adjudicated.) If not novel (a RESPAWN -- most
+         commonly landing back in the exact pre-lock room, but any
+         previously-visited room reads the same way), discard: no
+         candidate armed, vote unchanged.
       2. If novel, arm a PENDING candidate holding the pre-lock fingerprint
          and start counting.
       3. RE-ENTRY CHECK -- if the pre-lock fingerprint is read again
@@ -2066,6 +2188,7 @@ class LockReleaseNoveltyTrack:
         self._pre_fp = None
         self._pending: dict | None = None
         self._last_fp = None
+        self._seen_pre_lock: set = set()
         self._vote = 0
         self.n = 0
         self.n_candidates = 0
@@ -2098,12 +2221,23 @@ class LockReleaseNoveltyTrack:
         if locked and not self._locked:
             self._lock_start = self.n
             self._pre_fp = self._last_fp
+            # Novelty is judged against the world AS OF the lock opening,
+            # not "before now" inclusive of the lock window itself. The
+            # canonical clear settles the new level's room DURING the lock
+            # (the fade completes and the next stage renders before control
+            # releases), so a falling-edge test against the live `_seen`
+            # reads every genuine clear respawn-shaped: the room it
+            # releases into was just added to `_seen` by the very lock
+            # window being adjudicated. The snapshot is small (a
+            # per-episode room table) and taken only at lock opens.
+            self._seen_pre_lock = set(self._seen)
         elif self._locked and not locked and self._lock_start is not None:
             dur = self.n - self._lock_start
             if dur <= self.lock_max:
                 self.n_candidates += 1
                 post_fp = room_fp if room_fp is not None else self._last_fp
-                if post_fp is not None and post_fp not in self._seen:
+                if (post_fp is not None
+                        and post_fp not in self._seen_pre_lock):
                     self._pending = {"pre_fp": self._pre_fp, "age": 0}
                 else:
                     self.n_respawn_shaped += 1
@@ -2152,6 +2286,15 @@ ROOM_FP_DEFAULT_KIND = ("pan", "fade")
 #: corroborating signal arriving a few observations later still overlaps
 #: this vote instead of needing to land on the exact settle step.
 ROOM_FP_HOLD = 60
+#: Observations an off-baseline lives value must hold -- WHILE the world is
+#: actually rendering -- before it is believed as the new known-alive point.
+#: Deliberately NOT a profile knob: SceneCutSignal's own review note records
+#: why a per-profile lives dial is a dial for manufacturing a fire. The
+#: value mirrors SceneCutSignal's re-baseline scale order (its rolling
+#: window) shortened to this class's own evidence horizon (its `hold`), and
+#: is orders of magnitude longer than any measured transition artifact
+#: (Rygar's door blip is 2 observations; its death fade is 14 raw frames).
+ROOM_FP_DEATH_REBASELINE = 60
 
 
 class RoomFpTransitionSignal:
@@ -2245,7 +2388,8 @@ class RoomFpTransitionSignal:
                  min_lines: int = 200, pan_odo=(128, 384),
                  warp_scene_min: int = 2, palette_cokey: bool = False,
                  max_rooms: int = 1024, kind=ROOM_FP_DEFAULT_KIND,
-                 novel_only: bool = True, hold: int = ROOM_FP_HOLD):
+                 novel_only: bool = True, hold: int = ROOM_FP_HOLD,
+                 death_debounce: int = 3):
         bad_kind = set(kind) - set(ROOM_FP_KINDS)
         if bad_kind:
             raise ValueError(
@@ -2261,6 +2405,12 @@ class RoomFpTransitionSignal:
         self.kind = frozenset(kind)
         self.novel_only = bool(novel_only)
         self.hold = max(1, int(hold))
+        # Reuses the threshold the solver's own `_dead_mm` debounce
+        # established on the Rygar tape (2-observation dip = transition
+        # blip, 3rd consecutive = real death) rather than inventing a
+        # new number -- the same reuse SceneCutSignal.death_debounce
+        # documents for the identical lives-byte shape.
+        self.death_debounce = max(1, int(death_debounce))
         self.reset()
 
     def reset(self) -> None:
@@ -2276,8 +2426,21 @@ class RoomFpTransitionSignal:
         self._rooms = RoomIndex(cap=self.max_rooms)
         self._step = 0
         self._lives: int | None = None
-        self._settled_lives: int | None = None
         self.lives_seen = False
+        # Death-debounce state (`lives` in push()), the same
+        # compare-to-the-last-known-alive-point shape
+        # SceneCutSignal uses. `_render_run` is this class's counterpart
+        # of SceneCutSignal's blank-static guard: the baseline may only
+        # be re-taken while the world is rendering, so a long death fade
+        # (blank pushes) cannot re-baseline the byte before the respawn
+        # settle arrives.
+        self._confirmed_lives: int | None = None
+        self._death_run = 0
+        self._off_val: int | None = None
+        self._off_run = 0
+        self._render_run = 0
+        self.n_lives_rebaselines = 0
+        self.dying = False
         self.n_death_vetoes = 0
         self.trigger_step: int | None = None
         self.n_triggers = 0
@@ -2302,12 +2465,66 @@ class RoomFpTransitionSignal:
         adopt "the screen is black" as a room of its own (`fp_settle`'s own
         docstring: "Blank frames never reach here"). A caller that never
         observes a blank simply never passes it, and this gate is then
-        permanently open (matches every non-blank push)."""
+        permanently open (matches every non-blank push).
+
+        `lives`, when supplied, arms the debounced death discriminant (see
+        the comment in this body): a settle arriving while
+        `death_debounce`-or-more observations since the last at-baseline
+        reading have read BELOW the last confirmed-alive lives value is
+        vetoed; a 1-2 observation blip -- the measured Rygar door
+        crossing -- never raises the state and vetoes nothing. The
+        debounce runs on EVERY push, including blanks, so a real death is
+        already confirmed by the time the post-respawn room settles."""
         self._step += 1
+        rendering = rendered_lines is None or rendered_lines >= self.min_lines
         if lives is not None:
-            self._lives = int(lives)
+            lv = int(lives)
+            self._lives = lv
             self.lives_seen = True
-        if rendered_lines is not None and rendered_lines < self.min_lines:
+            self._render_run = self._render_run + 1 if rendering else 0
+            # THE DEATH DISCRIMINANT, DEBOUNCED (2026-12-17). As first
+            # shipped the veto compared the latest lives reading against
+            # the PREVIOUS SETTLE's -- a single-sample dip was a death.
+            # The measured shape that breaks that: Rygar's declared lives
+            # byte ($0303) blips through 0 for exactly 2 observations on
+            # EVERY ONE of its 55 real door crossings, recovering the
+            # instant the blackout ends (docs/receipts/rygar/
+            # r1_tape_gx6242.json) -- the naive veto discarded every one
+            # of them, and the signal read as silent on that profile
+            # forever, for a completely different reason than "never
+            # measured". Same shape, same verified threshold as
+            # SceneCutSignal: each observation is compared against the
+            # last CONFIRMED-alive value, `death_debounce` below-baseline
+            # observations SINCE THE LAST AT-BASELINE READING is a death,
+            # and the baseline moves only after ROOM_FP_DEATH_REBASELINE
+            # steady rendered observations at one off value (a rise is
+            # evidence of neither, exactly as SceneCut's push documents).
+            # NOT a strictly-consecutive run, deliberately: `_death_run`
+            # is cumulative across a rise -- an alternating
+            # below/at/below pattern keeps counting, same as
+            # SceneCutSignal's documented counter -- so the earlier
+            # "consecutive" wording here overstated the code.
+            if self._confirmed_lives is None:
+                self._confirmed_lives = lv
+                self._off_val, self._off_run = None, 0
+            elif lv == self._confirmed_lives:
+                # Back at the last known-alive point: whatever the byte
+                # was doing is over.
+                self._death_run = 0
+                self._off_val, self._off_run = None, 0
+            else:
+                self._off_run = self._off_run + 1 if lv == self._off_val else 1
+                self._off_val = lv
+                if lv < self._confirmed_lives:
+                    self._death_run += 1
+                if (self._off_run >= ROOM_FP_DEATH_REBASELINE
+                        and self._render_run >= ROOM_FP_DEATH_REBASELINE):
+                    self._confirmed_lives = lv
+                    self._off_val, self._off_run = None, 0
+                    self._death_run = 0
+                    self.n_lives_rebaselines += 1
+            self.dying = self._death_run >= self.death_debounce
+        if not rendering:
             self._pend = None
             return
         h = nt_fingerprint(nt, self.mask,
@@ -2322,7 +2539,6 @@ class RoomFpTransitionSignal:
         self.n_settles += 1
         ordinal = self._rooms.intern(h_settled, odo_xy)
         novel = ordinal is not None and self._rooms.meta[ordinal]["visits"] == 1
-        prev_lives, self._settled_lives = self._settled_lives, self._lives
         if was_baseline:
             # Adoption, not a transition: seed identity and stop -- the same
             # transit-free/edge-free rule the live worker-seed path enforces.
@@ -2338,11 +2554,14 @@ class RoomFpTransitionSignal:
         self.last_direction = direction
         self.last_novel = novel
         self.last_ordinal = ordinal
-        # THE DEATH DISCRIMINANT. A settle arrived at across a lives DROP
-        # is death-shaped, whatever its classified kind: the identity is
-        # still interned (discovery is not a vote) but nothing is cast.
-        died = (prev_lives is not None and self._lives is not None
-                and self._lives < prev_lives)
+        # THE DEATH DISCRIMINANT. A settle that arrives while the
+        # DEBOUNCED death state is live is death-shaped, whatever its
+        # classified kind: the identity is still interned (discovery is
+        # not a vote) but nothing is cast. A 1-2 observation lives blip
+        # never raises `dying`, so a settle that lands across one -- the
+        # measured Rygar door crossing -- is adjudicated on its merits
+        # instead of discarded for a byte the blackout itself perturbed.
+        died = bool(self.dying)
         self.last_death_vetoed = died
         if died:
             self.n_death_vetoes += 1
@@ -2370,6 +2589,8 @@ class RoomFpTransitionSignal:
                 "last_kind": self.last_kind, "last_novel": self.last_novel,
                 "lives_seen": self.lives_seen,
                 "n_death_vetoes": self.n_death_vetoes,
+                "n_lives_rebaselines": self.n_lives_rebaselines,
+                "dying": self.dying,
                 "cap_hits": self._rooms.cap_hits}
 
 
@@ -2857,7 +3078,8 @@ _SHELF_BUILDERS = {
     "room_fp_transition": (
         lambda mask=(), **k: RoomFpTransitionSignal(mask, **k),
         ("mask", "settle", "min_lines", "pan_odo", "warp_scene_min",
-         "palette_cokey", "max_rooms", "kind", "novel_only", "hold")),
+         "palette_cokey", "max_rooms", "kind", "novel_only", "hold",
+         "death_debounce")),
     "input_lock": (
         lambda **k: _InputLockHold(**k), ("hold",)),
     "lock_release_novelty": (
@@ -3101,8 +3323,12 @@ class StreamingConfluenceDetector:
             raise UnfireableHook(q.reason + "\n" + q.table())
         solve = profile.get("solve") or {}
         cl = solve.get("clear") or {}
-        kw = dict(window=int(cl.get("window", 240)),
-                  stride=int(cl.get("stride", 20)),
+        # 2026-12-17 (P7a): the fallbacks reference the measured-window
+        # constants instead of retyped literals, so a retune of the scene
+        # cut's own defaults cannot leave the detector's default silently
+        # behind.
+        kw = dict(window=int(cl.get("window", SCENE_CUT_WINDOW)),
+                  stride=int(cl.get("stride", SCENE_CUT_STRIDE)),
                   min_signals=cl.get("min_signals"),
                   persist_checks=cl.get("persist_checks"),
                   progress_median=cl.get("progress_median"),
@@ -3170,7 +3396,19 @@ class StreamingConfluenceDetector:
         # Rule 5. An ineligible one contributing 0 to the sum while still
         # unlocking the required class would be the same double-standard
         # the eligibility mask exists to remove.
-        self._required = self._transition & self._eligible
+        # 2026-12-17 (P6): and a LOCK-CLASS signal cannot satisfy it either,
+        # however eligible. Rule 5's stated intent is "at least one signal
+        # must answer a scene committed" -- progress-grounded evidence.
+        # lock_release_novelty (the one lock-natured member that carries
+        # transition_evidence=True in the roster) refuses the sole-term role
+        # in its own docstring ("progress_advance remains a REQUIRED
+        # corroborator"); the live adjudicator in clear_reachability
+        # enforces the same exclusion in clear_quorum's has_transition as of
+        # the same date, so the streaming vote and the quorum cannot
+        # disagree about what satisfies the class.
+        self._required = frozenset(
+            n for n in (self._transition & self._eligible)
+            if n not in clear_reachability._LOCK_VERDICT_SIGNALS)
         # Rule 3. slot and weight per signal, read off the table when there
         # is one so a retune in clear_reachability moves the fold with it.
         # Without a table the defaults describe the shipped three, which is
@@ -3503,9 +3741,11 @@ class StreamingConfluenceDetector:
 # ===========================================================================
 
 def run_episode(env, game, bitmasks, dir_bitmask, actions: list[int],
-                 start_wd: tuple, margin_actions: int = 90,
+                 start_wd: tuple,
+                 margin_actions: int = CLEAR_MARGIN_ACTIONS,
                  probe_stride: int = 20, probe_frames: int = LOCK_PROBE_FRAMES,
-                 fs: int = FS, profile: dict | None = None) -> dict:
+                 fs: int = FS, profile: dict | None = None,
+                 lock_diff_tol: int | None = None) -> dict:
     """Replays `actions` (already positioned at the root + rooting NOOP),
     then `margin_actions` more of NOOP (each action step is `fs` raw frames
     -- the PROFILE's frame_skip, the one the trace was recorded at, not a
@@ -3536,7 +3776,28 @@ def run_episode(env, game, bitmasks, dir_bitmask, actions: list[int],
     ...and the six armed shelf signals join the fusion, each at the same
     quarter-vote the original four cast. With `profile=None` the roster is
     the historical four and nothing is armed, so every banked SMB receipt
-    reproduces to the byte."""
+    reproduces to the byte.
+
+    THE LOCK VOTE'S TOLERANCE (2026-12-17, P6). The probe's LOCKED verdict
+    needs a threshold, and the shipped global LOCK_DIFF_TOL=2 has no
+    per-game meaning (CORRECTION 1 struck it for the live signal). The
+    offline harness therefore resolves its tolerance explicitly:
+    `lock_diff_tol` argument first, then the profile's
+    `solve.clear.lock_diff_tol`, then NONE. With no tolerance the probe
+    still runs and still records its n_diff measurements, but the lock
+    vote is UNMEASURED -- it is excluded from the fold per Rule 2's
+    fail-closed rule and the report says so under `lock_vote`, rather
+    than scoring against a constant borrowed from another game."""
+    # Tolerance resolution: explicit argument > profile contract > None.
+    if lock_diff_tol is None and isinstance(profile, dict):
+        _solve = profile.get("solve")
+        _clear = _solve.get("clear") if isinstance(_solve, dict) else None
+        if isinstance(_clear, dict):
+            try:
+                _raw = _clear.get("lock_diff_tol")
+                lock_diff_tol = None if _raw is None else int(_raw)
+            except (TypeError, ValueError):
+                lock_diff_tol = None
     sample_rate = env.sample_rate
     audio_sig = AudioCadenceSignal(sample_rate)
     lock_track = InputLockTrack(probe_stride)
@@ -3579,7 +3840,12 @@ def run_episode(env, game, bitmasks, dir_bitmask, actions: list[int],
                                           or game.is_finale(start_wd, ram)):
             true_clear_frame = frame_idx
         if frame_idx % probe_stride == 0:
-            locked, n_diff = differential_input_lock_probe(env, dir_bitmask, probe_frames)
+            # 2026-12-17 (P6): the probe still runs without a tolerance so
+            # its n_diff series stays a real measurement (and the armed
+            # input_lock shelf signal still gets fed); only the LOCKED
+            # verdict is withheld when no measured threshold exists.
+            locked, n_diff = differential_input_lock_probe(
+                env, dir_bitmask, probe_frames, lock_diff_tol=lock_diff_tol)
             lock_track.record(frame_idx, locked, n_diff)
         # The armed shelf, fed the surfaces it declared. Order matters for
         # exactly one pair: room_fp_transition settles first so
@@ -3642,6 +3908,27 @@ def run_episode(env, game, bitmasks, dir_bitmask, actions: list[int],
     for name, series in shelf_votes.items():
         votes[name] = np.array(series[:n], dtype=np.int8)
 
+    # 2026-12-17 (P6): with no per-profile tolerance the lock vote is
+    # UNMEASURED and casts nothing -- the probe's LOCKED verdicts were
+    # produced by no threshold at all, and a vote scored from a threshold
+    # nobody measured is exactly the claims-ledger poison Rule 2 now
+    # refuses. Excluded here, named in the report, never silently folded.
+    lock_vote_basis = {
+        "signal": "lock",
+        "basis": "measured" if lock_diff_tol is not None else "unmeasured",
+        "lock_diff_tol": lock_diff_tol,
+    }
+    if lock_diff_tol is None:
+        votes.pop("lock", None)
+        lock_vote_basis["reason"] = (
+            "no lock_diff_tol argument and no solve.clear.lock_diff_tol in "
+            "the profile: the differential probe's LOCKED verdict has no "
+            "measured threshold (LOCK_DIFF_TOL=2 is the retired global "
+            "CORRECTION 1 struck), so the vote is unmeasured and casts "
+            "nothing toward the bar. Set solve.clear.lock_diff_tol from "
+            "lock_null_threshold(measure_input_lock_null(...)) to restore "
+            "it.")
+
     weighted, transition = fold_offline_votes(votes, quorum, n)
     crossed = (weighted >= THRESHOLD - 1e-9) & transition
     rising = [f for f in range(n) if crossed[f] and (f == 0 or not crossed[f - 1])]
@@ -3657,6 +3944,8 @@ def run_episode(env, game, bitmasks, dir_bitmask, actions: list[int],
         "detected_frame": detected_frame,
         "all_crossings": rising,
         "contributions_at_detect": contributions_at_detect,
+        "lock_vote": lock_vote_basis,
+        "unmeasured_modalities": sorted(quorum.unmeasured),
         "n_required_class_vetoes": int(
             np.count_nonzero((weighted >= THRESHOLD - 1e-9) & ~transition)),
         "armed_signals": sorted(shelf_votes) + (
@@ -3698,7 +3987,17 @@ def fold_offline_votes(votes: dict, quorum, n: int):
         slot = (st.slot if st is not None
                 else _DEFAULT_SLOT.get(name, name))
         by_slot.setdefault(slot, []).append(weight * series.astype(np.float64))
-        if st is not None and st.transition_evidence:
+        # RULE 5, tightened 2026-12-17 (P6): lock-class signals (the
+        # differential-probe votes) cannot satisfy the required class on
+        # their own -- the same exclusion clear_quorum's has_transition and
+        # StreamingConfluenceDetector._required carry, citing
+        # LockReleaseNoveltyTrack's own "progress_advance remains a REQUIRED
+        # corroborator". lock_release_novelty is the only offline-roster
+        # signal with transition_evidence=True that this touches; the
+        # four-signal "lock" already answers "something changed", not "a
+        # scene committed".
+        if (st is not None and st.transition_evidence
+                and name not in clear_reachability._LOCK_VERDICT_SIGNALS):
             transition |= series.astype(bool)   # RULE 5
     weighted = np.zeros(n, dtype=np.float64)
     for slot, arrs in by_slot.items():         # RULE 3
@@ -3950,6 +4249,11 @@ def run_ground_truth_test(run_bases: list[str], verbose: bool = True,
             "contributions_at_detect": report["contributions_at_detect"],
             "n_all_crossings": len(report["all_crossings"]),
             "n_required_class_vetoes": report["n_required_class_vetoes"],
+            # 2026-12-17 (P1/P6): the receipt names what the vote stood on —
+            # which modalities were unmeasured and cast nothing, and on what
+            # basis the lock vote was scored.
+            "unmeasured_modalities": report["unmeasured_modalities"],
+            "lock_vote": report["lock_vote"],
             "armed_signals": report["armed_signals"],
             "shelf_stats": report["signal_debug"]["shelf_stats"],
             "wall_s": round(elapsed, 2),
@@ -3971,9 +4275,26 @@ MAX_FALSE_POSITIVES_PER_LEVEL = 1
 CALIBRATION_RECEIPT_DIR = REPO / "docs" / "receipts" / "clear_control"
 
 
+def _file_md5(path) -> str | None:
+    """Full-file md5 hex digest, or None when the file is unreadable.
+
+    Same identity convention as gen_auto_configs.parse_header's `md5`
+    field, which is what profile `rom_hashes` entries are minted from."""
+    try:
+        h = hashlib.md5()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
 def calibration_provenance(per_run: list[dict],
                            profile_path: str | None,
-                           receipt_dir: Path | None = None) -> dict:
+                           receipt_dir: Path | None = None,
+                           profile: dict | None = None,
+                           rom_path: str | None = None) -> dict:
     """Name the tapes that were BOTH calibrated on and scored.
 
     THE SHAPE THIS EXISTS TO REFUSE. `scripts/clear_calibrate.py` sets a
@@ -3993,12 +4314,34 @@ def calibration_provenance(per_run: list[dict],
     into the receipt beside the number, every time, whether or not it is
     empty. An empty `in_sample_runs` is itself the informative case.
 
+    ROM IDENTITY (2026-12-17, P2b). Profile-path equality is a proxy: two
+    launches of the same path can replay different dumps, and a receipt
+    banked for a different ROM under the same path is stale, not
+    corroborating. When the consuming side's ROM identity is known
+    (`profile`'s `rom_hashes` plus the md5 of `rom_path`, the ROM the
+    harness actually replayed) and a receipt's recorded identity
+    (`rom_md5` / `rom_hashes`, banked by clear_calibrate since the same
+    date) is known and the two sets are DISJOINT, the receipt is excluded
+    from `calibration_receipts_consulted` and listed under
+    `stale_receipts` with the reason named. When either side carries no
+    hash, the path-only match is kept as before and the missing half is
+    named -- absence of a hash is never read as a match.
+
     Returns a block that is always present, so its ABSENCE from a receipt
     is visible rather than ambiguous."""
     receipt_dir = receipt_dir or CALIBRATION_RECEIPT_DIR
     scored = [r.get("run") for r in per_run if r.get("run")]
     calibrated: dict[str, list[str]] = {}
     receipts: list[str] = []
+    stale_receipts: list[dict] = []
+    consuming_hashes: set[str] = set()
+    if isinstance(profile, dict):
+        consuming_hashes |= {str(h) for h in (profile.get("rom_hashes") or [])
+                             if h}
+    if rom_path:
+        rom_md5 = _file_md5(rom_path)
+        if rom_md5:
+            consuming_hashes.add(rom_md5)
     if profile_path and receipt_dir.is_dir():
         for path in sorted(receipt_dir.glob("*_null_*.json")):
             try:
@@ -4009,6 +4352,24 @@ def calibration_provenance(per_run: list[dict],
                 continue
             if str(rec.get("profile")) != str(profile_path):
                 continue
+            # ROM-identity gate, ahead of any tape matching: a stale
+            # receipt's tapes must not enter in_sample under any spelling.
+            rec_hashes = {str(h) for h in (rec.get("rom_hashes") or []) if h}
+            if rec.get("rom_md5"):
+                rec_hashes.add(str(rec["rom_md5"]))
+            if consuming_hashes and rec_hashes and not (consuming_hashes
+                                                        & rec_hashes):
+                stale_receipts.append({
+                    "receipt": path.name,
+                    "reason": (
+                        f"banked for a DIFFERENT ROM: receipt identity "
+                        f"{sorted(rec_hashes)} shares no hash with the "
+                        f"consuming side's {sorted(consuming_hashes)} "
+                        f"(profile {profile_path}). Its measurements are "
+                        "not this game's null; it is excluded from "
+                        "in_sample and from the receipts consulted."),
+                })
+                continue
             receipts.append(path.name)
             tapes = [str(m.get("tape", "")) for m in rec.get("measurements", [])
                      if isinstance(m, dict)]
@@ -4017,8 +4378,15 @@ def calibration_provenance(per_run: list[dict],
                 if any(t.endswith(run) for t in tapes if t):
                     calibrated.setdefault(str(rec.get("signal")), []).append(run)
     in_sample = sorted({r for runs in calibrated.values() for r in runs})
+    hash_note = ""
+    if not consuming_hashes:
+        hash_note = (
+            " No ROM identity was available on the consuming side (no "
+            "profile rom_hashes, no replayed-ROM path), so receipts were "
+            "matched on profile path alone.")
     return {
         "calibration_receipts_consulted": receipts,
+        "stale_receipts": stale_receipts,
         "in_sample_runs": in_sample,
         "in_sample_by_signal": {k: sorted(set(v)) for k, v in calibrated.items()},
         "n_scored": len(scored),
@@ -4031,7 +4399,8 @@ def calibration_provenance(per_run: list[dict],
             "not as out-of-sample specificity."
             if in_sample else
             "no scored run appears in a banked calibration receipt for this "
-            "profile, so the false-positive counts here are out-of-sample."),
+            "profile, so the false-positive counts here are out-of-sample.")
+        + hash_note,
     }
 
 
@@ -4152,7 +4521,8 @@ def summarize_runs(per_run: list[dict], profile: dict | None = None,
         "weights": WEIGHTS,
         "threshold": THRESHOLD,
         "calibration_provenance": calibration_provenance(
-            rows, (harness or {}).get("profile")),
+            rows, (harness or {}).get("profile"), profile=profile,
+            rom_path=(harness or {}).get("rom")),
         "per_run": rows,
     }
     if quorums:

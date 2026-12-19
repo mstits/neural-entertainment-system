@@ -59,13 +59,23 @@ def bench(async_pipeline: bool, steps: int, workers: int) -> float:
     trainer.max_episode_steps = 20
     _ = trainer._evaluate_batch(pop[:workers])
 
-    # Actual timed run.
+    # Actual timed run. `_evaluate_batch` early-exits on all-death, so
+    # the real per-episode step counts are NOT `steps * workers` —
+    # capture them from the batch result. Its `traj_flat` dict carries
+    # `lens` (the trainer's per-genome `traj_lens` array: steps each
+    # episode actually ran), which the old code silently discarded.
     trainer.max_episode_steps = steps
     t0 = time.perf_counter()
-    _ = trainer._evaluate_batch(pop[:workers])
+    _fit, _succ, _lvl, traj_flat, _bb = trainer._evaluate_batch(pop[:workers])
     dur = time.perf_counter() - t0
     trainer.pool.shutdown()
-    return (steps * workers) / dur
+    steps_ran = int(sum(traj_flat["lens"]))
+    return {
+        "sps": steps_ran / dur,
+        "steps_ran": steps_ran,
+        "steps_requested": steps * workers,
+        "sps_assumes_full_episodes": False,
+    }
 
 
 def main() -> int:
@@ -75,10 +85,16 @@ def main() -> int:
     args = p.parse_args()
 
     print(f"bench_trainer_async: {args.workers} workers × {args.steps} steps × zelda")
-    off_sps = bench(async_pipeline=False, steps=args.steps, workers=args.workers)
-    on_sps = bench(async_pipeline=True, steps=args.steps, workers=args.workers)
-    print(f"  async=False: {off_sps:7.0f} sps")
-    print(f"  async=True:  {on_sps:7.0f} sps  ({100*(on_sps-off_sps)/off_sps:+.1f}%)")
+    print("  (sps uses the steps the trainer actually ran — episodes that")
+    print("   die early are early-exited, so this is < steps × workers)")
+    off = bench(async_pipeline=False, steps=args.steps, workers=args.workers)
+    on = bench(async_pipeline=True, steps=args.steps, workers=args.workers)
+    off_sps, on_sps = off["sps"], on["sps"]
+    print(f"  async=False: {off_sps:7.0f} sps"
+          f"  ({off['steps_ran']}/{off['steps_requested']} steps ran)")
+    print(f"  async=True:  {on_sps:7.0f} sps"
+          f"  ({on['steps_ran']}/{on['steps_requested']} steps ran)"
+          f"  ({100*(on_sps-off_sps)/off_sps:+.1f}%)")
     return 0
 
 

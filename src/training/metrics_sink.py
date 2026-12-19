@@ -259,5 +259,17 @@ class MetricsSink:
         # `schema_version` alone without also checking which file it
         # read the line from.
         fields["schema_version"] = 1
+        # 2026-12-17 audit: this used to be a bare json.dumps — one
+        # non-serializable value aborted the whole emit_episode() call
+        # mid-rollout. Wrapped exactly like emit() above: the drop is
+        # logged with the reason and the caller continues.
+        try:
+            line = json.dumps(fields)
+        except Exception as exc:
+            log.warning(
+                "MetricsSink: dropped one episode's JSONL line — "
+                "fields not JSON-serializable: %s", exc,
+            )
+            return
         with open(self.episodes_path, "a") as f:
-            f.write(json.dumps(fields) + "\n")
+            f.write(line + "\n")

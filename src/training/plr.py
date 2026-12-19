@@ -2,11 +2,23 @@
 
 This is the go-forward generalist mechanism: instead of a per-level specialist
 or a forward-welding ladder, ONE policy trains on a FIXED set of level
-ENTRANCES sampled by inverse-recent-success weight (train hardest on what
-we're worst at — Jiang et al. 2021's core idea, with a failure-rate proxy for
-the learning-potential score). No stage advancement, no mid-rollout capture,
-no save-state crutch: PLR only selects WHICH level an env plays, never skips a
-level's hard first half.
+ENTRANCES sampled by INVERSE-RECENT-SUCCESS weight — the sampler up-weights
+the levels the policy has been failing recently, which acts as a
+failure-rate proxy for "train hardest on what we're worst at".
+
+HONEST SCOPE (2026-12-17 audit): the header used to call this Jiang et
+al. 2021's core idea. It is not. PLR's mechanism scores levels by
+learning potential (a staleness/recency-weighted mix of return
+prediction error and its variance) and replays proportionally to that
+score. There is no staleness term, no learning-progress term, and no
+return-error estimate here — the score IS the recent failure rate.
+This module is inspired by the PLR PROBLEM SETTING (which levels to
+replay, and sampling them non-uniformly), not the PLR mechanism. Do not
+cite it as an implementation of Jiang et al. 2021.
+
+No stage advancement, no mid-rollout capture, no save-state crutch: PLR
+only selects WHICH level an env plays, never skips a level's hard first
+half.
 
 All the DECISION logic (parse, index maps, sampling, outcome recording) lives
 here so it is unit-testable in isolation; the trainer holds only thin glue

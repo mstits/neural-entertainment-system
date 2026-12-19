@@ -45,8 +45,16 @@ impl Mapper9 {
             prg_rom_fixed_bank_1,
             prg_rom_fixed_bank_2,
             prg_rom_fixed_bank_3,
-            latch_0: 0,
-            latch_1: 0,
+            // FIXED 2026-12-17 (F11 audit): hardware power-on latch
+            // defaults — per nesdev MMC2, the latch controlling the
+            // sprite fetches at $0000-$0FFF comes up selecting the FD
+            // bank and the latch controlling the background fetches at
+            // $1000-$1FFF comes up selecting the FE bank. The previous
+            // zero init made a fresh instance take the `latch != 0xFD`
+            // fallback in `chr_address`, i.e. both halves read the FE
+            // banks before any trigger tile was ever fetched.
+            latch_0: 0xFD,
+            latch_1: 0xFE,
             chr_fd_0000_bank: 0,
             chr_fe_0000_bank: 0,
             chr_fd_1000_bank: 0,
@@ -84,6 +92,13 @@ impl Mapper9 {
     }
 
     fn chr_address(&self, address: u16) -> usize {
+        // FIXED 2026-12-17 (F11 audit): both halves resolve off the
+        // ACTUAL latch values (latch_0 for $0000-$0FFF, latch_1 for
+        // $1000-$1FFF); the latches only ever hold 0xFD or 0xFE — they
+        // are initialized to the hardware power-on defaults (FD / FE)
+        // and flipped by the trigger-tile ranges in `chr_read_byte` —
+        // so the FD-vs-FE bank choice is always the latch's own value,
+        // never a stale zero.
         let bank = if address < 0x1000 {
             if self.latch_0 == 0xFD {
                 self.chr_fd_0000_bank
@@ -156,10 +171,16 @@ impl Mapper for Mapper9 {
         let chr_addr = self.chr_address(address);
         let value = self.cartridge.chr[chr_addr];
 
-        // Latch should be updated AFTER the byte is fetched
-        if address == 0x0FD8 {
+        // FIXED 2026-12-17 (F10 audit): latch 0 now triggers on the full
+        // nesdev MMC2 trigger ranges, matching latch 1's existing
+        // ranges — $0FD8-$0FDF sets latch 0 to FD and $0FE8-$0FEF sets
+        // it to FE. Previously latch 0 fired only on the exact tile
+        // values $0FD8/$0FE8, so games whose FD/FE trigger tiles landed
+        // anywhere else in the range never flipped the sprite latch.
+        // The latch is updated AFTER the byte is fetched.
+        if (0x0FD8..=0x0FDF).contains(&address) {
             self.latch_0 = 0xFD;
-        } else if address == 0x0FE8 {
+        } else if (0x0FE8..=0x0FEF).contains(&address) {
             self.latch_0 = 0xFE;
         } else if (0x1FD8..=0x1FDF).contains(&address) {
             self.latch_1 = 0xFD;
@@ -182,8 +203,10 @@ impl Mapper for Mapper9 {
     fn reset(&mut self) {
         self.cartridge.mirroring = self.cartridge.default_mirroring;
         self.prg_rom_switchable_bank = 0;
-        self.latch_0 = 0;
-        self.latch_1 = 0;
+        // F11 (2026-12-17): reset restores the hardware power-on latch
+        // defaults (FD / FE), same as `new`.
+        self.latch_0 = 0xFD;
+        self.latch_1 = 0xFE;
         self.chr_fd_0000_bank = 0;
         self.chr_fe_0000_bank = 0;
         self.chr_fd_1000_bank = 0;
@@ -260,6 +283,7 @@ mod tests {
             prg_rom,
             chr_num_banks: 16,
             chr: vec![0u8; 128 * 1024],
+            chr_is_ram: false,
             prg_ram: Vec::new(),
             is_battery_backed: false,
             is_nes20: false,
@@ -317,5 +341,65 @@ mod tests {
         m.reset();
         assert_eq!(m.prg_rom_switchable_bank, 0);
         assert_window_matches_peek(&m);
+    }
+
+    // F10/F11 (audit 2026-12-17): MMC2 latch trigger ranges + power-on
+    // latch defaults. CHR bytes are tagged with their 4 KB page index
+    // so a wrong-bank fetch is directly observable.
+
+    fn latch_cart() -> Cartridge {
+        let mut cart = test_cart();
+        for (i, b) in cart.chr.iter_mut().enumerate() {
+            *b = (i >> 12) as u8;
+        }
+        cart
+    }
+
+    /// A fresh mapper-9 instance reads the hardware power-on latch
+    /// defaults: latch 0 = FD (sprite half reads chr_fd_0000_bank) and
+    /// latch 1 = FE (background half reads chr_fe_1000_bank) — not the
+    /// zero-init behavior where both halves fell into the FE banks.
+    #[test]
+    fn fresh_instance_reads_fd_fe_default_banks() {
+        let mut m = Mapper9::new(latch_cart());
+        m.prg_write_byte(0xB000, 3); // chr_fd_0000_bank = 3
+        m.prg_write_byte(0xC000, 4); // chr_fe_0000_bank = 4
+        m.prg_write_byte(0xD000, 5); // chr_fd_1000_bank = 5
+        m.prg_write_byte(0xE000, 6); // chr_fe_1000_bank = 6
+        // No trigger tile fetched yet — latches are at their defaults.
+        assert_eq!(m.latch_0, 0xFD);
+        assert_eq!(m.latch_1, 0xFE);
+        assert_eq!(
+            m.chr_read_byte(0x0001), 0x03,
+            "latch 0 defaults to FD: low half reads the FD bank"
+        );
+        assert_eq!(
+            m.chr_read_byte(0x1001), 0x06,
+            "latch 1 defaults to FE: high half reads the FE bank"
+        );
+    }
+
+    /// Latch 0 responds to the full nesdev trigger ranges
+    /// ($0FD8-$0FDF → FD, $0FE8-$0FEF → FE), not just the exact tile
+    /// values $0FD8/$0FE8.
+    #[test]
+    fn latch0_triggers_on_full_fd_fe_ranges() {
+        let mut m = Mapper9::new(latch_cart());
+        m.prg_write_byte(0xB000, 3); // chr_fd_0000_bank = 3
+        m.prg_write_byte(0xC000, 4); // chr_fe_0000_bank = 4
+        // $0FE9 is inside the FE trigger range but is NOT the old
+        // exact-match value $0FE8 — it must still flip latch 0 to FE.
+        m.chr_read_byte(0x0FE9);
+        assert_eq!(m.latch_0, 0xFE);
+        assert_eq!(m.chr_read_byte(0x0001), 0x04, "low half now reads the FE bank");
+        // $0FD9 flips latch 0 back to FD (again off the exact value).
+        m.chr_read_byte(0x0FD9);
+        assert_eq!(m.latch_0, 0xFD);
+        assert_eq!(m.chr_read_byte(0x0001), 0x03, "low half back on the FD bank");
+        // Range boundaries.
+        m.chr_read_byte(0x0FDF);
+        assert_eq!(m.latch_0, 0xFD);
+        m.chr_read_byte(0x0FEF);
+        assert_eq!(m.latch_0, 0xFE);
     }
 }

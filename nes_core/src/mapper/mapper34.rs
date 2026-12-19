@@ -93,8 +93,24 @@ impl Mapper for Mapper34 {
                 _ => {}
             }
         } else if address >= 0x8000 {
-            // BNROM: any value, mask by PRG bank count.
-            self.prg_bank = value;
+            // 2026-12-17 audit (M14): BNROM bus conflict. The bank
+            // register sits on the same data bus as the PRG ROM it
+            // selects, so a write drives BOTH the written value and the
+            // ROM byte at the addressed location — hardware latches the
+            // AND of the two (same mapper-2 pattern applied this
+            // session; see mapper2.rs prg_write_byte). The raw value was
+            // latched before, which makes RMW-style banking
+            // (`INC $8000`) select the wrong bank vs hardware. Writes
+            // whose value ANDed with the ROM byte equals itself
+            // (conflict-free, the common case) are unchanged.
+            let prg = &self.cartridge.prg_rom;
+            let rom_byte = if prg.is_empty() {
+                0xFF
+            } else {
+                let bank = (self.prg_bank as usize) % self.prg_banks_count();
+                prg[(bank * 0x8000 | (address as usize & 0x7FFF)) & (prg.len() - 1)]
+            };
+            self.prg_bank = value & rom_byte;
             self.rebuild_asm_window();
         }
     }
@@ -198,6 +214,7 @@ mod tests {
             prg_rom: vec![0u8; prg_16k as usize * 16 * 1024],
             chr_num_banks: chr_8k,
             chr: vec![0u8; chr_8k as usize * 8 * 1024],
+            chr_is_ram: chr_8k == 0,
             prg_ram: vec![0u8; 8 * 1024],
             is_battery_backed: false,
             is_nes20: false,
@@ -207,8 +224,14 @@ mod tests {
 
     // Stamp byte 0 of every 32 KB PRG bank with 0xA0 + index so a read
     // through the $8000 window reveals which 32 KB bank is mapped.
+    // 2026-12-17 audit (M14): the rest of the ROM is filled with 0xFF so
+    // a bank-register write through any non-marker address is
+    // conflict-free (effective = value & 0xFF == value) — the same
+    // discipline the mapper-2 tests use. Tests that want to observe the
+    // conflict itself write at $8000, where the marker byte sits.
     fn stamp_prg_32k(c: &mut Cartridge) {
         let banks = c.prg_rom.len() / 0x8000;
+        c.prg_rom.iter_mut().for_each(|b| *b = 0xFF);
         for b in 0..banks {
             c.prg_rom[b * 0x8000] = 0xA0 + b as u8;
         }
@@ -231,14 +254,16 @@ mod tests {
         assert!(!m.is_nina);
     }
 
-    // BNROM: a $8000-$FFFF write selects the 32 KB PRG bank.
+    // BNROM: a $8000-$FFFF write selects the 32 KB PRG bank. Writes go
+    // through $8001/$FFFF, where the 0xFF fill makes the M14 bus
+    // conflict a no-op (same discipline as the mapper-2 tests).
     #[test]
     fn bnrom_prg_bank_switch() {
         let mut c = cart(8, 1); // 128 KB -> 4 × 32 KB banks
         stamp_prg_32k(&mut c);
         let mut m = Mapper34::new(c);
         assert_eq!(m.prg_peek_byte(0x8000), 0xA0); // power-on = bank 0
-        m.prg_write_byte(0x8000, 2);
+        m.prg_write_byte(0x8001, 2);
         assert_eq!(m.prg_peek_byte(0x8000), 0xA2);
         m.prg_write_byte(0xFFFF, 3); // any $8000+ address latches
         assert_eq!(m.prg_peek_byte(0x8000), 0xA3);
@@ -250,7 +275,7 @@ mod tests {
         let mut c = cart(8, 1);
         stamp_prg_32k(&mut c);
         let mut m = Mapper34::new(c);
-        m.prg_write_byte(0x8000, 6); // 6 % 4 == 2
+        m.prg_write_byte(0x8001, 6); // 6 % 4 == 2
         assert_eq!(m.prg_peek_byte(0x8000), 0xA2);
     }
 
@@ -260,10 +285,28 @@ mod tests {
         let mut c = cart(8, 1);
         stamp_prg_32k(&mut c);
         let mut m = Mapper34::new(c);
-        m.prg_write_byte(0x8000, 1);
+        m.prg_write_byte(0x8001, 1);
         m.prg_write_byte(0x7FFD, 3); // ignored in BNROM mode
         assert_eq!(m.prg_bank, 1);
         assert_eq!(m.prg_peek_byte(0x8000), 0xA1);
+    }
+
+    // 2026-12-17 audit (M14): the BNROM bank write ANDs the data bus
+    // with the PRG ROM byte at the addressed location. $8000 = 0xA2 over
+    // the bank-0 marker 0xA0 latches 0xA2 & 0xA0 = 0xA0, i.e. bank 0 —
+    // $8000 then still reads bank 0's 0xA0 marker (bank 2 would have
+    // read its 0xA2 marker). A conflict-free write (rom byte 0xFF)
+    // still selects the written bank.
+    #[test]
+    fn bnrom_bank_write_takes_bus_conflict_value() {
+        let mut c = cart(8, 1);
+        stamp_prg_32k(&mut c);
+        let mut m = Mapper34::new(c);
+        m.prg_write_byte(0x8000, 0xA2);
+        assert_eq!(m.prg_bank, 0xA0, "0xA2 & 0xA0 must latch bank marker 0xA0");
+        assert_eq!(m.prg_peek_byte(0x8000), 0xA0);
+        m.prg_write_byte(0x8001, 2); // 0xFF byte under it -> conflict-free
+        assert_eq!(m.prg_bank, 2);
     }
 
     // BNROM CHR is a flat, directly-indexed 8 KB window (CHR-RAM writable),

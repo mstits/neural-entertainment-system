@@ -1,18 +1,27 @@
 """Profile config validation — catch the silent-typo / dead-knob class.
 
-A misspelled reinforce key (``entropy_flooor: 0.5``) is silently
-ignored today: ``rl_cfg.get("entropy_floor", default)`` returns the
-default and the intended setting never takes effect — a whole class of
-"why isn't my knob doing anything" bugs (the review counted ~193
+A misspelled reinforce key (``entropy_flooor: 0.5``) used to be silently
+ignored: ``rl_cfg.get("entropy_floor", default)`` returns the default
+and the intended setting never takes effect — a whole class of "why
+isn't my knob doing anything" bugs (the review counted ~193
 unregistered/dead knobs; sticky_action_prob and eval --start-state were
 each parsed-but-inert for weeks).
 
 This validator holds the registry of reinforce keys the trainer
 actually consumes and flags any key in a profile's ``reinforce`` block
-that is not registered. It is intentionally a WARN-by-default (a
-genuinely new knob should not hard-block a run) with a ``strict`` mode
-that raises — used by the test suite and available via CLI so CI-less
-local runs can opt into hard rejection.
+that is not registered. The live contract (2026-12-17): every live
+launcher — ``train_game``, ``go_explore_solve``, the online-campaign
+and one-off runners — validates STRICT by default and raises on an
+unregistered key, with an explicit ``--lenient-config`` flag restoring
+the old warn-only behavior for genuinely new, not-yet-registered
+knobs. ``check_profile``'s signature default is still ``strict=False``,
+but every live caller passes ``strict=`` explicitly — the lenient
+default survives only so the bare function keeps being usable from the
+test suite; no launcher relies on it. (History: the warn-only default
+shipped first so a genuinely new knob could not hard-block a run
+mid-campaign; that reasoning was kept in the docstring when the
+default flipped, because the escape hatch — not the default — is what
+the reasoning bought.)
 
 Keeping this registry in sync is enforced by test_config_schema.py,
 which re-derives the consumed set from the trainer source and asserts
@@ -147,6 +156,26 @@ _ADVERSARY_MODES: frozenset[str] = frozenset({"kernel_sticky"})
 # composite-eval manifest family (`levels`, `hysteresis_k`), and
 # `tensorboard` (trainer.py's `game_profile.get("tensorboard", True)`,
 # gating MetricsSink's TensorBoard writer).
+#
+# 2026-12-17 (external audit, fail-open fix stage (a)): the following
+# keys ARE consumed by their own readers but were unregistered, so
+# every profile/doc carrying them tripped the unknown-key warning and
+# the strict default (stage (c) below) would refuse real documents:
+#   * `config` / `phases` / `notes` — run_online_campaign.py's
+#     --campaign-config documents (CAMPAIGN_DOC_KEYS there enforces the
+#     same three-key surface and RAISES on anything else; 15 shipped
+#     campaign_*.yaml carry them).
+#   * `actions` — configs/engine_queue.yaml's pre-registered work list,
+#     consumed by scripts/engine_driver.py.
+#   * `quarantined_external_knowledge` / `rediscovered_addresses` —
+#     PROVENANCE DOCUMENTATION keys, not knobs: nothing in the runtime
+#     reads them as configuration (deliberately — see
+#     tests/test_zelda_purity_quarantine.py, which enforces that the
+#     quarantine record is inert), but 14 shipped profiles carry them
+#     as the machine-readable record of quarantined/rediscovered
+#     addresses. Registered so the validator's contract ("every key
+#     here is consumed or documented") matches reality; they remain
+#     classification, not configuration.
 KNOWN_TOP_KEYS: frozenset[str] = frozenset({
     "name", "reward_id", "game", "rom_path", "rom", "rom_hashes", "expected_md5",
     "rom_md5", "description", "frame_skip", "max_episode_steps",
@@ -154,6 +183,22 @@ KNOWN_TOP_KEYS: frozenset[str] = frozenset({
     "reward_weights", "action_space", "curriculum", "env_spec", "seed",
     "ga_params", "dreamer", "levels", "hysteresis_k", "stop_after_worlds",
     "plr_levels", "tensorboard",
+    # Campaign-document keys (run_online_campaign.py CAMPAIGN_DOC_KEYS).
+    "config", "phases", "notes",
+    # engine_queue.yaml work-list key (scripts/engine_driver.py).
+    "actions",
+    # Provenance documentation keys (see the block comment above —
+    # classification, not configuration).
+    "quarantined_external_knowledge", "rediscovered_addresses",
+    # 2026-12-17 (same audit pass, generated-roster extension): keys the
+    # MACHINE-GENERATED rosters carry (configs/auto/*.yaml via
+    # scripts/gen_auto_configs.py; configs/onboard/*.yaml via
+    # scripts/onboard_game.py, whose own KNOWN_PROFILE_KEYS enforces the
+    # same surface). `cartridge`/`provenance` are written (and
+    # re-verified) by the onboarding tool; `rom_filename` is the
+    # auto-stub's ROM pointer. Registering rather than exempting the
+    # rosters keeps one validator surface for every YAML under configs/.
+    "cartridge", "provenance", "rom_filename",
 })
 
 # Sub-keys of `solve` (go_explore_solve.py's GenericGame). Seeded
@@ -282,6 +327,112 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
                     f"validator (typo? renamed? it will be silently ignored)"
                 )
     return warnings
+
+
+# 2026-12-17 (external audit item 4): canonical-game cross-check for
+# reward ids whose nes_core address block is GAME-SPECIFIC. Derived
+# from the per-game reward structs in nes_core/src/rewards.rs — one
+# row per non-generic arm, since each struct hardcodes its own RAM
+# constants and never reads the profile. Rows are
+#   reward_id -> (canonical game the address map was authored against,
+#                 exact tokens the ROM basename must contain for the
+#                 map to be trusted, franchise tokens that identify
+#                 the game family without pinning the installment)
+# The token lists come from the ROM filenames actually shipped in
+# roms/ + DEFAULT_ROMS mappings. A profile whose reward_id is in this
+# table but whose ROM basename (rom_path/rom, when the profile names
+# one) names the FRANCHISE without the canonical installment — or
+# names a DIFFERENT game outright — gets a LOUD warning. Deliberately
+# a warning, not a refusal: the generic fallback exists, and some ids
+# may legitimately span games; but for mega_man the warning names the
+# MM2-map fact outright, because MegaManReward's block ($06C0 health,
+# $06C1 boss, $00A8 lives) is self-declared PURITY: UNWITNESSED-EXTERNAL
+# and an empirical pass on Mega Man 1 found those bytes DEAD on MM1
+# (see rewards.rs episode_success commentary). Keep in sync with
+# rewards.rs: a new game-specific reward arm needs a row here.
+REWARD_ROM_CANON: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "mario": ("Super Mario Bros.", ("super mario", "mario"), ("mario",)),
+    "zelda": ("The Legend of Zelda", ("zelda",), ("zelda",)),
+    "contra": ("Contra", ("contra",), ("contra",)),
+    "mega_man": ("Mega Man 2", ("mega man 2", "megaman 2"),
+                 ("mega man", "megaman")),
+    "castlevania": ("Castlevania", ("castlevania",), ("castlevania",)),
+    "metroid": ("Metroid", ("metroid",), ("metroid",)),
+    "tetris": ("Tetris", ("tetris",), ("tetris",)),
+    "bubble_bobble": ("Bubble Bobble", ("bubble bobble", "bubblebobble"),
+                      ("bubble bobble", "bubblebobble")),
+    "punch_out": ("Punch-Out!!", ("punch out", "punchout"), ("punch out", "punchout")),
+    "kung_fu": ("Kung Fu", ("kung fu",), ("kung fu",)),
+    "gradius": ("Gradius", ("gradius",), ("gradius",)),
+    "excitebike": ("Excitebike", ("excitebike", "excite bike"), ("excitebike", "excite bike")),
+    "ghosts": ("Ghosts'n Goblins", ("ghosts", "goblins"), ("ghosts", "goblins")),
+    "ducktales": ("DuckTales", ("ducktales", "duck tales"), ("ducktales", "duck tales")),
+    "kid_icarus": ("Kid Icarus", ("kid icarus",), ("kid icarus",)),
+    "double_dragon": ("Double Dragon", ("double dragon",), ("double dragon",)),
+}
+
+
+def _norm_rom_basename(profile: dict[str, Any]) -> str:
+    """Lowercased, separator-folded ROM basename from rom_path/rom."""
+    for key in ("rom_path", "rom"):
+        val = profile.get(key)
+        if isinstance(val, str) and val.strip():
+            name = val.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            return name.lower().replace("_", " ").replace("-", " ")
+    return ""
+
+
+def reward_rom_warnings(profile: dict[str, Any]) -> list[str]:
+    """Loud (but never refusal-grade) ROM-vs-reward-map coherence notes.
+
+    Separate from validate_profile's list DELIBERATELY: strict mode
+    raises on that list, and the audit ruled this check a warning, not
+    a refusal — the generic fallback exists and some ids may be
+    multi-game. Callers log whatever this returns at WARNING level in
+    both strict and lenient modes.
+    """
+    rid = profile.get("reward_id")
+    if not isinstance(rid, str) or rid not in REWARD_ROM_CANON:
+        return []
+    basename = _norm_rom_basename(profile)
+    if not basename:
+        return []
+    canon_game, exact, family = REWARD_ROM_CANON[rid]
+    if any(tok in basename for tok in exact):
+        return []
+    if any(tok in basename for tok in family):
+        msg = (
+            f"reward_rom: reward_id {rid!r}: nes_core's address block is the "
+            f"{canon_game} map"
+        )
+        if rid == "mega_man":
+            msg += (
+                " (MegaManReward: $06C0 health, $06C1 boss meter, "
+                "$00A8 lives — self-declared PURITY: UNWITNESSED-EXTERNAL; "
+                "an empirical pass found these bytes DEAD on Mega Man 1, "
+                "so they are ROM-specific, not franchise-true)"
+            )
+        msg += (
+            f", but ROM basename {basename!r} names the franchise without "
+            f"naming {canon_game} — health/boss/progress read wrong-ROM "
+            f"bytes. Unsound for claims until this profile is re-onboarded "
+            f"for its own ROM."
+        )
+        return [msg]
+    # Franchise not named at all: does the basename clearly name a
+    # DIFFERENT game in the table?
+    for other_rid, (other_game, other_exact, _) in REWARD_ROM_CANON.items():
+        if other_rid == rid:
+            continue
+        if any(tok in basename for tok in other_exact):
+            return [
+                f"reward_rom: reward_id {rid!r}: nes_core's address block is "
+                f"the {canon_game} map, but ROM basename {basename!r} "
+                f"appears to be {other_game} — the reward reads "
+                f"wrong-ROM bytes (generic fallback territory; verify "
+                f"before backing any claim)"
+            ]
+    return []
 
 
 def check_profile(profile: dict[str, Any], *, strict: bool = False,

@@ -17,11 +17,130 @@ from __future__ import annotations
 
 import logging
 import os
+import random
+import sys
 import uuid
 
+import numpy as np
 import torch
 
 log = logging.getLogger(__name__)
+
+# Highest checkpoint-payload format version this loader accepts
+# (2026-12-17 audit). `save_iter` stamps every payload it writes with
+# `format_version: 1`; the resume scan tolerates payloads with NO field
+# (legacy checkpoints) and refuses, with a ValueError naming the file,
+# anything stamped newer — a newer format must fail loud, not load
+# partially.
+_FORMAT_VERSION = 1
+
+
+def _capture_rng_state() -> dict:
+    """Snapshot the process-global RNG streams in a weights_only=True-safe
+    payload (tensors + plain primitives only).
+
+    numpy's get_state() carries an ndarray, which the weights_only
+    unpickler does not allowlist, so the 624-word key stream is copied
+    into a plain list of ints; python's get_state() tuple is flattened
+    the same way. Without this payload a resume silently reseeds the
+    whole process — the resumed run then draws a different entropy/action
+    stream than the crashed run would have, so "resume" is not a
+    continuation of the run, just a run that starts nearby (and two
+    resumes of the same checkpoint diverge from step one, breaking every
+    A/B that assumes identical continuation).
+    """
+    _pv, _pst, _pg = random.get_state()
+    _nps = np.random.get_state()
+    _payload = {
+        "python": {
+            "version": int(_pv),
+            "state": [int(x) for x in _pst],
+            # gauss is None or a 2-tuple of floats
+            "gauss": None if _pg is None else [float(_pg[0]), float(_pg[1])],
+        },
+        "numpy": {
+            "keys": [int(x) for x in _nps[1]],
+            "pos": int(_nps[2]),
+            "has_gauss": int(_nps[3]),
+            "cached_gaussian": float(_nps[4]),
+        },
+        "torch": torch.get_rng_state(),
+    }
+    try:
+        if torch.cuda.is_available():
+            _payload["torch_cuda"] = torch.cuda.get_rng_state_all()
+    except Exception:  # pragma: no cover — cuda query failure is not fatal
+        pass
+    # MPS (Apple GPU) seeds its own stream — trainer setup calls
+    # torch.mps.manual_seed alongside torch.manual_seed — so a resume on
+    # the same Mac must restore it too, or the MPS-side draws (any op
+    # dispatched to the Metal device that consumes device-side RNG)
+    # diverge from the crashed run's while the CPU streams line up.
+    # Guarded degrade: torch.mps does not exist off macOS builds, and
+    # availability is checked the same way trainer.py checks it before
+    # seeding.
+    try:
+        if hasattr(torch, "mps") and torch.backends.mps.is_available():
+            _payload["torch_mps"] = torch.mps.get_rng_state()
+    except Exception:  # pragma: no cover — mps query failure is not fatal
+        pass
+    return _payload
+
+
+def _apply_rng_state(payload: dict) -> None:
+    """Restore RNG streams captured by `_capture_rng_state`. Each stream
+    restores independently: a partial payload (older checkpoint) or a
+    single malformed stream degrades to a logged warning, never a failed
+    resume."""
+    try:
+        _p = payload["python"]
+        _g = _p.get("gauss")
+        random.set_state((
+            int(_p["version"]),
+            tuple(int(x) for x in _p["state"]),
+            None if _g is None else (float(_g[0]), float(_g[1])),
+        ))
+    except Exception as exc:
+        log.warning("[vanilla_ppo] python RNG restore failed: %s", exc)
+    try:
+        _n = payload["numpy"]
+        np.random.set_state((
+            "MT19937",
+            np.array(_n["keys"], dtype=np.uint32),
+            int(_n["pos"]),
+            int(_n["has_gauss"]),
+            float(_n["cached_gaussian"]),
+        ))
+    except Exception as exc:
+        log.warning("[vanilla_ppo] numpy RNG restore failed: %s", exc)
+    try:
+        _t = payload["torch"]
+        torch.set_rng_state(
+            _t.cpu().to(torch.uint8)
+            if torch.is_tensor(_t) else torch.tensor(
+                list(_t), dtype=torch.uint8
+            )
+        )
+    except Exception as exc:
+        log.warning("[vanilla_ppo] torch RNG restore failed: %s", exc)
+    try:
+        _tc = payload.get("torch_cuda")
+        if _tc is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(list(_tc))
+    except Exception as exc:
+        log.warning("[vanilla_ppo] torch cuda RNG restore failed: %s", exc)
+    try:
+        _tm = payload.get("torch_mps")
+        if _tm is not None and hasattr(torch, "mps") \
+                and torch.backends.mps.is_available():
+            torch.mps.set_rng_state(
+                _tm.cpu().to(torch.uint8)
+                if torch.is_tensor(_tm) else torch.tensor(
+                    list(_tm), dtype=torch.uint8
+                )
+            )
+    except Exception as exc:
+        log.warning("[vanilla_ppo] torch mps RNG restore failed: %s", exc)
 
 
 class CheckpointManager:
@@ -112,11 +231,27 @@ class CheckpointManager:
         # and under the supervisor it happens unattended. A corrupt file
         # is renamed aside so it stops winning the sort, and starting
         # fresh is an ERROR (not a shrug) reached only when NOTHING loads.
-        candidates = sorted(
-            self.trainer.checkpoint_dir.glob("vanilla_ppo_iter_*.pt"),
-            key=lambda p: int(p.stem.rsplit("_", 1)[-1]),
-            reverse=True,
-        )
+        candidates = []
+        for _p in self.trainer.checkpoint_dir.glob("vanilla_ppo_iter_*.pt"):
+            try:
+                _k = int(_p.stem.rsplit("_", 1)[-1])
+            except ValueError:
+                # 2026-12-17 audit: the sort key used to int() every stem
+                # unguarded, so one malformed sibling
+                # (`vanilla_ppo_iter_backup.pt`) crashed EVERY resume.
+                # Skip it from the scan with a stderr note — deliberately
+                # NOT quarantined (renamed .corrupt): a non-numeric stem
+                # may not be a checkpoint at all, and renaming a
+                # hand-placed file would be destructive.
+                print(
+                    f"[vanilla_ppo] NOTE: resume scan skipping "
+                    f"non-numeric checkpoint name: {_p.name}",
+                    file=sys.stderr,
+                )
+                continue
+            candidates.append((_k, _p))
+        candidates.sort(key=lambda kp: kp[0], reverse=True)
+        candidates = [p for _, p in candidates]
         state = None
         latest = None
         for cand in candidates:
@@ -151,6 +286,20 @@ class CheckpointManager:
                 )
         if state is not None and isinstance(state, dict) \
                 and "net_state_dict" in state:
+            # Format-version gate (2026-12-17 audit): a payload may
+            # declare the format it was written under. Absent = a legacy
+            # (unversioned) checkpoint, accepted as always. Present and
+            # newer than this loader supports → REFUSE with ValueError,
+            # deliberately OUTSIDE the tear-tolerance try/except above so
+            # an intact file written by a newer format is never
+            # quarantined as corrupt.
+            _fmt = state.get("format_version")
+            if _fmt is not None and int(_fmt) > _FORMAT_VERSION:
+                raise ValueError(
+                    f"checkpoint {latest} was written with format_version "
+                    f"{int(_fmt)}; this loader supports version "
+                    f"{_FORMAT_VERSION} and older unversioned payloads"
+                )
             net.load_state_dict(state["net_state_dict"], strict=False)
             try:
                 optimizer.load_state_dict(state["optimizer_state_dict"])
@@ -177,6 +326,26 @@ class CheckpointManager:
                 self.trainer._gx_counts = {
                     int(k): int(v) for k, v in state["gx_counts"].items()
                 }
+            if "rng_state" in state:
+                # Restore the stochastic streams immediately: everything the
+                # caller does between this return and the training loop
+                # (curriculum load, worker spawn, probe jitter) then draws
+                # from the continued stream, not a fresh one.
+                _apply_rng_state(state["rng_state"])
+            else:
+                # 2026-12-17 audit: the silent reseed on an old checkpoint.
+                # No `rng_state` in the payload means every stream below
+                # was freshly seeded at process start and stays that way —
+                # say so loudly, in the solver's H2 wording: this resume
+                # is a nearby run, not a continuation of the interrupted
+                # run's draw sequence.
+                log.warning(
+                    "[vanilla_ppo] checkpoint %s carries no rng_state "
+                    "(pre-RNG-payload format) — python/numpy/torch "
+                    "streams start FRESH: this is a nearby run, not a "
+                    "continuation of the interrupted run's draw sequence",
+                    latest,
+                )
             self.trainer._vppo_resumed_from_iter = iter_offset
             log.info(
                 "[vanilla_ppo] RESUMED net + optimizer from %s "
@@ -286,11 +455,20 @@ class CheckpointManager:
             try:
                 _ckpt_payload = {
                     "iter": global_it,
+                    # Format marker (2026-12-17 audit): lets a future
+                    # loader refuse a payload it can't fully interpret
+                    # instead of loading it partially. Loaders tolerate
+                    # its absence (legacy checkpoints).
+                    "format_version": _FORMAT_VERSION,
                     "net_state_dict": {
                         k: v.detach().cpu()
                         for k, v in net.state_dict().items()
                     },
                     "optimizer_state_dict": optimizer.state_dict(),
+                    # Persist the python/numpy/torch RNG streams so a resume
+                    # continues the run's stochastic stream instead of
+                    # silently reseeding (see _capture_rng_state).
+                    "rng_state": _capture_rng_state(),
                 }
                 # Persist RND (predictor weights + obs/reward running
                 # stats) so resume keeps the novelty memory instead of

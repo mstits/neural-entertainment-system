@@ -49,8 +49,14 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-REPO = Path("/Users/stits/Documents/macos-emulation-and-training")
-sys.path.insert(0, str(REPO))
+# 2026-12-18: was hardcoded to a foreign checkout
+# (/Users/stits/Documents/macos-emulation-and-training), so the probe read
+# that tree's configs/ and nes_core instead of this repo's. Anchor to this
+# repo the way the sibling scripts (bench_*.py) do.
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+REPO = _REPO
 
 from nes_core import Pool  # noqa: E402
 from src.training.profile_utils import action_space_to_bitmasks  # noqa: E402

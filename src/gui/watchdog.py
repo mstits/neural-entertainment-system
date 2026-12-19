@@ -82,6 +82,13 @@ class Watchdog:
 
     def _run(self) -> None:
         start_ts = time.time()
+        # The whole-iteration guard below keeps the cadence alive when a
+        # probe raises, but swallowing forever would make a dead sampler
+        # indistinguishable from a live one (records keep landing with
+        # only ts/pid, and the stack-dump post-mortem never fires).
+        # Count consecutive _sample failures and surface the streak at
+        # 1/10/100 so degradation is visible in the trainer log.
+        consec_fail = 0
         while not self._stop.is_set():
             # Whole-iteration guard: this runs on a daemon thread, and an
             # unhandled exception here would silently kill sampling (and
@@ -107,8 +114,17 @@ class Watchdog:
                     )
                 if rss:
                     self._last_rss_mb = rss
+                consec_fail = 0
             except Exception:
-                pass
+                consec_fail += 1
+                if consec_fail in (1, 10, 100):
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "watchdog: %d consecutive sample failures; sampling "
+                        "is degraded (records carry ts/pid only until the "
+                        "probe recovers).",
+                        consec_fail,
+                    )
             self._stop.wait(self._interval)
 
     def _sample(self, start_ts: float) -> dict:

@@ -45,6 +45,7 @@ from src.emulation.frame_utils import FrameStacker
 from src.models.policy_network import PolicyNetwork, get_best_device
 from src.training.depth_tracker import DepthTracker
 from src.training.narrator import Narrator
+from src.training.profile_utils import action_space_to_bitmasks
 from src.utils.reward_functions import build_reward_function
 
 
@@ -113,6 +114,16 @@ def main() -> int:
     for i, (frame, pp, _ram, _done) in enumerate(init):
         stackers[i].reset(frame, pp)
 
+    # Warm up MPS (first forward compiles kernels — same pattern as
+    # bench_async_pipeline.py) so the first timed forward isn't paying
+    # one-time JIT/compile cost.
+    _warm_obs = torch.zeros((args.workers, 4, 84, 84), dtype=torch.uint8)
+    with torch.no_grad():
+        _warm_t = _warm_obs.to(device).float().div_(255.0)
+        _ = net(_warm_t).argmax(dim=1).cpu().numpy()
+    if device == "mps":
+        torch.mps.synchronize()
+
     # Timing buckets.
     buckets: dict[str, float] = {
         "pool_step": 0.0,
@@ -130,13 +141,18 @@ def main() -> int:
 
     prev_breakdown = [dict(r.breakdown) for r in rewards]
 
+    # Canonical action-index → NES bitmask table, same mapping the
+    # trainer's hot path uses (`Trainer._build_bitmask_table` delegates
+    # to src.training.profile_utils.action_space_to_bitmasks: button
+    # names OR-folded into controller bits, [] = NOOP 0x00).
+    bitmask_table = action_space_to_bitmasks(action_space)
+
+    t_wall_start = time.perf_counter()
+
     for step_idx in range(args.steps):
         # --- Pool.step_all -----------------------------------------
         action_idx = action_cycle[step_idx % num_actions]
-        bitmask = 0
-        for b in action_space[int(action_idx)]:
-            # Quick map — we don't care about exact buttons here.
-            bitmask = int(action_idx) & 0xFF
+        bitmask = bitmask_table[int(action_idx)]
         actions = [bitmask] * args.workers
         t = _now_ms()
         results = pool.step_all(actions)
@@ -186,20 +202,33 @@ def main() -> int:
             _ = pool.drain_audio(i)
         buckets["audio_drain"] += _now_ms() - t
 
+    t_wall_end = time.perf_counter()
+    wall_s = t_wall_end - t_wall_start
     total = sum(buckets.values())
-    print(f"{'layer':22}{'ms':>12}{'% of total':>12}{'ms/step':>12}")
+    # Percentages are relative to WALL time, so they sum to <= 100% —
+    # the gap between `total` and `wall_s` is untimed Python glue
+    # between the buckets (result unpacking, loop bookkeeping, ...).
+    wall_ms = wall_s * 1000.0
+    denom = max(wall_ms, 1e-9)
+    print(f"{'layer':22}{'ms':>12}{'% of wall':>12}{'ms/step':>12}")
     print("-" * 58)
     for name, ms in sorted(buckets.items(), key=lambda kv: -kv[1]):
-        pct = 100.0 * ms / max(total, 1e-9)
+        pct = 100.0 * ms / denom
         per = ms / args.steps
         print(f"{name:22}{ms:12.1f}{pct:12.1f}{per:12.3f}")
     print("-" * 58)
-    print(f"{'TOTAL':22}{total:12.1f}{100.0:12.1f}{total / args.steps:12.3f}")
-    print(f"{'pool.reset_all (init)':22}{init_dt:12.1f}")
+    print(f"{'TIMED BUCKETS':22}{total:12.1f}"
+          f"{100.0 * total / denom:12.1f}{total / args.steps:12.3f}")
+    print(f"{'WALL (incl. glue)':22}{wall_ms:12.1f}"
+          f"{100.0:12.1f}{wall_ms / args.steps:12.3f}")
+    print(f"{'pool.reset_all (init)':22}{init_dt:12.1f}  (outside timed wall)")
     print()
     worker_steps = args.workers * args.steps
     print(f"worker-steps: {worker_steps}")
-    print(f"sps (total/wall): {worker_steps / (total / 1000.0):.0f}")
+    # sps is worker-steps divided by WALL time of the whole step loop
+    # (not the sum of the timed buckets — untimed inter-bucket code is
+    # real per-step cost and must not inflate throughput).
+    print(f"sps_wall (worker-steps / wall): {worker_steps / wall_s:.0f}")
     return 0
 
 

@@ -29,8 +29,8 @@ _NA, _FDIM = 4, 4
 _T, _N = 6, 2
 
 
-def _fake_trainer(rnd: TileRND) -> types.SimpleNamespace:
-    return types.SimpleNamespace(
+def _fake_trainer(rnd: TileRND | None, **overrides) -> types.SimpleNamespace:
+    fields = dict(
         device=torch.device("cpu"),
         _rnd=rnd,
         _gen_timer=GenTimer(),
@@ -56,6 +56,8 @@ def _fake_trainer(rnd: TileRND) -> types.SimpleNamespace:
         demo_anchor_coef0=0.0,
         demo_anchor_final=0.0,
     )
+    fields.update(overrides)
+    return types.SimpleNamespace(**fields)
 
 
 def _frozen_padding_rollout() -> dict:
@@ -127,3 +129,116 @@ def test_rnd_obs_rms_update_excludes_frozen_padding_rows() -> None:
     )
     assert torch.allclose(rnd.obs_rms.var, expected_rms.var)
     assert torch.allclose(rnd.obs_rms.count, expected_rms.count)
+
+
+def test_grad_clip_covers_rnd_predictor_grads() -> None:
+    """The global-norm clip must span the FULL param set the optimizer owns.
+
+    `_build_ppo_optimizer` (trainer.py) trains the RND predictor in the
+    SAME Adam as the policy net, but the updater's clip calls used to pass
+    `net.parameters()` only — the global norm was computed over the net
+    alone, so an exploding RND predictor gradient escaped the rescale and
+    hit `optimizer.step()` at full magnitude. With a predictor-only
+    gradient scaled far past `reinforce_grad_clip`, the post-update grad
+    state must show BOTH groups rescaled to the clip bound (2026-12-17).
+    """
+    torch.manual_seed(0)
+    np.random.seed(0)
+    rnd = TileRND(feature_dim=_FDIM, feat_dim=8)
+    t = _fake_trainer(rnd, rnd_loss_coef=1e4, entropy_coef=0.0)
+    rollout = _frozen_padding_rollout()
+
+    net = TilePolicyNetwork(
+        num_actions=_NA, feature_dim=_FDIM, hidden_dim=8, trunk_dim=4
+    )
+    # Mirror the real optimizer contract: one Adam over net + predictor.
+    opt = torch.optim.Adam(
+        list(net.parameters()) + list(rnd.predictor.parameters()), lr=1e-3
+    )
+
+    PPOUpdater(t).update(
+        net=net, optimizer=opt, rollout_steps=_T, num_envs=_N,
+        obs_shape=(_FDIM,), global_it=0, sam_rho=0.0, **rollout,
+    )
+
+    net_grads = [p.grad for p in net.parameters() if p.grad is not None]
+    pred_grads = [p.grad for p in rnd.predictor.parameters()
+                  if p.grad is not None]
+    assert pred_grads, "predictor must carry grads (rnd_loss_coef > 0)"
+
+    def _global_norm(grads):
+        return torch.sqrt(sum((g.detach() ** 2).sum() for g in grads))
+
+    clip = t.reinforce_grad_clip
+    total = float(_global_norm(net_grads + pred_grads))
+    pred_norm = float(_global_norm(pred_grads))
+    # clip_grad_norm_ rescales every clipped grad so the global norm lands
+    # exactly on the bound when it binds. Under the old net-only clip the
+    # combined norm exceeds the bound and pred_norm is orders of magnitude
+    # past it — both assertions bite.
+    assert total <= clip * (1 + 1e-3), (
+        f"combined net+RND grad norm {total} exceeds clip {clip} — the "
+        "predictor's grads are escaping the global-norm clip"
+    )
+    assert pred_norm <= clip * (1 + 1e-3), (
+        f"RND predictor grad norm {pred_norm} exceeds clip {clip} — the "
+        "clip was computed over net.parameters() only"
+    )
+
+
+def test_shapo_pass_b_entropy_term_is_duration_scaled(monkeypatch) -> None:
+    """SHAPO's applied entropy term must carry the v22 duration scaling.
+
+    Under commitment options the non-SHAPO path's optimizer loss scales
+    the entropy bonus by the per-row duration k (ppo_losses'
+    entropy_weights branch). SHAPO pass B's backward is one of the passes
+    whose grads actually reach optimizer.step() (pass A's grads are
+    cleared before pass B), and its ppo_losses call used to omit
+    entropy_weights — dropping the scaling. Pin the wiring: with k=4
+    weights supplied, pass B's call (value_coef=0.0) must receive them.
+    """
+    import src.training.ppo_updater as ppu
+
+    calls = []
+    real_ppo_losses = ppu.ppo_losses
+
+    def _spy(*args, **kwargs):
+        out = real_ppo_losses(*args, **kwargs)
+        calls.append(kwargs)
+        return out
+
+    monkeypatch.setattr(ppu, "ppo_losses", _spy)
+
+    torch.manual_seed(0)
+    np.random.seed(0)
+    t = _fake_trainer(None, entropy_coef=0.5)
+    rollout = _frozen_padding_rollout()
+    net = TilePolicyNetwork(
+        num_actions=_NA, feature_dim=_FDIM, hidden_dim=8, trunk_dim=4
+    )
+    opt = torch.optim.Adam(net.parameters(), lr=1e-3)
+    entw = np.full((_T, _N), 4.0, dtype=np.float32)
+
+    PPOUpdater(t).update(
+        net=net, optimizer=opt, rollout_steps=_T, num_envs=_N,
+        obs_shape=(_FDIM,), global_it=0, sam_rho=0.05, **rollout,
+        entropy_weight_buf=entw,
+    )
+
+    assert calls, "ppo_losses must be called on the SHAPO path"
+    pass_b = [c for c in calls if c.get("value_coef") == 0.0]
+    assert pass_b, "SHAPO pass B (value_coef=0) must call ppo_losses"
+    for c in pass_b:
+        assert c.get("entropy_weights") is not None, (
+            "SHAPO pass B dropped entropy_weights — the duration-scaled "
+            "entropy term (v22) does not reach the applied gradient"
+        )
+        assert torch.allclose(
+            c["entropy_weights"], torch.full_like(c["entropy_weights"], 4.0)
+        )
+    # The primary call (the non-SHAPO-shaped one) carries the weights too,
+    # confirming the fixture actually exercises the commitment path.
+    primary = [c for c in calls if c.get("value_coef") != 0.0]
+    assert primary and all(
+        c.get("entropy_weights") is not None for c in primary
+    )

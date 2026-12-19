@@ -92,7 +92,13 @@ nes_core/pgo/raw/
 # regenerable, referenced by path from configs; never committed.
 runs/
 
-# Committed parity receipts. Explicitly tracked despite the *.log glob
-# above, so a public fidelity number and the log it was read off land in
-# the same commit and survive a fresh clone.
-!docs/receipts/**/*.log
+# Committed parity receipts. Explicitly tracked despite the global globs
+# above (*.log, *.jsonl, runs/), so a public fidelity number and the log
+# it was read off land in the same commit and survive a fresh clone.
+# 2026-09-03 MISTAKES.md: gitignore globs once swallowed whole receipt
+# trees under docs/receipts/ — unignore the tree itself, not just *.log.
+# The `**` negation re-includes intermediate directories too, so even a
+# `runs/` directory inside a receipt tree stays walkable (last match wins
+# over the global `runs/` glob).
+!docs/receipts/
+!docs/receipts/**

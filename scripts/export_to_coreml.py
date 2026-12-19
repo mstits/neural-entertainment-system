@@ -56,10 +56,25 @@ def main() -> int:
     fit_str = f"{fit:.2f}" if fit != float("-inf") else "unevaluated"
     print(f"Best genome id={best.get('genome_id', '?')} fitness={fit_str}")
 
-    net = PolicyNetwork(num_actions=num_actions)
-    net.load_state_dict(best["state_dict"])
+    # Detect the checkpoint's encoder from its own state-dict keys rather
+    # than assuming the default: an IMPALA state dict loaded into a
+    # nature_dqn net raises an opaque missing/unexpected-keys error, and
+    # the default-architecture export worker would have failed silently.
+    sd = best["state_dict"]
+    is_impala = any(k.startswith("encoder.stages.") for k in sd)
+    use_ln = any(k.startswith("trunk_norm.") for k in sd)
+    net = PolicyNetwork(
+        num_actions=num_actions, encoder="impala" if is_impala else "nature_dqn"
+    )
+    net.load_state_dict(sd)
 
-    result = maybe_export(net, args.output, num_actions=num_actions)
+    result = maybe_export(
+        net,
+        args.output,
+        num_actions=num_actions,
+        encoder=net.encoder_kind,
+        use_layernorm=use_ln,
+    )
     if result is None:
         print("Core ML export failed — see warnings above", file=sys.stderr)
         return 1

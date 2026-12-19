@@ -1484,7 +1484,12 @@ def main() -> int:
         dump_stick_states=args.dump_stick_states,
     )
     print(json.dumps(result, indent=2))
-    return 0
+    # 2026-12-17 audit (S4): exit 0 only on status "ok", matching
+    # eval_composite.py's convention (`return 0 if result.get("status")
+    # == "ok" else 1`). In-repo consumers parse the stdout JSON first and
+    # document that; the exit code is for shell/CI chains, which
+    # previously saw success on every eval, failed or not.
+    return 0 if result.get("status") == "ok" else 1
 
 
 if __name__ == "__main__":

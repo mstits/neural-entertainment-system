@@ -73,3 +73,45 @@ def test_capture_cooldown_suppresses_duplicates(tmp_path: Path) -> None:
     second = rec.capture(0, kind="triforce", genome_name="Scout", label="t2")
     assert first is not None
     assert second is None  # cooldown suppressed
+
+
+def test_failed_capture_raises_and_leaves_no_partial_file(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """L5 (2026-12-17): a failed MP4 write used to leave a 0-byte file
+    the dashboard listed as a capture, and main.py logged it at DEBUG.
+    Now the writers delete partials, _write_mp4 warns, and capture
+    raises HighlightWriteError so the narrator banner is skipped."""
+    from src.gui import highlight_recorder as hr
+
+    rec = hr.HighlightRecorder(num_workers=1, out_dir=tmp_path, fps=10, seconds=1)
+    rec.ingest(0, _fake_frame(1))
+    assert len(rec._rings[0]) == 1
+
+    # Both backends fail outright.
+    monkeypatch.setattr(hr, "_try_cv2", lambda *a, **k: False)
+    monkeypatch.setattr(hr, "_try_ffmpeg_subprocess", lambda *a, **k: False)
+    with pytest.raises(hr.HighlightWriteError):
+        rec.capture(0, kind="triforce", genome_name="X")
+    assert list(tmp_path.glob("*.mp4")) == []
+
+
+def test_failed_capture_deletes_partial_zero_byte_file(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """cv2 "succeeds" in opening but writes 0 bytes (codec missing):
+    the empty file must be removed, not left for the highlights list."""
+    from src.gui import highlight_recorder as hr
+
+    rec = hr.HighlightRecorder(num_workers=1, out_dir=tmp_path, fps=10, seconds=1)
+    rec.ingest(0, _fake_frame(1))
+
+    def _fake_cv2(frames, out_path, fps):
+        out_path.write_bytes(b"")  # exactly the L5 bug shape
+        return False
+
+    monkeypatch.setattr(hr, "_try_cv2", _fake_cv2)
+    monkeypatch.setattr(hr, "_try_ffmpeg_subprocess", lambda *a, **k: False)
+    with pytest.raises(hr.HighlightWriteError):
+        rec.capture(0, kind="dungeon_enter", genome_name="Y")
+    assert list(tmp_path.glob("*.mp4")) == []

@@ -106,6 +106,12 @@ class Narrator:
     ) -> None:
         self._inner = nes_core.Narrator(float(min_event_gap_s))
         self._events: deque[NarratorEvent] = deque(maxlen=max_caption_queue)
+        # 2026-12-17 (L3, determinism audit): `rng_seed=None` (the
+        # None-tolerant default) seeds from OS entropy, so caption
+        # template variety varies run-to-run. Callers that want
+        # reproducible captions must pass the run's seed — the trainer's
+        # construction site (src/training/trainer.py) does. Kept
+        # None-tolerant on purpose for GUI/standalone use.
         self._rng = random.Random(rng_seed)
 
     def observe(

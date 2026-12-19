@@ -33,13 +33,16 @@ The checker refuses to certify what it cannot see. Four verdicts:
     INERT         armed, its counter was observed N>0 times, and it never
                   moved. -> VOID
     UNAUDITABLE   armed, and this run emits NO counter for it at all. This is
-                  NOT a pass. `HazardMask` accumulates
-                  `actions_vetoed`/`n_fully_vetoed` on every apply() and its
-                  own docstring says "a veto you cannot audit is a veto you
-                  cannot trust" — and nothing reads them, so an armed run
-                  prints `[hazard-mask] ARMED ...` and then never reports a
-                  single veto. An armed mechanism with no counter is the raw
-                  material of the next vacuous gate.
+                  NOT a pass. The named case was `HazardMask`: it
+                  accumulated `actions_vetoed`/`n_fully_vetoed` on every
+                  apply() and its own docstring says "a veto you cannot
+                  audit is a veto you cannot trust" — and nothing read
+                  them, so an armed run printed `[hazard-mask] ARMED ...`
+                  and then never reported a single veto (wired into
+                  trainer.py's per-generation telemetry 2026-12-17; see
+                  that registry row). `commitment` is the remaining
+                  no-counter row. An armed mechanism with no counter is
+                  the raw material of the next vacuous gate.
 
 The INERT/UNAUDITABLE split is the checker's own anti-vacuity property. A
 counter at zero is only evidence when the counter was actually read: zero
@@ -201,14 +204,21 @@ MECHANISMS: tuple[Mechanism, ...] = (
         name="hazard_mask",
         what="hazard-probability action veto",
         armed_log=r"\[hazard-mask\] ARMED",
-        activity_log=None,  # deliberately absent -- see below
+        # 2026-12-17: wired. trainer.py's per-generation telemetry
+        # (_emit_metrics) now logs the cumulative MaskStats, so an armed
+        # run reports its vetoes. Previously `activity_log=None`
+        # (deliberately absent) because nothing read HazardMask.stats —
+        # an armed run announced itself and then never reported a single
+        # veto, and this row reported UNAUDITABLE for it: a defect
+        # finding, not a pass.
+        activity_log=r"\[hazard-mask\] gen \d+: .*'actions_vetoed': (\d+)",
+        activity_kind="cumulative",
         note=(
-            "NO COUNTER IS EMITTED. HazardMask.stats accumulates "
-            "actions_vetoed / n_fully_vetoed / veto_fraction on every "
-            "apply(), and nothing in trainer.py or eval_game.py reads "
-            ".stats or calls .as_dict(). An armed run announces itself and "
-            "then never reports a single veto. Reported UNAUDITABLE, not "
-            "FIRED: this is a defect, not a pass."
+            "actions_vetoed is CUMULATIVE across the run (MaskStats "
+            "never resets), emitted per generation by trainer.py's "
+            "telemetry as a dict repr — hence the single-quote key "
+            "match. Before 2026-12-17 no counter was emitted at all and "
+            "this row reported UNAUDITABLE for every armed run."
         ),
     ),
     Mechanism(

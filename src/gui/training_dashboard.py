@@ -20,6 +20,7 @@ no extra trainer-side queues. Refreshes once a second.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Optional
@@ -127,6 +128,72 @@ def _fmt_depth_key(key) -> str:
         return ".".join(str(int(x)) for x in key)
     except Exception:
         return str(key)
+
+
+# M2 (2026-12-17): one-time-per-process warning for malformed
+# metrics.jsonl rows, shared with metrics_window (which already imports
+# from this module for its color resolver).
+_MALFORMED_ROW_WARNED = False
+
+
+def _warn_malformed_row_once() -> None:
+    global _MALFORMED_ROW_WARNED
+    if not _MALFORMED_ROW_WARNED:
+        _MALFORMED_ROW_WARNED = True
+        logging.getLogger(__name__).warning(
+            "malformed row(s) in metrics.jsonl (bad JSON or non-numeric "
+            "value) — affected rows are skipped, not fatal"
+        )
+
+
+def parse_metric_row(line: str) -> Optional[tuple[dict, dict]]:
+    """Parse one metrics.jsonl row. Returns (coerced_row, raw_dict), or
+    None for a malformed row.
+
+    M2 (2026-12-17): the old per-line guards caught only
+    json.JSONDecodeError, so a non-numeric `reward_*` / `generation` /
+    `best_fitness` value raised out of a QTimer slot and PyQt6 killed
+    the whole app (the trainer runs in-process). Mirrors
+    MainWindow.update_metrics' hardening: parse defensively, skip one
+    malformed row with a one-time warning, never raise. All-or-nothing
+    per row — a row that fails anywhere yields None so the caller's
+    per-series lists can never go misaligned. The raw dict is returned
+    alongside the coerced one so header widgets can still read
+    non-numeric fields (stage, episodes, replay_size, ...).
+    """
+    if not line.strip():
+        return None  # whitespace-only line: nothing to warn about
+    try:
+        m = json.loads(line)
+        if not isinstance(m, dict):
+            raise ValueError("metrics row is not a JSON object")
+        row = {
+            "generation": int(m.get("generation", 0)),
+            "best_fitness": float(m.get("best_fitness", 0.0)),
+            "avg_fitness": float(m.get("avg_fitness", 0.0)),
+            "success_rate": float(m.get("success_rate", 0.0)),
+            "depth_scalar": float(m.get("depth_scalar", 0.0)),
+            # PPO/WM stats may be absent on gens without a gradient
+            # step; NaN keeps the curve broken rather than a fake zero.
+            "ppo_loss": float(m.get("ppo_loss", float("nan"))),
+            "ppo_policy_loss": float(m.get("ppo_policy_loss", float("nan"))),
+            "ppo_value_loss": float(m.get("ppo_value_loss", float("nan"))),
+            "ppo_entropy": float(m.get("ppo_entropy", float("nan"))),
+            "wm_total": float(m.get("wm_total", float("nan"))),
+            "wm_recon": float(m.get("wm_recon", float("nan"))),
+            "wm_kl": float(m.get("wm_kl", float("nan"))),
+            "wm_reward": float(m.get("wm_reward", float("nan"))),
+            "wm_continue": float(m.get("wm_continue", float("nan"))),
+            "reward_signals": {
+                k[len("reward_"):]: float(v)
+                for k, v in m.items()
+                if isinstance(k, str) and k.startswith("reward_")
+            },
+        }
+    except (ValueError, TypeError):
+        _warn_malformed_row_once()
+        return None
+    return row, m
 
 
 class TrainingDashboardWindow(QMainWindow):
@@ -580,50 +647,60 @@ class TrainingDashboardWindow(QMainWindow):
         try:
             with open(self.metrics_path, "r") as f:
                 for line in f:
-                    try:
-                        m = json.loads(line)
-                    except json.JSONDecodeError:
+                    # M2 (2026-12-17): parse_metric_row never raises —
+                    # a malformed row is skipped with a one-time
+                    # warning instead of killing the app out of this
+                    # QTimer slot.
+                    parsed = parse_metric_row(line)
+                    if parsed is None:
                         continue
+                    row, m = parsed
+                    # _latest_metric stays the RAW row dict so
+                    # _update_header keeps its access to non-numeric
+                    # fields (stage, episodes, replay_size, ...).
                     self._latest_metric = m
-                    self._gens.append(int(m.get("generation", 0)))
-                    self._best.append(float(m.get("best_fitness", 0.0)))
-                    self._avg.append(float(m.get("avg_fitness", 0.0)))
-                    self._success.append(float(m.get("success_rate", 0.0)))
-                    self._depth_scalar.append(float(m.get("depth_scalar", 0.0)))
-                    # PPO stats may be absent on gens that didn't run a
-                    # gradient step. Use NaN so the curve breaks rather
-                    # than dropping to zero (which looks like "loss=0",
-                    # i.e. converged — the opposite of what's true).
-                    self._ppo_loss.append(float(m.get("ppo_loss", float("nan"))))
-                    self._ppo_policy.append(
-                        float(m.get("ppo_policy_loss", float("nan")))
-                    )
-                    self._ppo_value.append(float(m.get("ppo_value_loss", float("nan"))))
-                    self._ppo_entropy.append(
-                        float(m.get("ppo_entropy", float("nan")))
-                    )
-                    self._wm_total.append(float(m.get("wm_total", float("nan"))))
-                    self._wm_recon.append(float(m.get("wm_recon", float("nan"))))
-                    self._wm_kl.append(float(m.get("wm_kl", float("nan"))))
-                    self._wm_reward.append(float(m.get("wm_reward", float("nan"))))
-                    self._wm_continue.append(
-                        float(m.get("wm_continue", float("nan")))
-                    )
-                    for k, v in m.items():
-                        if isinstance(k, str) and k.startswith("reward_"):
-                            sig = k[len("reward_"):]
-                            self._reward_signals.setdefault(sig, []).append(float(v))
-                            # Per-signal x-axis tracking. Without this, the
-                            # later "pad-prepend zeros" logic silently
-                            # misaligned signals that STOPPED firing mid-run
-                            # (the missing samples are at the END, not the
-                            # start; prepending zeros shifts visible data
-                            # rightward by N gens).
-                            self._signal_gens.setdefault(sig, []).append(
-                                int(m.get("generation", 0))
-                            )
+                    self._gens.append(row["generation"])
+                    self._best.append(row["best_fitness"])
+                    self._avg.append(row["avg_fitness"])
+                    self._success.append(row["success_rate"])
+                    self._depth_scalar.append(row["depth_scalar"])
+                    self._ppo_loss.append(row["ppo_loss"])
+                    self._ppo_policy.append(row["ppo_policy_loss"])
+                    self._ppo_value.append(row["ppo_value_loss"])
+                    self._ppo_entropy.append(row["ppo_entropy"])
+                    self._wm_total.append(row["wm_total"])
+                    self._wm_recon.append(row["wm_recon"])
+                    self._wm_kl.append(row["wm_kl"])
+                    self._wm_reward.append(row["wm_reward"])
+                    self._wm_continue.append(row["wm_continue"])
+                    for sig, val in row["reward_signals"].items():
+                        self._reward_signals.setdefault(sig, []).append(val)
+                        # Per-signal x-axis tracking. Without this, the
+                        # later "pad-prepend zeros" logic silently
+                        # misaligned signals that STOPPED firing mid-run
+                        # (the missing samples are at the END, not the
+                        # start; prepending zeros shifts visible data
+                        # rightward by N gens).
+                        self._signal_gens.setdefault(sig, []).append(
+                            row["generation"]
+                        )
         except OSError:
             return
+
+        # M5 (2026-12-17): metrics.jsonl is truncated at every run
+        # start, and a SHRINK here means a new run began. The numeric
+        # series above are rebuilt from scratch each tick, but
+        # _signal_curves held pyqtgraph items created for the PREVIOUS
+        # run's signals — a stale curve kept painting on the new run's
+        # axis. Remove the stale items (and their legend entries) when
+        # the row count drops. _depth_seen/_highlight_seen are
+        # deliberately NOT reset: depth_memo.jsonl and highlights/ are
+        # all-time, append-only records, so those seen-sets dedupe
+        # across runs by design.
+        prev_rows = getattr(self, "_metric_row_count", 0)
+        if len(self._gens) < prev_rows:
+            self._reset_signal_curves()
+        self._metric_row_count = len(self._gens)
 
         # Repaint plots.
         self.best_curve.setData(self._gens, self._best)
@@ -659,6 +736,29 @@ class TrainingDashboardWindow(QMainWindow):
                 self._signal_curves[sig] = curve
             else:
                 curve.setData(xs, vals)
+
+    def _reset_signal_curves(self) -> None:
+        """M5 (2026-12-17) helper: drop every per-signal curve item from
+        the plot (and its legend entry) and clear the tracking dict.
+        Called when metrics.jsonl shrinks — a new run started and the
+        previous run's signal curves must not keep painting."""
+        for sig, curve in self._signal_curves.items():
+            try:
+                self.signal_plot.removeItem(curve)
+            except Exception:
+                pass
+            try:
+                legend = getattr(self.signal_plot, "legend", None)
+                if legend is not None:
+                    # pyqtgraph's LegendItem.removeItem matches on the
+                    # plotted item (the PlotDataItem), not the label
+                    # string.
+                    legend.removeItem(curve)
+            except Exception:
+                # Legend-entry removal is best-effort across pyqtgraph
+                # versions; the curve itself is gone either way.
+                pass
+        self._signal_curves.clear()
 
     def _reload_depth_memo(self) -> None:
         if not self.depth_memo_path.exists():

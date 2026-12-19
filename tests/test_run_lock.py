@@ -79,6 +79,92 @@ def test_unparseable_lock_is_stale(tmp_path):
     assert acquire(lock) is None
 
 
+def test_stale_reclaim_does_not_delete_another_acquirers_fresh_lock(
+        tmp_path, monkeypatch):
+    """THE STALE-RECLAIM RACE. A and B both judge lock L stale; A
+    unlinks it and creates lock_A; B — which read L as stale BEFORE
+    A's create — must not let its unconditional unlink land on A's
+    fresh lock, or both processes believe they hold the lock. The fix
+    re-checks the (inode, device) observed when the lock was judged
+    stale immediately before unlinking, skips the unlink when it
+    changed, and lets the O_EXCL create settle it: a second EEXIST is
+    a failure to acquire, never a silent success.
+
+    Simulated here by stubbing `Path.stat` so the second stat inside
+    `acquire` (the re-check) observes a different inode than the first
+    (the judgment) — exactly what another acquirer's reclaim in
+    between looks like.
+
+    Revert-verify: deleting the re-check (unlinking unconditionally)
+    makes this test fail — the lock is deleted and acquire reports
+    success; restored, the lock survives and acquire reports failure.
+    """
+    import pathlib
+
+    lock = tmp_path / ".run.lock"
+    dead_pid = 999999  # above macOS PID_MAX — guaranteed dead
+    lock.write_text(f"{dead_pid}\nWed Jan  1 00:00:00 2020\n")
+
+    class _Stat:
+        def __init__(self, ino, dev):
+            self.st_ino, self.st_dev = ino, dev
+
+    seen = []
+
+    def fake_stat(path, **kwargs):
+        seen.append(1)
+        if len(seen) == 1:
+            return _Stat(1001, 1)   # the lock just judged stale
+        return _Stat(2002, 1)       # someone else's fresh lock
+
+    monkeypatch.setattr(pathlib.Path, "stat", fake_stat)
+
+    holder = acquire(lock)
+    assert holder is not None, (
+        "the retried O_EXCL create hit EEXIST: that is a failure to "
+        "acquire (the new holder is returned), never a silent success")
+    assert lock.exists(), (
+        "the stale-reclaim path must NOT delete a lock whose inode "
+        "changed between judgment and unlink — that file is now "
+        "another acquirer's live lock")
+    assert read_lock(lock).pid == dead_pid, (
+        "the lock that survived is the one on disk; acquire must not "
+        "have touched it")
+
+
+def test_release_with_a_foreign_holders_lock_does_not_unlink(
+        tmp_path, capsys):
+    """A non-holder deleting a live holder's lock is exactly the
+    failure the lock exists to prevent — and the forge watcher once
+    did it to its own child: run_block's cleanup called `release` on a
+    lockfile the CHILD process created. `release` now reads the lock
+    body and refuses to unlink a PID that is not this process.
+
+    Revert-verify: restoring the old unconditional `Path(path).unlink()`
+    makes this test fail (the lock is gone) and the forge watcher's
+    cleanup deletes a live holder's lock; restored, it passes.
+    """
+    lock = tmp_path / ".run.lock"
+    lock.write_text(f"{999999}\nWed Jan  1 00:00:00 2020\n"
+                    "held by another process\n")
+    assert release(lock) is False
+    assert lock.exists(), (
+        "a foreign holder's lock must be left in place, where the next "
+        "acquirer either sees the live holder or stale-reclaims a dead "
+        "one — leaving it is always safe, deleting it is not")
+    assert "999999" in capsys.readouterr().err, (
+        "the refusal must be loud, not a silent no-op")
+
+
+def test_release_still_removes_our_own_lock(tmp_path):
+    """The ownership check must not break the ordinary case: the
+    process that acquired the lock can still release it."""
+    lock = tmp_path / ".run.lock"
+    assert acquire(lock, extra="pytest") is None
+    assert release(lock) is True
+    assert not lock.exists()
+
+
 def test_missing_fingerprint_stays_conservative():
     # No recorded start-time + a live PID = live (never "confirmed
     # different process" on missing data).

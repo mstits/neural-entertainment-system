@@ -9,10 +9,17 @@ plotted as a separate line in best-fitness and avg-fitness panels.
 
 Intended for use after scripts/run_ablations.sh finishes a variant sweep,
 but also works stand-alone to compare any pair of training runs.
+
+By default the comparison is best-effort: a run whose metrics.jsonl is
+missing or unparseable is skipped with a note and the chart is drawn
+from the rest (existing consumers rely on the plot being produced).
+Pass --strict to force exit 2 when any run named on the command line
+has no readable metrics.jsonl — the chart is still written first.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -27,20 +34,41 @@ def load(path: Path) -> list[dict]:
     return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
 
 
-def main(paths: list[str]) -> int:
-    if not paths:
-        print("usage: compare_runs.py metrics.jsonl [metrics.jsonl ...]", file=sys.stderr)
-        return 1
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description="Merge N metrics.jsonl files into one comparison chart.",
+        epilog=(
+            "Best-effort by default: a missing or unparseable "
+            "metrics.jsonl is skipped with a note and the chart is still "
+            "drawn from the remaining runs. --strict makes any run named "
+            "on the command line whose metrics.jsonl is missing or "
+            "unparseable force exit 2, AFTER the chart is written."))
+    ap.add_argument("metrics", nargs="+", metavar="metrics.jsonl")
+    ap.add_argument("--strict", action="store_true",
+                    help="exit 2 if any named run's metrics.jsonl is "
+                         "missing or unparseable (chart still written)")
+    args = ap.parse_args(argv)
 
     runs = []
-    for p in paths:
+    bad: list[str] = []
+    for p in args.metrics:
         path = Path(p)
         if not path.exists():
             print(f"skip: {p} not found", file=sys.stderr)
+            if args.strict:
+                bad.append(p)
             continue
         # Label from the enclosing directory name
         label = path.parent.name
-        runs.append((label, load(path)))
+        try:
+            rows = load(path)
+        except (OSError, ValueError) as exc:
+            if args.strict:
+                print(f"strict: {p} is unparseable ({exc})", file=sys.stderr)
+                bad.append(p)
+                continue
+            raise  # default behavior unchanged: unparseable input still raises
+        runs.append((label, rows))
 
     if not runs:
         print("no runs to plot", file=sys.stderr)
@@ -81,12 +109,19 @@ def main(paths: list[str]) -> int:
     # NOT one level higher. The previous .parent.parent landed in CWD
     # whenever the input was `run_a/metrics.jsonl`, which made it hard
     # to associate the image with the runs that produced it.
-    out = Path(paths[0]).parent / "comparison.png"
+    out = Path(args.metrics[0]).parent / "comparison.png"
     fig.tight_layout()
     fig.savefig(out, dpi=110)
     print(f"wrote {out}")
+    # 2026-12-17 audit (S6): --strict forces exit 2 for any named run
+    # whose metrics.jsonl was missing or unparseable, after the
+    # comparison has been printed and written.
+    if args.strict and bad:
+        print(f"strict: {len(bad)} named run(s) had no readable "
+              f"metrics.jsonl: {', '.join(bad)}", file=sys.stderr)
+        return 2
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

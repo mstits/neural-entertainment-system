@@ -7,7 +7,8 @@ For each ROM we:
   4. Bucket the result.
 
 Output:
-  - JSON: one record per ROM with its divergence count + bucket + classification.
+  - JSON: one record per ROM with its rom_sha256 (content hash, S12),
+    divergence count + bucket + classification.
   - Console summary table: how many ROMs in each bucket.
 
 Buckets:
@@ -30,6 +31,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -38,6 +40,22 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 ROMS_DIR = REPO / "roms"
+
+
+def rom_sha256(path: Path) -> str | None:
+    """sha256 of the ROM file's bytes — the same content hash
+    mesen_parity.py records for a ROM, inlined here rather than imported
+    (mesen_parity pulls numpy and the tracing module at import time).
+    2026-12-17 audit (S12): a resume keyed by filename alone silently
+    mixed results across a swapped or re-dumped ROM."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    return h.hexdigest()
 
 
 def classify(diff: int | None, error: str | None) -> str:
@@ -75,7 +93,7 @@ def _suppress_cpp_stderr():
 
 def run_one(rom_path: Path, frames: int) -> dict:
     """Run lockstep on a single ROM. Returns a result record."""
-    rec: dict = {"rom": rom_path.name}
+    rec: dict = {"rom": rom_path.name, "rom_sha256": rom_sha256(rom_path)}
 
     # nes_core
     try:
@@ -161,25 +179,44 @@ def main() -> int:
 
     print(f"sweeping {len(rom_paths)} ROMs for {args.frames} idle frames each",
           flush=True)
-    _suppress_cpp_stderr()  # LaiNES opcode spam
     t0 = time.perf_counter()
     results: list[dict] = []
     # Resume support: if output exists, pick up where we left off.
+    # 2026-12-17 audit (S12): a record is reusable only if the rom_sha256
+    # it recorded still matches the file on disk — the old filename-only
+    # key silently mixed results across a swapped ROM. Stale records are
+    # dropped loudly and their ROMs re-run. This runs BEFORE
+    # _suppress_cpp_stderr(): that call points fd 2 at /dev/null, and a
+    # stale-record note silenced by it would not be loud.
     done_roms: set[str] = set()
     if args.out.exists():
         try:
             prev = json.loads(args.out.read_text())
-            results.extend(prev)
-            done_roms = {r["rom"] for r in prev}
-            print(f"resuming: {len(done_roms)} ROMs already done")
+            if not isinstance(prev, list):
+                prev = []
         except Exception:
-            pass
+            prev = []
+        for r in prev:
+            disk = rom_sha256(ROMS_DIR / r["rom"])
+            if r.get("rom_sha256") and disk == r["rom_sha256"]:
+                results.append(r)
+                done_roms.add(r["rom"])
+            else:
+                print(f"resume: discarding stale record for {r['rom']}: "
+                      f"{args.out} recorded rom_sha256 "
+                      f"{r.get('rom_sha256') or '<none, pre-hash record>'} "
+                      f"but the current file hashes {disk}; re-running it",
+                      file=sys.stderr, flush=True)
+        if done_roms:
+            print(f"resuming: {len(done_roms)} ROMs already done")
+    _suppress_cpp_stderr()  # LaiNES opcode spam (after the resume notes)
     for i, rom in enumerate(rom_paths, 1):
         if rom.name in done_roms:
             continue
         if rom.name in NESPY_SEGFAULT_ROMS:
             rec = {
                 "rom": rom.name,
+                "rom_sha256": rom_sha256(rom),
                 "error": "theirs_unsupported",
                 "error_msg": "nes-py C-level segfault on this ROM; skipped",
                 "bucket": "theirs_unsupported",
