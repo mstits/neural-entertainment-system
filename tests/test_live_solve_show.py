@@ -12,7 +12,14 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from scripts.live_solve_show import Show, default_args
+
+
+@pytest.fixture(autouse=True)
+def isolated_show_root(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.live_solve_show.SHOW_ROOT", tmp_path)
 
 
 def _show() -> Show:

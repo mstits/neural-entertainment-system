@@ -28,6 +28,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.smb_test_profile import smoke_profile
+
 REPO = Path(__file__).resolve().parent.parent
 ROM = REPO / "roms" / "Super Mario Bros. (World).nes"
 PROFILE = REPO / "configs" / "mario_1_1_backward.yaml"
@@ -54,7 +56,7 @@ def _needs_fixtures():
 def test_swapped_rom_fails_cert_and_receipt_shows_the_mismatch(oc, tmp_path):
     real_bytes = ROM.read_bytes()
     real_md5 = hashlib.md5(real_bytes).hexdigest()
-    profile = yaml.safe_load(PROFILE.read_text())
+    profile = smoke_profile(PROFILE, tmp_path)
     declared = [h.lower() for h in profile["rom_hashes"]]
     assert real_md5 in declared  # sanity: the committed ROM matches the profile
 

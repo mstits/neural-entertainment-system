@@ -41,8 +41,9 @@ def _populate(trainer: DreamerTrainer, n: int = 50) -> None:
         )
 
 
-def test_world_model_train_step_runs() -> None:
-    t = DreamerTrainer(rom_path="/dev/null", game_profile=_profile(), num_instances=2)
+def test_world_model_train_step_runs(tmp_path: Path) -> None:
+    t = DreamerTrainer(rom_path="/dev/null", game_profile=_profile(), num_instances=2,
+                       checkpoint_dir=str(tmp_path))
     _populate(t)
     stats = t._train_world_model()
     for k in ("wm_recon", "wm_reward", "wm_continue", "wm_kl", "wm_total"):
@@ -50,8 +51,9 @@ def test_world_model_train_step_runs() -> None:
         assert np.isfinite(stats[k])
 
 
-def test_actor_critic_train_step_runs() -> None:
-    t = DreamerTrainer(rom_path="/dev/null", game_profile=_profile(), num_instances=2)
+def test_actor_critic_train_step_runs(tmp_path: Path) -> None:
+    t = DreamerTrainer(rom_path="/dev/null", game_profile=_profile(), num_instances=2,
+                       checkpoint_dir=str(tmp_path))
     _populate(t)
     stats = t._train_actor_critic()
     for k in ("actor_loss", "critic_loss", "imag_return_mean", "imag_value_mean"):
@@ -122,19 +124,21 @@ def test_checkpoint_pruning(tmp_path: Path) -> None:
     assert last_train_counts == [6, 7, 8, 9, 10]
 
 
-def test_categorical_latent_dim_propagates_to_actor() -> None:
+def test_categorical_latent_dim_propagates_to_actor(tmp_path: Path) -> None:
     """When the profile picks categorical, the actor's first FC layer
     width should match `deter_dim + stoch_dim*stoch_classes`."""
     profile = _profile()
     profile["dreamer"]["latent_kind"] = "categorical"
-    t = DreamerTrainer(rom_path="/dev/null", game_profile=profile, num_instances=2)
+    t = DreamerTrainer(rom_path="/dev/null", game_profile=profile, num_instances=2,
+                       checkpoint_dir=str(tmp_path))
     expected = t.cfg.deter_dim + t.cfg.stoch_dim * t.cfg.stoch_classes
     assert t.actor.net[0].in_features == expected
 
 
-def test_gaussian_latent_dim_propagates_to_actor() -> None:
+def test_gaussian_latent_dim_propagates_to_actor(tmp_path: Path) -> None:
     profile = _profile()
     profile["dreamer"]["latent_kind"] = "gaussian"
-    t = DreamerTrainer(rom_path="/dev/null", game_profile=profile, num_instances=2)
+    t = DreamerTrainer(rom_path="/dev/null", game_profile=profile, num_instances=2,
+                       checkpoint_dir=str(tmp_path))
     expected = t.cfg.deter_dim + t.cfg.stoch_dim
     assert t.actor.net[0].in_features == expected

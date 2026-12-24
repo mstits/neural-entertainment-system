@@ -307,8 +307,25 @@ def test_no_unsourced_specialist_rate_constant_in_config():
     assert "0.76" not in json.dumps(scrubbed)
 
 
+def test_reference_receipt_rejects_missing_weights(tmp_path):
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("{}")
+    cfg = {"specialists": {"1-2": {
+        "checkpoint_sha256": "0" * 64,
+        "reference_receipts": [{"receipt": str(receipt),
+                                "checkpoint": str(tmp_path / "missing.pt")}],
+    }}}
+    with pytest.raises(RuntimeError, match="checkpoint that is not on disk"):
+        verify_reference_receipts("1-2", cfg)
+
+
 @pytest.mark.parametrize("level", [
-    pytest.param(lv, marks=requires(*_reference_receipts(lv)))
+    # An offline checkpoint volume cannot verify weights. Once its directory
+    # is present, a missing or altered individual file must still fail.
+    pytest.param(lv, marks=requires(
+        *_reference_receipts(lv),
+        *sorted({str(Path(row["checkpoint"]).parent)
+                 for row in CONFIG["specialists"][lv]["reference_receipts"]})))
     for lv in ("1-1", "1-2")
 ])
 def test_reference_receipts_reverify_on_disk(level):

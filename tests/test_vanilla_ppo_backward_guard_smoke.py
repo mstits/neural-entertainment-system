@@ -21,7 +21,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import yaml
+
+from tests.smb_test_profile import smoke_profile
 
 ROOT = Path(__file__).resolve().parent.parent
 _SMB_ROM = ROOT / "roms" / "Super Mario Bros. (World).nes"
@@ -98,7 +99,7 @@ def _mint_synthetic_tape(out_dir: Path, start_state: Path) -> None:
 def _tiny_profile(
     states_dir: Path, guard: dict | None, entropy_floor: float | None = None
 ) -> dict:
-    profile = yaml.safe_load(_PROFILE.read_text())
+    profile = smoke_profile(_PROFILE, states_dir.parent)
     rl = profile["reinforce"]
     assert float(rl["entropy_coef"]) == BASE_COEF, rl["entropy_coef"]
     assert float(rl["entropy_coef_max"]) == COEF_MAX, rl["entropy_coef_max"]
@@ -158,7 +159,7 @@ def _run(profile: dict, tmp: str, caplog):
 def _with_tape(fn):
     with tempfile.TemporaryDirectory(prefix="bwd_guard_") as tmp:
         states = Path(tmp) / "tape"
-        base = yaml.safe_load(_PROFILE.read_text())
+        base = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / base["start_state_path"])
         return fn(states, tmp)
 

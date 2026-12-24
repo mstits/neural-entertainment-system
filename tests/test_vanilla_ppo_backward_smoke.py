@@ -26,7 +26,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-import yaml
+
+from tests.smb_test_profile import smoke_profile
 
 ROOT = Path(__file__).resolve().parent.parent
 _SMB_ROM = ROOT / "roms" / "Super Mario Bros. (World).nes"
@@ -79,7 +80,7 @@ def _mint_synthetic_tape(out_dir: Path, start_state: Path) -> None:
 
 
 def _tiny_profile(states_dir: Path, **block) -> dict:
-    profile = yaml.safe_load(_PROFILE.read_text())
+    profile = smoke_profile(_PROFILE, states_dir.parent)
     rl = profile["reinforce"]
     rl["rollout_steps"] = 48
     rl["steps"] = 2
@@ -151,7 +152,7 @@ def _run(profile: dict, tmp: str, caplog, *, prefix="[backward]",
 def test_backward_curriculum_loads_and_scores_rungs(caplog) -> None:
     with tempfile.TemporaryDirectory(prefix="bwd_smoke_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         lines = _run(_tiny_profile(states), tmp, caplog)
 
@@ -181,7 +182,7 @@ def test_sticky_without_boundary_guard_is_called_out(caplog) -> None:
     """
     with tempfile.TemporaryDirectory(prefix="bwd_contam_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         prof = _tiny_profile(states)
         assert prof["reinforce"]["sticky_action_prob"] > 0.0
@@ -197,7 +198,7 @@ def test_pin_entrance_reports_the_entrance_rung_only(caplog) -> None:
     state, so the cursor never leaves tau 0's accounting for the window."""
     with tempfile.TemporaryDirectory(prefix="bwd_pin_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         lines = _run(
             _tiny_profile(states, pin_entrance=True, tau_init=0), tmp, caplog
@@ -231,7 +232,7 @@ def test_pinned_run_is_identical_to_one_without_the_flag(caplog) -> None:
 
     with tempfile.TemporaryDirectory(prefix="bwd_zd_tape_") as tape_tmp:
         states = Path(tape_tmp) / "tape"
-        base = yaml.safe_load(_PROFILE.read_text())
+        base = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / base["start_state_path"])
 
         off = _tiny_profile(states)
@@ -279,7 +280,7 @@ def test_counted_truncations_are_the_evidence_dropping_censors(caplog) -> None:
 
     with tempfile.TemporaryDirectory(prefix="bwd_trunc_tape_") as tape_tmp:
         states = Path(tape_tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
 
         def _go(count, tag):
@@ -314,7 +315,7 @@ def test_the_legacy_truncation_alias_still_arms_the_same_knob(caplog) -> None:
     change under them just because the registered name did."""
     with tempfile.TemporaryDirectory(prefix="bwd_alias_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         prof = _tiny_profile(states, truncation_is_failure=True)
         assert "count_truncations" not in \
@@ -338,7 +339,7 @@ def test_the_rung_budget_cuts_episodes_short_and_scores_them(caplog) -> None:
     ENVS, ITERS = 4, 3
     with tempfile.TemporaryDirectory(prefix="bwd_budget_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         lines = _run(
             _tiny_profile(states, count_truncations=True,
@@ -372,7 +373,7 @@ def test_no_budget_block_leaves_episodes_uncapped(caplog) -> None:
     ENVS, ITERS = 4, 3
     with tempfile.TemporaryDirectory(prefix="bwd_nobudget_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         lines = _run(_tiny_profile(states, count_truncations=True),
                      tmp, caplog, iters=ITERS)
@@ -390,7 +391,7 @@ def test_a_malformed_budget_block_raises_instead_of_no_opping(caplog) -> None:
     not spend its window with the cap silently absent."""
     with tempfile.TemporaryDirectory(prefix="bwd_badbudget_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         prof = _tiny_profile(states, rung_step_budget={"base": 600})
         with pytest.raises(ValueError, match="per_entry"):
@@ -403,7 +404,7 @@ def test_backward_curriculum_is_inert_without_tile_mode(caplog) -> None:
     curriculum must refuse to arm rather than half-arm."""
     with tempfile.TemporaryDirectory(prefix="bwd_inert_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         prof = _tiny_profile(states)
         prof["reinforce"]["encoder"] = "nature_dqn"
@@ -542,7 +543,7 @@ def test_a_real_run_checkpoints_the_cursor_and_resumes_it(caplog) -> None:
     two runs so the second run's tau can only have come from the file."""
     with tempfile.TemporaryDirectory(prefix="bwd_resume_") as tmp:
         states = Path(tmp) / "tape"
-        profile = yaml.safe_load(_PROFILE.read_text())
+        profile = smoke_profile(_PROFILE, states.parent)
         _mint_synthetic_tape(states, ROOT / profile["start_state_path"])
         prof = _tiny_profile(states)
         _run(prof, tmp, caplog, iters=11)      # checkpoints at iter 10

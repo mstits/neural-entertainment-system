@@ -184,7 +184,7 @@ class _FakePool:
         return list(self._results)
 
 
-def test_dreamer_prev_action_is_zeroed_on_done() -> None:
+def test_dreamer_prev_action_is_zeroed_on_done(tmp_path) -> None:
     """The done branch of DreamerTrainer._collect_step must override the
     post-step store with 0: `r` is the auto-reset FIRST frame of a new
     episode, the RSSM state was just re-zeroed, so the next observe()
@@ -209,6 +209,7 @@ def test_dreamer_prev_action_is_zeroed_on_done() -> None:
     }
     t = DreamerTrainer(
         rom_path="/dev/null", game_profile=profile, num_instances=2,
+        checkpoint_dir=str(tmp_path),
     )
 
     # Mirror the per-worker setup run() does before its first _collect_step.
