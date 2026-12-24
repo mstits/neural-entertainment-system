@@ -139,7 +139,7 @@ def main() -> int:
             logits, _ = net.forward_ac(xb)
             loss = F.cross_entropy(logits, yb)
             opt.zero_grad(); loss.backward(); opt.step()
-            tot_loss += float(loss) * len(idx)
+            tot_loss += float(loss.detach()) * len(idx)
             tot_correct += int((logits.argmax(-1) == yb).sum())
         if ep % 10 == 0 or ep == args.epochs - 1:
             print(f"[bc] epoch {ep:3d}  loss={tot_loss/n:.4f}  "

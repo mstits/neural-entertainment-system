@@ -110,6 +110,8 @@ def test_nearest_action_index_prefers_exact_match(raw):
     g=st.integers(min_value=0, max_value=255),
     b=st.integers(min_value=0, max_value=255),
 )
+# BLAS scheduling varies under load. The suite timeout bounds this property.
+@settings(deadline=None)
 def test_preprocess_produces_valid_uint8(r, g, b):
     frame = np.zeros((240, 256, 3), dtype=np.uint8)
     frame[..., 0] = r
@@ -118,8 +120,9 @@ def test_preprocess_produces_valid_uint8(r, g, b):
     out = preprocess_frame(frame)
     assert out.shape == (84, 84)
     assert out.dtype == np.uint8
-    # uniform color in = uniform output (save a small edge)
-    assert out.min() >= 0 and out.max() <= 255
+    # Area resampling should preserve a flat field, including its edges.
+    assert np.all(out == out[0, 0])
+    assert abs(int(out[0, 0]) - (0.299 * r + 0.587 * g + 0.114 * b)) <= 1.001
 
 
 @given(n=st.integers(min_value=1, max_value=8))

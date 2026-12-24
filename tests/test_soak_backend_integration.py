@@ -128,7 +128,7 @@ def rig(tmp_path, monkeypatch):
 
     def make_entry(name="game", budget_s=30.0, solve_block=None,
                    start_state=True, root_state=None):
-        profile = {"action_space": [[], ["right"]]}
+        profile = {"action_space": [[], ["right"]], "rom": str(rom)}
         if solve_block is not None:
             profile["solve"] = solve_block
         if start_state:
@@ -267,12 +267,7 @@ def test_validate_roster_accepts_runnable_entries(rig):
     )
     roster = Roster(path=Path("<t>"), sha256="0" * 64,
                     audio_sink="null", entries=entries)
-    # smbish has no start_state_path but an explicit roster root_state;
-    # its SMB-default rom check is skipped only if the default exists,
-    # so point the profile at the fake rom explicitly.
-    problems = [p for p in backend_cls().validate_roster(roster)
-                if "rom missing" not in p]
-    assert problems == []
+    assert backend_cls().validate_roster(roster) == []
 
 
 def test_harness_refuses_roster_backend_cannot_run(rig, tmp_path):
