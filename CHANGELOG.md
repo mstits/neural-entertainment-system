@@ -10,6 +10,12 @@ System). The original Nintendo Entertainment System hardware is named in full.
 
 ## [Unreleased]
 
+### Emulator compatibility
+
+- Mapper 7 now respects NES 2.0 bus conflict variants. All 32 tested
+  mapper 7 images showed motion, restoring eight previously static boots.
+  See the [recheck](docs/receipts/rom_census/axrom_recheck_2026-12-23.md).
+
 ### Solver and show integration
 
 - Go-Explore now compresses older cell states in memory. Optional disk

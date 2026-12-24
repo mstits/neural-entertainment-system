@@ -35,6 +35,42 @@ original 1985 console is referred to by its full name to disambiguate.
 
 ## Where it stands today
 
+### Integration status, 2026-12-23
+
+The macOS release build passes. The six local branches are integrated.
+The onboarding checks were already present on main. The league work adds
+a resumable show scheduler, overlay validation, telemetry, a watchdog,
+and detector corpus tools. The two-segment scheduler self-check passes.
+Live deployments still need to supply their component commands.
+
+Go-Explore now compresses older states in memory by default. Disk spill
+is optional. The new `latch` objective compares persistent changes against
+a no-input replay and affects both selection paths. Lock objectives stay
+off by default. See [solver storage and diagnostics](docs/solver_storage_and_diagnostics.md)
+for flags, test inputs, and the scheduler self-check.
+
+| Check | Verified result |
+| --- | --- |
+| Clean Python checkout at `e43f94b` | 7,284 passed, 361 skipped, zero failures |
+| Rust library after the mapper fix at `ac78e81` | 756 passed, one ignored |
+| Python-enabled Rust suite | 827 passed, one ignored |
+| CPU validation | All 8,991 trace instructions matched |
+| Emulator parity | 146 passed, three skipped, one expected failure, one deselected |
+| Focused integration tests after rebuilding | 368 passed, seven skipped |
+| Library boot check | 790 of 796 showed motion, including every tested mapper 7 image |
+
+These suites overlap. The clean run excludes machine-local inputs.
+With local data, five timing and replay failures passed on rerun. The
+historical 1-2 checkpoint was unavailable, so the original weights remain
+unverified. A local, untracked profile also triggered the reward baseline
+check. That check passed with the committed profiles alone. The
+[compatibility section](#compatibility) explains the separate single-frame
+check that still flags dim screens. See the
+[mapper 7 results](docs/receipts/rom_census/axrom_recheck_2026-12-23.md)
+for the eight restored boots.
+
+### Research results
+
 Three headline results. The first two carry ledger labels. `CLAIMS.md` is
 authoritative for what each label means and what may be said about it, and
 *The claims ledger* below is the short version. The third is the fidelity
@@ -222,7 +258,7 @@ C2-1 one below, not the old 2/100 negative.
 Neither ledger means anything on an emulator that drifts. The core is gated by
 **nestest byte-exact** (8,991 instructions, registers *and* cycle count,
 against the Nintendulator golden trace), a **34-tape Mesen-oracle lockstep** (33 tapes gated with measured ceilings; the Karate Kid tape is captured but has no baseline yet and skips by name),
-**149 differential parity tests** (`make parity`; see the count receipt under
+**150 selected parity tests** (`make parity`; see the count receipt under
 *What actually works today*), and a differential fuzz of
 the AArch64 ASM CPU against the pure-Rust interpreter across 2.8B instructions
 with zero divergence. 790 of 796 library ROMs boot into a live screen
@@ -688,7 +724,7 @@ one citation are.
   interpreter is the correctness reference** and what gates fidelity:
   **nestest** validates 8,991 CPU instructions byte-for-byte, registers *and*
   cycle count (CYC), against the Nintendulator golden trace, and a **33-ROM
-  Mesen-oracle lockstep** plus the rest of the **149-test parity gate**
+  Mesen-oracle lockstep** plus the rest of the **150-test parity gate**
   (`make parity`, which collects every `parity`-marked test in
   `tests/parity/`) diff `nes_core` against Mesen / nes-py frame-by-frame,
   including 17 recorded tapes checked for both golden-diff and determinism.
@@ -1075,7 +1111,7 @@ above).
   not a shipping result.
 
 The emulator itself is the mature layer: byte-exact CPU (nestest, registers +
-CYC), the **149-test parity gate** green (`make parity`; see the count receipt
+CYC), the **150-test parity gate** green (`make parity`; see the count receipt
 below), a 34-tape Mesen-oracle lockstep
 (33 tapes gated with measured ceilings; the Karate Kid tape is captured but has no baseline yet and skips by name), 790 of
 796 library ROMs (99.2%) booting into a live screen, and a differential fuzz of
@@ -1088,37 +1124,22 @@ regression review.
 
 **Accuracy status (the honest gap).** What *passes today*: nestest byte-exact
 including cycle count (CYC), the 34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that)
-(`tests/parity/test_mesen_lockstep.py`), and the 149-test parity gate (`make
+(`tests/parity/test_mesen_lockstep.py`), and the 150-test parity gate (`make
 parity`). What is **not** yet done: the full public **blargg CPU/PPU/APU
 test-ROM gauntlet** has not been run end-to-end as a gate. Individual blargg
 ROMs have been read during fidelity work, but "passes the blargg suite" is not
 a claim this project has earned suite-wide; running that gauntlet is open work,
 not a shipped result.
 
-**Forward correction, 2026-09-09: the parity count now has a committed
-receipt, and it is 149.** `make parity` (`Makefile:225`) collects **149 tests,
-1 deselected**, at commit `6cfbac4`:
+**Parity coverage, 2026-12-23.** The command below selects 150 of 151 cases.
+The current run passed 146, skipped three, and recorded one expected failure.
+One case fell outside the parity marker. The [September collection log](docs/receipts/readme_uncited_2026-09-09/parity_collect.raw.txt)
+shows the previous 149-case selection. The additional case covers the
+Karate Kid tape and skips until it has a baseline.
 
-    $ .venv/bin/python -m pytest tests/parity/ -q -m parity --collect-only
-    149/150 tests collected (1 deselected) in 0.16s
-
-Full transcript and per-file breakdown:
-`docs/receipts/readme_uncited_2026-09-09/parity_collect.raw.txt` and section 1 of
-`docs/receipts/readme_uncited_2026-09-09/README.md`. The 149 decompose exactly:
-34 in `test_tapes.py` (17 recorded tapes × 2 checks, golden diff and
-determinism), 33 in `test_mesen_lockstep.py`, 18 in `test_byte_exact_fleet.py`,
-2 in `test_library_buckets.py`, and 62 across the other 16 harness and
-input-replay files. **150 since 2026-12-19**: the Karate Kid tape, captured
-without a baseline, is now listed in `test_mesen_lockstep.py` and skips by name.
-
-This paragraph used to say 148 was the clone number, and that 149 only appeared
-on a machine that had run `scripts/parity_sweep.py`. That mechanism was wrong.
-`parity_sweep.json` is gitignored (`.gitignore:82`) and was absent from the tree
-that produced the receipt above, and the count was 149 regardless: with the
-sweep file missing, the bucket-ceiling case in
-`tests/parity/test_library_buckets.py` still collects, as one placeholder id
-`[NOTSET]`. The sweep file changes which ids appear, not whether that case is
-counted. Every `148` in earlier revisions of this file was one short.
+```sh
+.venv/bin/python -m pytest tests/parity/ -q -m parity --collect-only
+```
 
 ### Game readiness
 
@@ -1436,7 +1457,18 @@ reproducible and are kept only as the record of that run.
 
 ## Compatibility
 
-The per-ROM census receipts live in `docs/receipts/rom_census/`. A summary:
+The [December mapper 7 recheck](docs/receipts/rom_census/axrom_recheck_2026-12-23.md)
+restored motion in eight titles. The emulator now applies bus conflicts
+when the cartridge specifies submapper 2. It uses direct writes for
+submapper 1 and for legacy images with no board variant specified.
+All 32 mapper 7 images showed a screen change over 3,000 frames.
+
+The separate `test_frame_render_all_roms.py` check samples one frame after
+30 steps and requires more than 5% nonzero pixels. The initial run flagged
+114 dim or blank frames and one unreadable image. Rechecking the changed
+mapper reduced the count of dim or blank frames by one. This stricter
+single-frame check remains red. The motion census measures whether the
+framebuffer changes during startup. Neither check establishes playability.
 
 - **37 mappers** implemented, covering **99.2%** of the 796-ROM library
   (live-screen boot, 2026-09-08 census: 790 of 796 = 99.246%, rounded to one
@@ -1539,7 +1571,7 @@ depends on a hosted runner.
 make test        # 6,785 pytest tests (tests/, 120s timeout), no ROM needed
 make test-fast   # 6,742: the same minus 43 slow-marked tests, the inner loop
 make selftest    # GUI widget construction, headless (offscreen Qt)
-make parity      # 149 nes_core-vs-nes-py/Mesen differential tests (< 2 min)
+make parity      # 150 selected parity cases, including data-dependent skips
 make pool-test   # Rust pool/spectator tests behind --features python
 
 # Rust CPU gate: nestest, 8,991 instructions byte-exact. Not
@@ -1642,7 +1674,7 @@ What this release **does not** ship:
   Mario Bros, mapper 0; Death Race, mapper 11) load but freeze on a static
   screen and are open emulator issues.
 - **A completed public accuracy gauntlet.** nestest (registers + CYC), the
-  34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that), and the 149-test parity gate pass; the full
+  34-tape Mesen-oracle lockstep (33 gated with measured ceilings; the Karate Kid tape is captured but not yet baselined and skips naming that), and the 150-test parity gate pass; the full
   public **blargg CPU/PPU/APU test-ROM suite** has not yet been run end-to-end
   as a gate (see *Accuracy status*).
 - **A second game beaten.** SMB is the one completed game. Bubble Bobble is
