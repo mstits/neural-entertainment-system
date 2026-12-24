@@ -92,7 +92,8 @@ TOPGX = 11          # matches _burst_cells()' gx range
 # CLASS — a reimplemented _in_lock would let this probe pass on a solver
 # whose real one is broken.
 _LOCK_METHODS = ("_in_lock", "_lock_armed", "_lock_merit_for",
-                 "_lock_novelty_merit", "_lock_moved_addrs", "_lock_latch_merit")
+                 "_lock_novelty_merit", "_lock_moved_addrs", "_lock_latch_merit",
+                 "_lock_weight_factor")
 
 
 def _bind_lock_methods(f):

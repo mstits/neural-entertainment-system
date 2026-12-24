@@ -277,6 +277,8 @@ class ArchiveTier:
                  level: int = DEFAULT_LEVEL,
                  max_refs: int = DEFAULT_MAX_REFS,
                  name: str = "states") -> None:
+        if int(hot_cap) < 0 or int(warm_cap) < 0:
+            raise ValueError("archive tier capacities must be non-negative")
         self.hot_cap = int(hot_cap)
         # warm_cap 0 means "unbounded warm, never spill". Any positive
         # cap with no spill_dir would silently drop states, so it is

@@ -657,3 +657,33 @@ def test_bytes_per_cell_drops_by_an_order_of_magnitude(tmp_path, real_blobs):
     # And it is still lossless at that size.
     for i in (0, 1, 500, 999):
         assert cell_state(cells[i]) == real_blobs[i]
+
+
+@pytest.mark.parametrize("caps", [{"hot_cap": -1}, {"warm_cap": -1}])
+def test_negative_capacity_is_rejected_before_creating_spill_files(tmp_path, caps):
+    with pytest.raises(ValueError, match="non-negative"):
+        ArchiveTier(spill_dir=tmp_path / "spill", **caps)
+    assert not (tmp_path / "spill").exists()
+
+
+def test_latch_probe_restores_a_spilled_entry_once(tmp_path, real_blobs):
+    from types import SimpleNamespace
+    import numpy as np
+    from scripts.go_explore_solve import Solver
+
+    tier = ArchiveTier(hot_cap=0, warm_cap=1, spill_dir=tmp_path / "spill")
+    try:
+        archive = GoExploreArchive(lambda ram: (0,))
+        archive.attach_tier(tier)
+        for i in range(2):
+            archive.record(b"", real_blobs[i], 1.0, 1, key=(i,))
+        assert tier.stats()["spills"] == 1
+        calls = []
+        control = np.zeros(2048, dtype=bool)
+        solver = SimpleNamespace(archive=archive, _lock_probe_cache={},
+                                 _run_lock_probe=lambda blob: calls.append(blob) or control)
+        for _ in range(2):
+            assert Solver._lock_probe_control(solver, (0,)) is control
+        assert calls == [real_blobs[0]]
+    finally:
+        tier.close()

@@ -8018,7 +8018,7 @@ class Solver:
         Solver at all."""
         if not self._in_lock(key):
             return 1.0
-        merit = self.archive.merit_of(key, 0.0)
+        merit = self.archive._merit.get(key, 0.0)
         return 1.0 + getattr(self, "lock_weight", 1.0) * merit
 
     def _lock_merit_for(self, key, _unused_default=None) -> float:
@@ -8105,11 +8105,13 @@ class Solver:
                         pick = None
                         for _ in range(64):
                             cand = band[int(self.rng.integers(len(band)))]
-                            w = (1.0 + _lw * merit_map.get(cand.key, 0.0)
-                                 if in_lock_key(cand.key, self.max_sect,
-                                               self.max_area,
-                                               self._sel_topgx, _lb)
-                                 else 1.0)
+                            if _lm == "latch":
+                                w = self._lock_weight_factor(cand.key)
+                            elif in_lock_key(cand.key, self.max_sect, self.max_area,
+                                             self._sel_topgx, _lb):
+                                w = 1.0 + _lw * merit_map.get(cand.key, 0.0)
+                            else:
+                                w = 1.0
                             if self.rng.random() < w / wmax_lock:
                                 pick = cand
                                 break

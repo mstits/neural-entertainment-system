@@ -13,7 +13,7 @@ FAIL):
         untouched: `_lock_weight_factor` == 1.0, `_sel_maxscore` is
         bit-equal to an unarmed run's, and `record()` sees `merit=None`
         for it.
-  T3 -- THE MUTATION TEST. `Solver._lock_armed` and `Solver._in_lock`
+  T3 -- THE MUTATION TEST. `lock_armed` and `Solver._in_lock`
         are each independently forced to always report True, and T1/T2's
         own assertions are shown to FAIL under that mutation -- proving
         the guard was actually doing the work, not just existing.
