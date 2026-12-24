@@ -13,6 +13,13 @@ World 1-1 is 0.65. Those two sentences describe different achievements, they
 are filed in different ledgers, and every result below carries the label of
 the ledger it belongs to.
 
+**Live Zelda navigation.** In the [M4 Max ablation study](docs/receipts/zelda_live/README.md),
+a pixel-based CNN with a hand-selected color mask cleared two consecutive
+overworld exits in 61 of 72 trials. A follow-up that inferred the mask
+from training images cleared 53. After 20 frames of forced sideways input,
+they finished 50 and 45 times respectively. This short navigation test
+starts from an equipped save. All 1,200 controller replays were verified.
+
 **Zelda exploration experiment.** The [continuous adventure pilot](docs/receipts/zelda_adventure/README.md)
 lets the solver revisit earlier areas and try unexplored exits. A 639-input
 route replays from a sword-equipped overworld save with matching RAM,
