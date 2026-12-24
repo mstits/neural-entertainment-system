@@ -558,3 +558,33 @@ def test_parse_forge_grant_entries_splits_on_grant_headings():
     g2 = next(e for e in entries if e["anchor"] == G2_ANCHOR)
     assert g2["text"].startswith("#### FORGE-GRANT-cv_hall-2026-09-08")
     assert "FORGE-GRANT-contra_wall" not in g2["text"]
+FAKE_HARNESS_DATACLASS = '''
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    root_state: Optional[str] = None
+
+
+def verify_receipt_trail(soak_dir):
+    return []
+'''
+
+
+def test_soak_harness_with_future_annotations_dataclass_loads(tmp_path):
+    """The real harness defines frozen dataclasses under `from __future__
+    import annotations`; dataclasses resolves those string annotations via
+    sys.modules[cls.__module__], so the gate's loader must register the
+    module before exec or it crashes on any checkout that has trails.
+    """
+    repo = _soak_repo(tmp_path, harness=False, dirs=[
+        ("soak_real", {"backend_scoreable": True, "selfcheck": False})])
+    (repo / "scripts" / "soak_harness.py").write_text(FAKE_HARNESS_DATACLASS)
+    errors, verified, scoreable = provenance_check.check_soak_trails(repo)
+    assert errors == []
+    assert verified == 1 and scoreable == 1
