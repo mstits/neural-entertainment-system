@@ -105,7 +105,13 @@ def test_archive_record_merit_never_touches_cell_or_the_pickle():
     a.record(b"", b"s1", 10.0, 5, key=(1,), merit=0.7)
     cell = a.cells[(1,)]
     assert not hasattr(cell, "merit")
-    assert set(vars(cell).keys()) == {
+    # The state blob lives in the instance dict as `_state` since the
+    # archive tier made `Cell.state` a property over it
+    # (src/training/archive_tier.py; `Cell.__getstate__` still writes it
+    # back out as `state`, so the PICKLE checked below is unchanged).
+    # Normalised here so this test keeps asserting the thing it is
+    # about, which is that `merit` never lands on the Cell.
+    assert {k.lstrip("_") for k in vars(cell)} == {
         "key", "state", "best_score", "best_steps", "visits",
         "times_chosen", "explored",
     }
