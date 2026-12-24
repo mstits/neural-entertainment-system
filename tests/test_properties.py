@@ -110,8 +110,6 @@ def test_nearest_action_index_prefers_exact_match(raw):
     g=st.integers(min_value=0, max_value=255),
     b=st.integers(min_value=0, max_value=255),
 )
-# BLAS scheduling varies under load. The suite timeout bounds this property.
-@settings(deadline=None)
 def test_preprocess_produces_valid_uint8(r, g, b):
     frame = np.zeros((240, 256, 3), dtype=np.uint8)
     frame[..., 0] = r

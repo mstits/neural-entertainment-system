@@ -272,11 +272,13 @@ self-matching-wait-check:
 
 # pool-test runs last among the prerequisites: it is the only one that
 # compiles and runs the whole crate, so the cheap refusals come first.
+# Small frame-resize matrices can spend more time scheduling BLAS workers
+# than computing. Scope the default to pytest, leaving training untouched.
 test: box-free rust-check extension-fresh-check unsafe-inventory-check self-matching-wait-check clear-lint purity-check mistakes-check adoption-check pool-test
-	. .venv/bin/activate && pytest tests/ -q --timeout=120
+	. .venv/bin/activate && OPENBLAS_NUM_THREADS=$${OPENBLAS_NUM_THREADS:-1} pytest tests/ -q --timeout=120
 
 test-fast: box-free
-	. .venv/bin/activate && pytest tests/ -q -m "not slow" --timeout=120
+	. .venv/bin/activate && OPENBLAS_NUM_THREADS=$${OPENBLAS_NUM_THREADS:-1} pytest tests/ -q -m "not slow" --timeout=120
 
 selftest-learning: box-free
 	. .venv/bin/activate && pytest tests/test_learning_regression.py -q -m slow --timeout=180 -s
