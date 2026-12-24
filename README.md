@@ -13,6 +13,13 @@ World 1-1 is 0.65. Those two sentences describe different achievements, they
 are filed in different ledgers, and every result below carries the label of
 the ledger it belongs to.
 
+**Zelda exploration experiment.** The [continuous adventure pilot](docs/receipts/zelda_adventure/README.md)
+lets the solver revisit earlier areas and try unexplored exits. A 639-input
+route replays from a sword-equipped overworld save with matching RAM,
+nametables and video frame. This is an exploration result. A full run from
+power-on and an ending check remain open. With the local ROM and save,
+run `.venv/bin/python scripts/verify_adventure.py`.
+
 **What travels with this repo, and what does not.** The Super Mario Bros.
 clear ships as a committed artifact (tape, per-level receipts, and sha256, in
 `docs/receipts/full_run/`), and so does the library count

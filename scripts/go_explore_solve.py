@@ -4273,6 +4273,34 @@ def solver_lock_path(out) -> Path:
     return Path(out) / ".run.lock"
 
 
+def choose_room_exit(solver):
+    """Balance attempts across unconfirmed sides, including earlier rooms.
+
+    Counts are local to this search process. A side is a hypothesis:
+    fades without a direction cannot confirm an exit.
+    """
+    remaining = list(solver._open_sides)
+    attempts = solver._exit_attempts
+    while remaining:
+        fewest = min(attempts.get(pair, 0) for pair in remaining)
+        ties = [pair for pair in remaining if attempts.get(pair, 0) == fewest]
+        pair = ties[int(solver.rng.integers(len(ties)))]
+        room, side = pair
+        pool = solver._room_sides[room][side]
+        if solver.frontier_throttle > 0:
+            pool = [c for c in pool if getattr(c, "barren", 0) < solver.frontier_throttle]
+        if pool:
+            cell = min((pool[int(solver.rng.integers(len(pool)))] for _ in range(3)),
+                       key=lambda c: c.times_chosen)
+            attempts[pair] = fewest + 1
+            solver._route_pick = (room, side, solver._room_bounds[room])
+            cell.times_chosen += 1
+            cell.explored = True
+            return cell
+        remaining.remove(pair)
+    return None
+
+
 class Solver:
     def __init__(self, args) -> None:
         # Cell granularity globals are consumed by cell_fn at call time.
@@ -4982,6 +5010,12 @@ class Solver:
                       f"staged edge will be dropped and restores cannot "
                       f"seed — point room_sig at [0x804, 0x805] "
                       f"(ROOMGRAPH_ENGINE_2026-08-24 §4).", flush=True)
+        self.room_exits = getattr(args, "room_exits", False)
+        if self.room_exits and (self._room_psig_off is None or self.room_bias <= 0
+                                or args.deep_bias <= 0):
+            raise ValueError("--room-exits needs room_fp, room_sig ordinal bytes "
+                             "and positive --room-bias and --deep-bias")
+        self._exit_attempts = {}
         # ITEM-SIG GRAFT (ITEM_SEMANTICS_ENGINE_2026-08-25 §3 row 5):
         # report-only — armed only when --item-sig-report is passed AND
         # the profile declares a state_sig (getattr, never a bare
@@ -7756,6 +7790,7 @@ class Solver:
             deep = [c for c in deep
                     if (int(c.key[-5]), int(c.key[-1]))
                     not in self._gx_phantoms]
+        self._sel_deep_count = len(deep)
         if deep:
             minl = min(c.key[0] for c in deep)
             lowl = [c for c in deep if c.key[0] <= minl + 1]
@@ -7838,6 +7873,12 @@ class Solver:
                            if cs and dr not in have)
                 vis[o] = float(sum(int(c.times_chosen) for c in pool))
             self._room_sides = sides_all
+            if getattr(self, "room_exits", False):
+                self._open_sides = [
+                    (o, side) for o, sides in sides_all.items()
+                    for side, group in sides.items()
+                    if group and side not in out_dirs.get(o, ())
+                ]
             self._room_bounds = bounds
             self._room_U = u
             self._room_V = vis
@@ -8049,7 +8090,12 @@ class Solver:
             return None
         # Deep-frontier arm: bias toward cells in the DEEPEST area reached,
         # near its max gx — this follows Mario through area transitions.
-        if self.rng.random() < self.args.deep_bias:
+        deep_draw = self.rng.random() < self.args.deep_bias
+        if deep_draw and getattr(self, "room_exits", False):
+            cell = choose_room_exit(self)
+            if cell is not None:
+                return cell
+        elif deep_draw:
             pool_band = (self._sel_lowl_band24
                          if (self.rng.random() < 0.7 and self._sel_lowl_band24)
                          else self._sel_band24)
@@ -10079,15 +10125,8 @@ class Solver:
             "elapsed_s": round(elapsed),
             "cells": n_cells,
             "max_area": self.max_area,
-            # Deep-selection-arm pool size, beside max_area because the two
-            # are read together (lens-nondeterminism.md, 2026-09-07): with
-            # the sentinel area 255 excluded, `_sel_deep` empty for the
-            # whole run means the deep arm never had a population to draw
-            # from, no matter what max_area itself says. getattr guards a
-            # solver that hasn't reached its first select() call yet, and
-            # the duck-typed progress_line stand-ins in the tests, which
-            # predate this attribute entirely.
-            "sel_deep": len(getattr(self, "_sel_deep", ())),
+            # Linear candidates at last refresh, independent of arm usage.
+            "sel_deep": getattr(self, "_sel_deep_count", 0),
             "max_gx_in_max_area": self.max_gx_in_area.get(self.max_area, 0),
             "max_sect": self.max_sect,
             "solutions": self.n_solutions,
@@ -10270,6 +10309,9 @@ class Solver:
             line["settle_rejects"] = getattr(self, "_room_settle_rejects", 0)
             line["artic"] = len(getattr(self, "_room_artic", ()))
             line["router_picks"] = getattr(self, "_room_router_picks", 0)
+            if getattr(self, "room_exits", False):
+                line["exit_picks"] = sum(self._exit_attempts.values())
+                line["sides_tried"] = len(self._exit_attempts)
             line["route_macros_injected"] = getattr(
                 self, "_room_route_injections", 0)
             line["room_edges_committed"] = getattr(
@@ -10809,6 +10851,10 @@ def main() -> int:
     ap.add_argument("--door-interval", type=float, default=45.0,
                     help="Seconds between async door (articulation-point) "
                          "recomputations (R4).")
+    ap.add_argument("--room-exits", action="store_true",
+                    help="Spend deep draws on least-tried room sides without "
+                         "known outgoing directions. Requires room fingerprints "
+                         "and positive room and deep biases.")
     ap.add_argument("--room-bias", type=float, default=0.0,
                     help="If >0: probability the selection router picks a "
                          "ROOM first (frontier / articulation / unexplored-"

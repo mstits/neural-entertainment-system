@@ -131,20 +131,14 @@ def test_progress_line_does_not_crash_and_reports_stall_state(tmp_path) -> None:
     assert json.loads(lines[-1])["stall_flat_windows"] == 0
 
 
-def test_progress_line_reports_sel_deep_zero_when_the_deep_pool_is_empty(
-        tmp_path) -> None:
-    # `_sel_deep` is only ever assigned inside select()'s deep-arm branch
-    # (go_explore_solve.py:6941, `self._sel_deep = deep`), so an empty pool
-    # and "never reached that branch yet" both read as len 0 here, and a
-    # duck-typed stand-in that predates the attribute (this suite's own
-    # `_fake_solver`) must not raise trying to read it.
+def test_progress_line_reports_cached_deep_count(tmp_path) -> None:
     fake = _fake_solver(tmp_path, n_cells=5)
-    fake._sel_deep = []
+    fake._sel_deep_count = 3
     Solver.progress_line(fake, 10.0)
     lines = (tmp_path / "progress.jsonl").read_text().splitlines()
-    assert json.loads(lines[-1])["sel_deep"] == 0
+    assert json.loads(lines[-1])["sel_deep"] == 3
 
-    fake_no_attr = _fake_solver(tmp_path, n_cells=5)  # no _sel_deep at all
+    fake_no_attr = _fake_solver(tmp_path, n_cells=5)
     Solver.progress_line(fake_no_attr, 10.0)
     lines = (tmp_path / "progress.jsonl").read_text().splitlines()
     assert json.loads(lines[-1])["sel_deep"] == 0

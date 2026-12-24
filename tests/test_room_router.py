@@ -591,3 +591,34 @@ def test_progress_line_without_room_fp_prints_no_room_keys(tmp_path):
               "aliased", "artic", "settle_rejects", "router_picks",
               "route_macros_injected"):
         assert k not in line
+
+
+def test_room_exits_balance_old_and_new_rooms_and_skip_known_sides():
+    idx = _index(2)
+    idx.adj[0] = {1: {"dir": "E"}}
+    cells = [_rcell(5, 2, ord_=0), _rcell(60, 3, ord_=1),
+             _rcell(90, 3, ord_=ROOM_UNKNOWN)]
+    f = _room_solver(cells, idx, room_exits=True, _exit_attempts={})
+    f.args.deep_bias = 1
+    for _ in range(14):
+        cell = f.select()
+        room, side, bounds = f._route_pick
+        assert cell is cells[room]
+        assert cell in f._room_sides[room][side]
+        assert bounds == f._room_bounds[room]
+    assert f._exit_attempts == {(o, d): 2 for o in (0, 1) for d in "EWNS"
+                                if (o, d) != (0, "E")}
+    assert f._sel_deep_count == 3
+
+
+def test_room_exits_skip_throttled_cells_and_fall_back_without_a_room():
+    cells = [_rcell(8, 2, ord_=0, barren=2), _rcell(9, 3, ord_=1)]
+    f = _room_solver(cells, _index(2), room_exits=True, _exit_attempts={},
+                     frontier_throttle=2)
+    f.args.deep_bias = 1
+    assert f.select() is cells[1]
+    assert f._route_pick[0] == 1
+    f = _room_solver([_rcell(6, 2)], _index(1), room_exits=True, _exit_attempts={})
+    f.args.deep_bias = 1
+    assert f.select() is not None
+    assert not f._exit_attempts

@@ -132,6 +132,8 @@ def test_near_is_expressed_in_gx_buckets(ra):
 #   test_the_run4_profile_differs_only_in_the_door_switch_and_the_arm
 #   holds the two files to those two differences.
 GATE_OPTED_IN = ["kirby.yaml", "metroid_roomfp.yaml", "zelda.yaml",
+                 # Same settled fingerprint gate, with overworld returns allowed.
+                 "zelda_adventure.yaml",
                  "zelda_l1_roomgraph.yaml", "zelda_l1_roomgraph_run3.yaml",
                  "zelda_l1_roomgraph_run4.yaml",
                  # zelda_l1_roomgraph_run7.yaml - added 2026-09-09. Run 3's profile

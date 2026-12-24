@@ -1,0 +1,57 @@
+# Continuous exploration from an equipped overworld save. Return trips allowed.
+start_state_path: "roms/zelda_start.state.bin"
+name: "The Legend of Zelda (continuous adventure exhibition)"
+reward_id: generic
+rom_path: "roms/Legend of Zelda, The (USA) (Rev A).nes"
+frame_skip: 4
+action_space:
+  - []                # no-op
+  - ["up"]
+  - ["down"]
+  - ["left"]
+  - ["right"]
+  - ["A"]             # sword
+  - ["B"]             # secondary item
+  - ["up", "A"]
+  - ["down", "A"]
+  - ["left", "A"]
+  - ["right", "A"]
+rediscovered_addresses:
+  - address: "0x0070"
+    role: solve.progress.lo
+    method: >-
+      Held-direction differential from roms/zelda_start.state.bin, 45 steps
+      per arm, restricted to the within-screen prefix: RIGHT 89->240, LEFT
+      78->0, flat under UP/DOWN and no-op. Rank 1 of 3.
+    receipt: docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json
+  - address: "0x0084"
+    role: solve.y
+    method: >-
+      Same run: DOWN 134->189, UP 131->85, flat under LEFT/RIGHT and no-op.
+      Rank 1 of 3 on the vertical axis.
+    receipt: docs/receipts/rediscovery/zelda_coordinates_2026-08-26.json
+solve:
+  no_clear_predicate: "Exploration only. No validated ending detector. The solutions counter is disabled."
+  rom: "roms/Legend of Zelda, The (USA) (Rev A).nes"
+  progress: {lo: 0x0070}
+  y: 0x0084
+  level_key: []
+  area: 0x804
+  room_sig: [0x804, 0x805]
+  state_sig:
+    - {addr: 0x809, mod: 2,  match: [1]}
+    - {addr: 0x809, mod: 4,  match: [2, 3]}
+    - {addr: 0x809, mod: 8,  match: [4, 5, 6, 7]}
+    - {addr: 0x809, mod: 16, match: [8, 9, 10, 11, 12, 13, 14, 15]}
+  room_advance: {addr: 0x804, steps: 45, p: 0.06, near: 24,
+                 buttons: [["up"], ["down"], ["left"], ["right"]]}
+  room_fp:
+    hud: [[0, 256], [1024, 1280]]
+    mask: []
+    settle: 14
+    min_lines: 200
+    pan_odo: [128, 384]
+    warp_scene_min: 2
+    palette_cokey: false
+    max_rooms: 1024
+    sample_every: 1
