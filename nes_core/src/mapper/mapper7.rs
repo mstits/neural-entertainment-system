@@ -67,17 +67,16 @@ impl Mapper for Mapper7 {
             let idx = (address & 0x1FFF) as usize % self.cartridge.prg_ram.len();
             self.cartridge.prg_ram[idx] = value;
         } else if address >= 0x8000 {
-            // FIXED 2026-12-17 (F9 audit): AxROM has the same PRG data
-            // bus conflict as UxROM -- the 32 KB bank register latches
-            // `written_value & rom_byte_at_address`, not the written
-            // value alone; both bank bits (0-2) and the mirroring bit
-            // (4) come off the conflicted value. Receipted mapper-7
-            // titles write precomputed bytes through plain stores (the
-            // written value ANDed with the ROM byte equals itself), so
-            // no receipted path changes; RMW-style banking now matches
-            // hardware.
-            let conflict_byte = self.read_prg_rom(address);
-            let effective = value & conflict_byte;
+            // AxROM boards differ. NES 2.0 submapper 2 specifies AND
+            // conflicts, and submapper 1 specifies conflict prevention.
+            // Unspecified and legacy images use direct writes for
+            // compatibility with games that require conflict prevention.
+            // https://www.nesdev.org/wiki/Submapper
+            let effective = if self.cartridge.sub_mapper == 2 {
+                value & self.read_prg_rom(address)
+            } else {
+                value
+            };
             self.prg_rom_bank = effective & 0x07;
             self.cartridge.mirroring = if effective & 0x10 == 0 {
                 Mirroring::OneScreenLower
@@ -154,11 +153,8 @@ mod tests {
     }
 
     // Stamp byte 0 of every 32 KB PRG bank with a distinct marker.
-    // F9 (2026-12-17): the rest of the ROM is filled with 0xFF so a
-    // bank-register write through any non-marker address is
-    // conflict-free (effective = value & 0xFF == value) -- the same
-    // discipline the receipted games use. Tests that want to observe
-    // the conflict itself write at $8000, where the marker byte sits.
+    // The 0xFF fill makes writes outside the marker conflict-free on
+    // both board variants. Tests for differing behavior write at $8000.
     fn stamp_prg32_banks(cart: &mut Cartridge) {
         let banks32 = cart.prg_rom.len() / 0x8000;
         cart.prg_rom.iter_mut().for_each(|b| *b = 0xFF);
@@ -173,8 +169,6 @@ mod tests {
         let mut cart = test_cart(16, 1); // 256 KB = 8 x 32 KB banks
         stamp_prg32_banks(&mut cart);
         let mut m = Mapper7::new(cart);
-        // register writes go through $8001, where the 0xFF fill makes the
-        // F9 bus conflict a no-op (same discipline as the receipted games)
         m.prg_write_byte(0x8001, 0);
         assert_eq!(m.prg_read_byte(0x8000), 0xA0);
         m.prg_write_byte(0x8001, 5);
@@ -282,27 +276,40 @@ mod tests {
         assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
     }
 
-    // F9 (audit 2026-12-17): AxROM bank writes take the bus-conflict
-    // AND -- $8000 = 0x05 over a ROM byte 0xFA latches 0x00 (bank 0,
-    // mirroring bit clear). Both the bank bits and the mirroring bit
-    // come off the conflicted value.
+    #[test]
+    fn axrom_direct_writes_preserve_bank_and_mirroring() {
+        for (is_nes20, sub_mapper) in [(false, 0), (true, 0), (true, 1)] {
+            let mut cart = test_cart(16, 1);
+            cart.is_nes20 = is_nes20;
+            cart.sub_mapper = sub_mapper;
+            stamp_prg32_banks(&mut cart);
+            cart.prg_rom[0] = 0;
+            let mut m = Mapper7::new(cart);
+            m.prg_write_byte(0x8000, 0x15);
+            assert_eq!(m.prg_read_byte(0x8000), 0xA5);
+            assert_eq!(m.mirroring(), Mirroring::OneScreenUpper);
+        }
+    }
+
     #[test]
     fn axrom_bank_write_takes_bus_conflict_value() {
         let mut cart = test_cart(16, 1);
+        cart.is_nes20 = true;
+        cart.sub_mapper = 2;
         stamp_prg32_banks(&mut cart);
-        cart.prg_rom[0] = 0xFA; // byte physically at $8000 (32 KB bank 0)
+        cart.prg_rom[0] = 0xEA;
         let mut m = Mapper7::new(cart);
-        m.prg_write_byte(0x8000, 0x05);
-        // 0x05 & 0xFA == 0x00: bank bits latch 0; $8000 reads bank 0's
-        // overwritten byte 0xFA (bank 5 would read its 0xA5 marker).
-        assert_eq!(m.prg_rom_bank, 0, "0x05 & 0xFA must latch 32 KB bank 0");
-        assert_eq!(m.prg_read_byte(0x8000), 0xFA);
+        m.prg_write_byte(0x8000, 0x15);
+        assert_eq!(m.prg_rom_bank, 0, "0x15 & 0xEA must latch 32 KB bank 0");
+        assert_eq!(m.prg_read_byte(0x8000), 0xEA);
         assert_eq!(
             m.mirroring(), Mirroring::OneScreenLower,
             "mirroring bit 4 of the conflicted value (0x00) is clear"
         );
         // Conflict-free write (ROM byte 0xFF) is unchanged behavior.
         let mut cart2 = test_cart(16, 1);
+        cart2.is_nes20 = true;
+        cart2.sub_mapper = 2;
         stamp_prg32_banks(&mut cart2);
         cart2.prg_rom[0] = 0xFF; // conflict-free byte at the write address
         let mut m2 = Mapper7::new(cart2);
