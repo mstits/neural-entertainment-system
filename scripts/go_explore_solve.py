@@ -4863,9 +4863,9 @@ class Solver:
         self.lock_survival_scale = float(
             getattr(args, "lock_survival_scale", 64.0) or 64.0)
         # LEX-LATCH's own state (not shared with any other objective):
-        # the paired-NOOP control is cached per ROOT cell key, so it
+        # the paired-NOOP control is cached per lock-entry cell key, so it
         # costs one probe per cell, never one per burst.
-        self._lock_probe_cache: dict = {}  # root cell key -> bool[2048] | None
+        self._lock_probe_cache: dict = {}  # entry cell key -> bool[2048] | None
         self._lock_probe_env = None        # private probe emu, never the pool
         # LEX-NOVELTY's own knobs (B-O3, not shared with any other
         # objective): the descriptor-histogram bookkeeping. Shares
@@ -6103,6 +6103,8 @@ class Solver:
         elif _lock_mode == "novelty":
             if self._in_lock(key):
                 lock_merit = self._lock_novelty_merit(ram, key, ctx)
+        elif _lock_mode == "latch":
+            lock_merit = self._lock_latch_merit(key, ram, ctx)
         # GATE-OPENER SHADOW LEDGER + boundary histogram. Arity is FROZEN
         # — the key above is built and consumed unchanged, so cells and
         # new_cells stay A/B-comparable between the armed run and its
@@ -7834,6 +7836,154 @@ class Solver:
         except (IndexError, TypeError):
             return False
 
+    def _run_lock_probe(self, state_blob: bytes):
+        """One paired NOOP continuation of `self.lock_probe_steps` steps
+        on the PRIVATE probe emulator - never the search pool (the
+        `_stasis_env` pattern, see `_calibrate_stasis`). Returns a
+        bool[2048] array: the bytes that latch (per the same
+        streak-and-hold rule the real lineage uses) under NO agent input
+        at all - the autonomous-drift null this objective must subtract
+        before any byte motion counts as agency.
+
+        FAILS CLOSED, unlike `_stasis_terminal`'s FAILS OPEN: a probe
+        that cannot run must never be read as "nothing latches
+        autonomously here", because that is exactly the failure mode
+        that would let an uncontrolled corpse-style latch count through
+        as merit. The caller (`_lock_probe_control`) treats an exception
+        from here as "everything is control-latched" (merit 0), not
+        "nothing is"."""
+        env = self._lock_probe_env
+        if env is None:
+            import nes_core
+            env = nes_core.NESEnvironment(self.game.rom,
+                                          frame_skip=self.frame_skip)
+            apply_hw_flags(env, self.hw_flags)
+            env.reset()
+            self._lock_probe_env = env
+        env.load_state(bytes(state_blob))
+        entry = np.array(env.get_ram_range(0, 2048), dtype=np.uint8)
+        streak = np.zeros(2048, dtype=np.int32)
+        latched = np.zeros(2048, dtype=bool)
+        for _ in range(self.lock_probe_steps):
+            env.step(0)
+            cur = np.array(env.get_ram_range(0, 2048), dtype=np.uint8)
+            diff = cur != entry
+            streak[diff] += 1
+            streak[~diff] = 0
+            latched |= streak >= self.lock_latch_hold
+        return latched
+
+    def _lock_probe_control(self, entry_key):
+        """The cached matched-NOOP control for `entry_key`'s OWN banked
+        state - `entry_key` is the KEY a lineage first entered the lock
+        AT (see `_lock_latch_merit`'s `_lock_entry_key`, not the burst's
+        root cell), so this reuses the archive's own representative
+        state for that key as the probe's start point. Computed at most
+        once per cell (`self._lock_probe_cache` is keyed on the cell,
+        not the burst), never for a key that has not been banked yet (no
+        savestate to probe from). Returns `None` when there is nothing
+        to probe from YET (not a failure - the caller must never credit
+        an uncontrolled raw latch count, so it treats `None` the same as
+        a control that latches everything)."""
+        if entry_key is None:
+            return None
+        cache = self._lock_probe_cache
+        if entry_key in cache:
+            return cache[entry_key]
+        cur = self.archive.cells.get(entry_key)
+        if cur is None or cur.state is None:
+            return None
+        try:
+            control = self._run_lock_probe(cur.state)
+        except Exception as exc:                      # noqa: BLE001
+            sys.stderr.write(
+                f"[lock-latch] probe FAILED for a wall cell (fails "
+                f"CLOSED - merit 0 there rather than risk crediting an "
+                f"uncontrolled latch count): {type(exc).__name__}: "
+                f"{exc}\n")
+            control = np.ones(2048, dtype=bool)
+        cache[entry_key] = control
+        return control
+
+    def _lock_latch_merit(self, key, ram, ctx) -> float | None:
+        """LEX-LATCH (B-O2): control-differenced agent-latch progress.
+        Returns `None` whenever the lock guard is not active for THIS
+        observation (mode not "latch", not armed, or `key` is not in
+        this run's own terminal bucket) - `None` is the sentinel
+        `observe()` and `GoExploreArchive.record()` treat as "no
+        objective", which is what keeps every non-lock cell on the
+        pre-change path.
+
+        A byte LATCHES when it has left the lineage's OWN lock-entry
+        value and has not returned for >= `lock_latch_hold` consecutive
+        in-lock observations (monotonic - IRREVERSIBLE, matching the
+        characterisation's own language: once latched it stays latched
+        for this burst even if the byte later drifts back). Only bytes
+        that ALSO fail to latch under a matched NOOP control run from
+        THE SAME ENTRY STATE count toward merit - an uncontrolled raw
+        latch count is exactly the corpse-ranking failure mode the
+        design calls out (the dead control moves 766 bytes, more than
+        the wall does).
+
+        The control's root is the KEY first observed in-lock (banked at
+        `ctx['_lock_entry_key']` the same step `_lock_entry` itself is
+        captured), NOT the burst's root cell (`ctx['key']`). A burst can
+        be rooted a few gx buckets short of the lock and cross into it
+        mid-burst - with `--lock-band 0` this is common from the deep
+        arm's 24-bucket sub-band - and the two are then DIFFERENT RAM
+        states; probing from the wrong one would compare the real
+        lineage's divergence against a NOOP run that never shared its
+        starting point, which is not a matched control at all. Cell
+        identity is the right anchor instead of the RAM snapshot itself
+        because the same key is, by the archive's own definition, the
+        state a future visit's banked blob will resemble - so the
+        cache still amortizes to one probe per DISTINCT lock key, just
+        keyed on the key actually entered rather than the root."""
+        if ctx is None or not self._in_lock(key):
+            return None
+        # frombuffer(bytes(ram), ...), not asarray(ram, ...): `ram` is a
+        # raw `bytes` object on the seed call and in every test harness
+        # in this file, and asarray() on a `bytes` tries to PARSE it as
+        # text (ValueError on any non-ASCII-digit byte) rather than
+        # reinterpret its bytes - `bytes(ram)` is a no-op copy when `ram`
+        # is already `bytes` and a real conversion when it is the pool's
+        # own numpy RAM view.
+        arr = np.frombuffer(bytes(ram), dtype=np.uint8)
+        entry = ctx.get("_lock_entry")
+        if entry is None:
+            ctx["_lock_entry"] = arr.copy()
+            ctx["_lock_entry_key"] = key
+            ctx["_lock_streak"] = np.zeros(arr.shape[0], dtype=np.int32)
+            ctx["_lock_latched"] = np.zeros(arr.shape[0], dtype=bool)
+            return 0.0
+        streak = ctx["_lock_streak"]
+        diff = arr != entry
+        streak[diff] += 1
+        streak[~diff] = 0
+        ctx["_lock_latched"] |= streak >= self.lock_latch_hold
+        control = self._lock_probe_control(ctx.get("_lock_entry_key"))
+        if control is None:
+            return 0.0    # no matched control cached yet: never credit
+                           # an uncontrolled latch count.
+        agent_latched = ctx["_lock_latched"] & ~control
+        n = int(agent_latched.sum())
+        return min(n / float(self.lock_latch_ceiling), 1.0 - 1e-9)
+
+    def _lock_weight_factor(self, key) -> float:
+        """Multiplicative selection preference for `key`: 1.0 (the
+        legacy, invisible value) for anything the lock objective is not
+        acting on - off, unarmed, non-lock key, or a lock key with no
+        banked merit yet - and `1.0 + lock_weight * merit` (merit in
+        [0, 1), so this is a strict, bounded, monotonic increase) once
+        armed. Pure function of already-computed state - never advances
+        an RNG, never writes anything - so it is safe to call from
+        either selection arm's weight formula AND from a test with no
+        Solver at all."""
+        if not self._in_lock(key):
+            return 1.0
+        merit = self.archive.merit_of(key, 0.0)
+        return 1.0 + getattr(self, "lock_weight", 1.0) * merit
+
     def _lock_merit_for(self, key, _unused_default=None) -> float:
         """LEX-YIELD (B-O4): Laplace-smoothed generativity of `key` as a
         burst root, `(yields + 1) / (bursts + 2)`. Both counters are
@@ -7903,7 +8053,7 @@ class Solver:
                     _lps = getattr(self, "lock_pin_secs", 300.0)
                     _lb = getattr(self, "lock_band", 0)
                     _lw = getattr(self, "lock_weight", 1.0)
-                    if (_lm in ("survival", "novelty")
+                    if (_lm in ("survival", "novelty", "latch")
                             and lock_armed(_lm, self._pin_time,
                                            time.time(), _lps)):
                         # LEX-NOVELTY (B-O3) caches its merit in
@@ -8069,7 +8219,7 @@ class Solver:
             _lps = getattr(self, "lock_pin_secs", 300.0)
             _lb = getattr(self, "lock_band", 0)
             _lw = getattr(self, "lock_weight", 1.0)
-            lock_on = (_lm in ("survival", "yield", "novelty")
+            lock_on = (_lm in ("survival", "yield", "novelty", "latch")
                       and lock_armed(_lm, self._pin_time, time.time(), _lps))
             lw_max = (1.0 + _lw) if lock_on else 1.0
             wmax = count_wmax(dw, ow, gw) * lw_max
@@ -9962,6 +10112,8 @@ class Solver:
             in_lock = [c for c in band if self._in_lock(c.key)]
             line["lock_band_cells"] = len(band)
             line["lock_cells"] = len(in_lock)
+            if self.lock_mode == "latch":
+                line["lock_probe_cache"] = len(self._lock_probe_cache)
             if self.lock_mode == "yield" and in_lock:
                 merits = [self._lock_merit_for(c.key) for c in in_lock]
                 line["lock_merit_min"] = round(min(merits), 4)
@@ -10739,12 +10891,9 @@ def main() -> int:
     # seventh instance of a vacuity failure this codebase has shipped
     # (the first six are logged in MISTAKES.md), and
     # tests/test_lock_objective_roster.py fails if a dead name is added
-    # back. "latch" (B-O2, LEX-LATCH) is deliberately ABSENT here: it
-    # exists only on the unmerged branch `contra-lock-b-o2` and has no
-    # implementation on this branch. See
-    # docs/research/CONTRA_LOCK2_2026-08-27.md.
+    # back. Latch uses a paired NOOP probe at the lock entry.
     ap.add_argument("--lock-objective",
-                    choices=("off", "yield", "survival", "novelty"),
+                    choices=("off", "yield", "survival", "novelty", "latch"),
                     default="off",
                     help="Lock-objective merit function. 'yield' (B-O4) = "
                          "Laplace-smoothed burst-yield rate of a cell as "
@@ -10755,9 +10904,8 @@ def main() -> int:
                          "--lock-survival-scale; 'novelty' (B-O3) = "
                          "count-based novelty of an entry-differenced RAM "
                          "descriptor held OUTSIDE the cell key, see "
-                         "--lock-novelty-scale. Every listed name is "
-                         "implemented; 'latch' (B-O2) is not on this "
-                         "branch and is therefore not offered. DEFAULT "
+                         "--lock-novelty-scale. 'latch' (B-O2) scores persistent "
+                         "RAM changes absent from the matched NOOP control. Default "
                          "off = no RNG draw, no dict write, no selection "
                          "change.")
     ap.add_argument("--lock-pin-secs", type=float, default=300.0,
@@ -10771,6 +10919,24 @@ def main() -> int:
                     help="gx buckets below this run's own observed top-gx "
                          "(_sel_topgx) that still count as 'in the lock'. "
                          "0 = the terminal bucket only.")
+    ap.add_argument("--lock-latch-hold", type=int, default=8, metavar="K",
+                    help="Consecutive in-lock observations a byte must "
+                         "hold off its lock-entry value before it counts "
+                         "as latched (both the real lineage and the "
+                         "matched-NOOP control use this same K).")
+    ap.add_argument("--lock-latch-ceiling", type=int, default=96,
+                    metavar="L",
+                    help="Merit = min(agent-latched-byte-count / L, "
+                         "1 - 1e-9). 96 sits above the characterisation's "
+                         "measured 20-74 irreversible agent-latched bytes "
+                         "per wall state, so a single state cannot "
+                         "saturate merit to 1.0.")
+    ap.add_argument("--lock-probe-steps", type=int, default=128,
+                    metavar="N",
+                    help="Length of the paired NOOP continuation run on "
+                         "the private probe emulator to build each "
+                         "cell's matched control (cached once per cell, "
+                         "never the search pool).")
     ap.add_argument("--lock-weight", type=float, default=4.0, metavar="W",
                     help="Ceiling multiplier for the lock merit's boost in "
                          "the count arm's rejection sampling (Wmax scales "

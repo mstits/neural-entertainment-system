@@ -19,7 +19,7 @@ probes below ask what the solver actually does:
      RNG, and lands on the identical cells, so it is caught here.
   P2 (observation) — an armed burst loop leaves a merit footprint that
      an `off` run does not: either `archive._merit` (the per-observation
-     modes, B-O1 survival / B-O3 novelty, which record merit through
+     modes, B-O1 survival / B-O2 latch / B-O3 novelty, which record merit through
      `GoExploreArchive.record(merit=...)`) or `_lock_bursts` (the
      per-key mode, B-O4 yield, whose counters `_assign()` keeps). A name
      with no branch writes neither.
@@ -92,7 +92,7 @@ TOPGX = 11          # matches _burst_cells()' gx range
 # CLASS — a reimplemented _in_lock would let this probe pass on a solver
 # whose real one is broken.
 _LOCK_METHODS = ("_in_lock", "_lock_armed", "_lock_merit_for",
-                 "_lock_novelty_merit", "_lock_moved_addrs")
+                 "_lock_novelty_merit", "_lock_moved_addrs", "_lock_latch_merit")
 
 
 def _bind_lock_methods(f):
@@ -169,6 +169,9 @@ def _merit_footprint(mode: str) -> tuple:
     f._lock_moved_cache = None
     f._lock_desc_hist = {}
     f._lock_desc_total = 0
+    f.lock_latch_hold = 2
+    f.lock_latch_ceiling = 96
+    f._lock_probe_control = lambda key: np.zeros(ib.RAM_SIZE, dtype=bool)
     _bind_lock_methods(f)
     _run_bursts(f, 120, burst_len=10)
     return (len(getattr(f.archive, "_merit", {}) or {}),
@@ -198,13 +201,8 @@ def test_the_cli_default_is_off_and_off_is_declared(monkeypatch):
     assert "off" in decl["choices"]
 
 
-def test_latch_is_not_offered_on_this_branch(monkeypatch):
-    # B-O2's LEX-LATCH lives only on the unmerged branch
-    # `contra-lock-b-o2`. Offering the name here without the
-    # implementation is the exact defect this file was written for; if
-    # that branch merges, the name comes back WITH its dispatch and the
-    # roster test below is what proves it live.
-    assert "latch" not in _declared_lock_objective(monkeypatch)["choices"]
+def test_latch_is_offered(monkeypatch):
+    assert "latch" in _declared_lock_objective(monkeypatch)["choices"]
 
 
 def test_every_declared_lock_objective_actually_dispatches(monkeypatch):
@@ -236,7 +234,7 @@ def test_the_roster_probe_reports_a_fabricated_name_inert():
     assert r["on_footprint"] == r["off_footprint"] == (0, 0)
 
 
-@pytest.mark.parametrize("mode", ["yield", "survival", "novelty"])
+@pytest.mark.parametrize("mode", ["yield", "survival", "novelty", "latch"])
 def test_each_shipped_objective_is_live_on_both_halves(mode, monkeypatch):
     # The per-mode statement, so a regression names the mode it broke
     # rather than failing the aggregate. Skips rather than fails if a
