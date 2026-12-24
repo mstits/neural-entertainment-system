@@ -42,6 +42,39 @@ original 1985 console is referred to by its full name to disambiguate.
 
 ## Where it stands today
 
+### Apple Silicon research and branch audit
+
+The [Zelda pixel pilot](docs/receipts/zelda_pixel_pilot/README.md) compares
+a single image with four successive frames on the M4 Max. On a separate
+route the networks matched 16.73% and 14.84% of demonstrated actions,
+respectively. The experiment measures imitation on two exploratory routes.
+Game completion and generalization to new starts remain open.
+The same report covers emulator scaling, MLX versus MPS, and five local
+vision-model decisions through llama.cpp.
+
+At `faa4d47`, the release build and 639-input replay passed. The focused
+room, solver, Zelda and replay suites passed 791 tests with three skips.
+Rerunning the packaged pilot reproduced all six accuracy results.
+
+GitHub advertised only `main` during the audit. The original local refs
+retain their pre-rewrite history. Each original tip has the same Git tree
+as its corresponding mstits commit in the integration history. The
+different commit IDs explain why Git can still list the old refs under
+`git branch --no-merged`. Keep new work based on the integrated history.
+
+| Local branch | Original tip | Equivalent tip | Merge into main |
+| --- | --- | --- | --- |
+| `contra-lock-b-o2` | `ec21587` | `7ba77e0` | `778424c` |
+| `league-integration` | `663b636` | `7989d6a` | `eb69a15` |
+| `park/archive-tier-2026-09-03` | `4eae05d` | `42876eb` | `ac14241` |
+| `wip/onboarding-gate-2026-08-26` | `f8a0a0b` | `f830a98` | `1051117` |
+| `ws2-t1-arming` | `f9d3b5d` | `cfc8ed3` | `eb69a15` |
+| `ws3-show-stream` | `c66a352` | `c6e6cd3` | `eb69a15` |
+
+To check a pair where both histories are available, run
+`git diff --exit-code ec21587 7ba77e0` and
+`git merge-base --is-ancestor 7ba77e0 main`. Both should exit zero.
+
 ### Integration status, 2026-12-23
 
 The macOS release build passes. The six local branches are integrated.

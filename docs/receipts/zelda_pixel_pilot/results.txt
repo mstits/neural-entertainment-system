@@ -1,0 +1,7 @@
+638 795 200 repeat [74.84, 0.0] majority [1.26, 2.0]
+0 static fit seconds 2.81 training 57.68 test [15.72, 9.5] ms 0.846
+0 motion fit seconds 1.42 training 60.19 test [14.59, 8.5] ms 0.67
+1 static fit seconds 1.47 training 69.44 test [16.48, 10.5] ms 0.598
+1 motion fit seconds 1.4 training 67.71 test [14.34, 9.0] ms 0.598
+2 static fit seconds 1.51 training 62.23 test [17.99, 10.5] ms 0.562
+2 motion fit seconds 1.48 training 64.58 test [15.6, 8.5] ms 0.796
