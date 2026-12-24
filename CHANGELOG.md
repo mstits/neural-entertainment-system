@@ -10,6 +10,20 @@ System). The original Nintendo Entertainment System hardware is named in full.
 
 ## [Unreleased]
 
+### Solver and show integration
+
+- Go-Explore now compresses older cell states in memory. Optional disk
+  spill checks that an external volume is mounted before writing.
+- The latch objective compares persistent RAM changes against a no-input
+  control. It participates in both frontier and count-based selection.
+- Added a resumable show scheduler, overlay validation, watchdog events,
+  and detector corpus tooling. The scheduler includes a self-check.
+- The backward curriculum and odometer smoke tests can boot a temporary
+  entrance from a local ROM. Historical model verification still requires
+  the original weights.
+
+See [Solver storage and diagnostics](docs/solver_storage_and_diagnostics.md).
+
 ### Stability + hardware-utilization hardening (2026-08-05)
 
 A three-pass adversarial review (project health, Apple-Silicon hardware

@@ -1,5 +1,11 @@
 # The Contra gx-3072 lock, campaign 2 — the two open branches, closed
 
+> **Integration update.** The current solver supports `--lock-objective latch`.
+> The branch status and CLI rejection described below refer to the original
+> experiment. The later merge preserved the measured result of 3072.
+> See [current usage](../solver_storage_and_diagnostics.md#lock-objectives).
+
+
 **Date:** 2026-08-27
 **Ledger: EXHIBITION, without exception.** Every number below is Go-Explore
 search output or instrument measurement. No policy was trained for this game

@@ -838,6 +838,13 @@ itself; these are the ones worth knowing:
 | `make build` / `make build-pgo` / `make build-pgo-apply` | Release build / full 3-stage PGO (~3 min) / reapply the cached profile (~15 s). |
 | `make bench` `bench-hot` `bench-scaling` `bench-phases` `bench-all` | Micro-benches, hot-path breakdown, worker-count sweep, CPU-vs-PPU split. Thermal-sensitive: run on a cool machine. |
 
+### Solver storage and diagnostics
+
+Go-Explore keeps the most recent 4,096 newly stored states in memory as
+raw bytes and compresses older states in memory. Disk spill is opt-in.
+See [Solver storage and diagnostics](docs/solver_storage_and_diagnostics.md)
+for archive settings, lock objectives, and a two-segment show self-check.
+
 ## Train a game
 
 The end-to-end loop is: **supply a ROM → capture a start state → train → eval →
