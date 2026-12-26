@@ -1,5 +1,7 @@
 # Audio Implementation Guide
 
+> For the active mixer and mapper audio see [Emulator audio](../audio/README.md).
+
 > **⚠ HISTORICAL: PRE-RUST-MIGRATION.**
 >
 > This document describes the old nes-py + chiptune synth + NSF

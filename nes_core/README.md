@@ -1,69 +1,57 @@
 # nes_core
 
-Purpose-built NES emulator core for RL training. Replaces both `nes-py`
-(C++ LaiNES, no APU, fast) and `nesrs` (tetanes-core wrapper, has APU
-but 2.5× slower) with one core: real APU audio at training speed.
+The in-tree Rust NES emulator supplies the console, parallel worker pool,
+save states, reward functions and audio mixer. Python imports the PyO3
+extension as `nes_core`. The [architecture guide](../docs/ARCHITECTURE.md)
+maps the implementation to the training, search and replay paths.
 
-See `../docs/proposals/full_rust_refactor.md` for the design and
-`KNOWN_ISSUES.md` for the in-progress punch list.
+## Build and inspect
 
-## Build
+Run these commands from the **repository root** after
+[macOS setup](../README.md#quickstart). Rebuild the extension whenever
+Rust changes. A standalone Cargo build does not install the Python wheel.
 
-Pure Rust:
-```
-cargo build --release
-cargo test --release
-cargo run --release --example boot_zelda -- ../roms/zelda.nes
-```
-
-Python wheel (via maturin, in the project's `.venv`):
-```
-../.venv/bin/maturin develop --release
+```sh
+make build
+make extension-fresh-check
+.venv/bin/python -c 'import nes_core as n; print(n.supported_mappers()); print(n.reward_ids())'
 ```
 
-After `maturin develop`, the Python module is importable as
-`import nes_core`. The exposed class is `NESEnvironment`, drop-in for
-`src.emulation.nes_environment.NESEnvironment`.
+The release build enables `python,asm_cpu`. The Rust interpreter is the
+reference path. On AArch64 the assembly implementation accelerates CPU
+execution. For Rust-only work run `cargo build --release` in `nes_core/`.
+When a build appears stale, check the active virtual environment and
+extension freshness before interpreting new results.
 
-> **Maturin install gotcha.** `maturin develop --release` does NOT
-> reliably overwrite `.venv/lib/python3.11/site-packages/nes_core/nes_core.abi3.so`
-> on every build — it sometimes leaves a stale binary behind. After a
-> code change, copy the freshly built dylib into place explicitly:
->
-> ```
-> cp nes_core/target/release/libnes_core.dylib \
->    .venv/lib/python3.11/site-packages/nes_core/nes_core.abi3.so
-> codesign --force --sign - .venv/lib/python3.11/site-packages/nes_core/nes_core.abi3.so
-> ```
->
-> The `codesign` step is required on macOS 26+ (Sequoia/Tahoe), which
-> kills loads of unsigned dylibs with `EXC_BAD_ACCESS (Code Signature
-> Invalid)`.
+## Python interface
 
-## Diagnostic APIs
+| API | Use |
+| --- | --- |
+| `NESEnvironment(rom_path, frame_skip=4)` | One console. `step(mask)` returns an RGB frame and a completion flag. |
+| `get_frame()` | Read a 240 by 256 by 3 RGB array without advancing time. |
+| `save_state()` and `load_state(blob)` | Snapshot and restore a compatible machine state. |
+| `Pool(rom_path=path, num_workers=n, frame_skip=4)` | One worker per instance for batched simulation. |
+| `Pool.step_all(masks)` | One four-field tuple per worker. See [pool data flow](../docs/ARCHITECTURE.md#data-flow-for-a-pool-step). |
+| `cpu_state()`, `get_ram(addr)`, `get_ram_range(start, end)` | Single-environment diagnostics. The pixel-only controller consumes none of these. |
 
-`NESEnvironment` exposes a few read-only debug methods used by the
-parity / playability harnesses and by the GUI's pre-trap auto-capture:
+Snapshots use a versioned prefix and a serialized body. The
+[serializer](src/serialize/mod.rs) supports older layouts. Some historic
+start files contain button sequences. See [loader behavior](SECURITY.md)
+before migrating files. For reproducible experiments retain source hashes,
+controller cadence and expected events. Serialized byte length can change.
 
-- `cpu_state() -> (pc, a, x, y, sp, flags, nmi_pended)` — full 6502
-  register dump. `flags` uses the canonical `NV.BDIZC` byte layout.
-- `get_ram(addr) -> u8` and `get_ram_range(start, end) -> np.ndarray` —
-  peek 2 KB CPU RAM without side effects.
-- `get_frame() -> np.ndarray` — render the current PPU frame buffer
-  to an RGB `(240, 256, 3)` array, no step.
-- `save_state() -> bytes` and `load_state(blob)` — `NCST\x01`-prefixed
-  bincode snapshot of CPU + RAM + PPU + APU + mapper + cartridge
-  state.
+## Validate
 
-## Validation tests
-
-```
-cargo test --release --test nestest_validation        # 8991-instruction CPU spec gate
-cargo test --release --test opcode_cycle_audit        # 56 opcodes vs LaiNES timing
-cargo test --release --test nes20_prg_ram_sizing      # NES 2.0 byte 10 nibble parsing
-cargo test --release --test zelda_real_rom            # NES 2.0 zelda.nes integration
-cargo test --release --test skip_render_parity        # frame-skip vs full-render
+```sh
+(cd nes_core && cargo test --features asm_cpu --test nestest_validation)
+(cd nes_core && cargo test --test nes20_prg_ram_sizing)
+make pool-test
+make parity
 ```
 
-The full pyramid (Rust + Python) is documented in
-`../docs/ARCHITECTURE.md#validation-harnesses`.
+The CPU trace is included. Some parity and mapper tests need local games
+or reference software. Use the [current issues](KNOWN_ISSUES.md),
+[security notes](SECURITY.md) and [validation guide](../docs/README.md#validation)
+to interpret failures. The mapper registry measures implemented IDs.
+The [boot census](../docs/receipts/rom_census/axrom_recheck_2026-12-23.md)
+measures framebuffer motion, a separate property.

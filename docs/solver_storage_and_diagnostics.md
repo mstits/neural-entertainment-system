@@ -62,3 +62,54 @@ Reference verification needs the original evaluation receipts and model
 weights. Use `.venv/bin/python -m pytest tests/test_interference_falsifier.py -rs`
 to list unavailable inputs. When the checkpoint directory is present, a
 missing file or mismatched checksum fails verification.
+
+## Room exploration
+
+The [continuous Zelda example](receipts/zelda_adventure/README.md#repeat-the-search)
+starts from an equipped overworld save. The solver may restore archive
+cells during search. It does not load the live navigation CNN.
+
+```mermaid
+flowchart TD
+    Draw["Selection draw"] --> Deep{"Deep draw?"}
+    Deep -->|yes| Mode{"Room exits enabled?"}
+    Mode -->|yes| Exit["Least-tried unconfirmed side"]
+    Mode -->|no| Band["Linear frontier band"]
+    Deep -->|no| Other["Other enabled selectors"]
+    Exit -->|no eligible cell| Other
+    Band -->|no eligible cell| Other
+    Exit -->|selected| Burst["Restore and explore"]
+    Band -->|selected| Burst
+    Other --> Burst
+```
+
+The opt-in flag `--room-exits` requires a room fingerprint profile,
+ordinal bytes in `room_sig` and positive `--room-bias` and `--deep-bias`.
+A room side is eligible when the cached boundary has cells but no
+confirmed outgoing edge in that direction. The selector chooses among
+least-tried sides, breaks ties randomly, and prefers a less frequently
+selected cell among three samples. Barren-cell filtering still applies.
+The macro scheduler may then hold a direction near that side.
+
+| Progress field | Interpretation |
+| --- | --- |
+| `sel_deep` | Size of the linear candidate set at the last cache refresh. Older builds could report a spurious zero. |
+| `exit_picks` | Selections by the new arm in this process. |
+| `sides_tried` | Distinct room and direction pairs selected by that arm. |
+| `router_picks` | Selections by the existing room router. |
+| `route_macros_injected` | Directional macros actually injected on routed bursts. |
+| `rooms` | Interned fingerprints across search branches. Multiple fingerprints may represent one location. |
+
+The adventure profile has `level_key: []` and `no_clear_predicate`.
+Its zero solutions field carries no evidence about the ending. To check
+a selected route, replay its actual button masks, including the initial
+neutral step, from the declared save.
+
+## When progress stalls
+
+Inspect the run's `progress.jsonl` alongside its active flags. Use
+`make diagnose RUN=runs/your_run` or `make diagnose BUNDLE=path/to/bundle`
+to prepare a diagnostic brief. A brief needs interpretation. Compare
+changes under equal budgets and report coverage separately from clears.
+The [FORGE specification](proposals/FORGE_SPEC_2026-09-01.md) and
+[claims policy](../CLAIMS.md) describe how proposed mechanisms are evaluated.

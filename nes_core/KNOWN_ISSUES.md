@@ -4,9 +4,21 @@ History-of-bugs format: open issues at top, closed issues kept below
 with the commit hash + date so the next investigator can grep instead
 of re-discovering.
 
-**No open issues.** All 794 tested ROMs in the local library boot.
-The single ROM previously failing `Cartridge::load` (`Yoshi (USA).nes`)
-is a truncated dump, not an emulator bug. See the CLOSED entry below.
+## Current limits
+
+The [December mapper 7 recheck](../docs/receipts/rom_census/axrom_recheck_2026-12-23.md)
+records motion for **790 of 796** library images. All 32 mapper 7 images
+moved after the bus conflict fix. Five other titles remained static and
+one dump was truncated. See the [full scan](../docs/receipts/rom_census/full_census_2026-09-08.md)
+for the underlying library. A startup motion check says nothing about
+later gameplay. The separate single-frame check still flags dim screens.
+
+The PPU defaults to `BatchedRenderMode::Off`. Replacement rendering can
+diverge on palette updates. See [the mode definitions](src/ppu.rs).
+Use the reference path when comparing visual milestones.
+
+The entries below describe historical investigations. Their totals and
+timings apply to the builds named there.
 
 ## CLOSED
 

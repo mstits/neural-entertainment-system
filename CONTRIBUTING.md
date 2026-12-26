@@ -8,12 +8,12 @@ algorithms, anything.
 
 ## Setup
 
-Targets macOS on Apple Silicon. Other targets compile but aren't the primary
-focus.
+macOS on Apple Silicon is the build-verified target. Start with the
+[runbook](docs/README.md) and [architecture guide](docs/ARCHITECTURE.md).
 
 ```bash
-git clone <your-fork-url>
-cd macos-emulation-and-training
+git clone https://github.com/mstits/neural-entertainment-system.git
+cd neural-entertainment-system
 bash scripts/install_macos.sh  # creates .venv, builds the Rust wheel
 source .venv/bin/activate
 ```
@@ -108,11 +108,26 @@ already have diagnosis notes.
 
 ## Adding a reward function
 
-1. Implement in `nes_core/src/rewards.rs` (look at `MarioReward`, where
-   `visited_x_max` is a useful pattern for any "reach the end" task).
-2. Add a unit test under `#[cfg(test)] mod tests`.
-3. Wire into the `Reward` enum + `build_reward` factory.
-4. Add a `configs/<game>.yaml` profile with the RAM map and weights.
+1. Start with `reward_id: generic` when an event has no reliable detector.
+   Record provenance for any measured game features. Follow the
+   [claims policy](CLAIMS.md) and existing quarantine checks.
+2. Wire a new reward into [the Rust registry](nes_core/src/rewards.rs),
+   its tests and `WIN_WITNESS_LEDGER`. Mark the event unwitnessed until
+   a replay and an observable event establish what it means.
+3. Use an explicit profile `reward_id`. Check `make purity-check` and
+   `make provenance-check`. Keep shaping and verified completion separate.
+
+## Updating documentation and diagrams
+
+- Update [the overview](README.md), [operator guide](docs/README.md),
+  [component diagrams](docs/ARCHITECTURE.md) and [release notes](CHANGELOG.md)
+  together when public behavior changes.
+- Give new results a tracked receipt with inputs, seeds, denominators,
+  limitations and a verification command. Preserve dated evidence and link
+  corrections forward. Exclude private paths, games and local checkpoints.
+- Render Mermaid in a Markdown preview before publishing. Check for clipped
+  labels and unreadable wide graphs. Run the README tests in
+  [validation](docs/README.md#validation).
 
 ## Pull requests
 

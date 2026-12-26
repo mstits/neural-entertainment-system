@@ -1,5 +1,7 @@
 # Project: Rust-Native NES Core (`nesrs-py`)
 
+> For the shipping core see [nes_core](../nes_core/README.md) and [architecture](ARCHITECTURE.md).
+
 > **⚠ HISTORICAL: PRE-MIGRATION COMPARISON DOCUMENT.**
 >
 > This document compared `nes-py` vs `nesrs` (tetanes-core) during

@@ -1,23 +1,31 @@
-# Audio
+# Emulator audio
 
-Each directory here is `<game_name>/` — matching the profile's `name:` field
-lowercased. Three tiers of audio sources, checked in order:
+The emulator generates audio from the running game. The desktop app does
+not need a directory of songs, external playback files or a separate
+music library. The [pre-migration design](../docs/AUDIO_IMPLEMENTATION.md)
+describes an earlier system.
 
-1. **NSF (authentic NES APU)** — drop `<game>/<game>.nsf` and we'll play it
-   through libgme, the reference NES sound-chip emulator. This is literally
-   the same synthesis a real console produces.
+```mermaid
+flowchart TD
+    APU["Pulse, triangle, noise and DMC"] --> PCM["Emulator samples"]
+    Cart["Mapper expansion audio"] --> PCM
+    PCM --> Ring["Per-instance buffers"]
+    Ring --> Mixer["Resample and mix"]
+    GUI["Mode, volume and intensity"] --> Mixer
+    Mixer --> Output["cpal stereo output"]
+```
 
-   * `brew install game-music-emu` is required.
-   * Song-ID → track mapping defaults to `song_id % track_count`. Override
-     per-game via `<game>/tracks.map` with lines like `5 12  # overworld`.
+- [APU](../nes_core/src/apu.rs) handles the console channels. The
+  [mapper modules](../nes_core/src/mapper/) include MMC5, VRC6, Namco 163,
+  Sunsoft 5B and VRC7 audio. The [design record](../docs/design/expansion_audio_2026-12-18.md)
+  describes the expansion work.
+- The [Rust mixer](../nes_core/src/audio.rs) resamples input, buffers
+  separate emulator instances and handles underruns. Its five-channel
+  pan matrix applies when separate channel streams are available.
+- The [Python wrapper](../src/audio/ram_music.py) controls the mixer
+  and forwards PCM. Start with `make gui` from the project root to test
+  interactive playback. The [GUI checklist](../tests/GUI_CHECKLIST.md)
+  covers manual controls.
 
-2. **Pre-rendered files** — `<game>/<song_id>.ogg` (or `.wav` / `.mp3` /
-   `.flac`). Used when NSF isn't present. Song-ID literally names the file.
-
-3. **Procedural synth** — deterministic-per-song-ID fallback. Different
-   songs sound different, but nothing sounds like the actual game. This
-   is just so something plays when neither of the above is set up.
-
-The mixer watches each game's "current song" RAM byte (see
-`src/audio/ram_music.py`'s `SONG_ADDRESSES`) and swaps the active track
-whenever it changes.
+The headless Zelda controllers observe playfield pixels. Audio is absent
+from their input and from the visual milestone checks.

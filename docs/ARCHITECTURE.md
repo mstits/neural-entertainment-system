@@ -1,40 +1,109 @@
 # Architecture
 
-A deeper dive into how the training lab fits together. For the short version,
-see the top-level `README.md`. For the roadmap to public release, see
-`docs/proposals/unified_rust_plan_v3.md`.
+[Project status](../README.md) · [Runbook](README.md) · [Search](#search-and-replay) · [Zelda](#zelda-pixel-control) · [Training](#training-side) · [Validation](#validation-harnesses)
 
 ## Overview
 
-This repository pairs a hand-written Rust NES emulator (`nes_core`) with a
-PyTorch + PyQt6 training framework. The emulator runs N instances in-process
-under a rayon worker pool; the trainer runs PPO + GAE on top of a genetic
-algorithm, with optional behavior cloning warm starts. Everything per-step
-lives on the Rust side behind a single PyO3 call.
+The same emulator supports three different feedback loops. A search worker
+can restore an archived snapshot. A PPO worker collects experience for a
+shared policy. A Zelda navigation trial runs one continuous trajectory
+after setup. Each loop has its own evaluation contract.
+
+```mermaid
+flowchart TD
+    Python["Python entry points"] --> Batch["Search and RL"]
+    Python --> Single["Pixel study and tape replay"]
+    Batch --> Pool["nes_core.Pool"]
+    Single --> Env["nes_core.NESEnvironment"]
+    Pool --> Core["Rust console instances"]
+    Env --> Core
+    Core --> Video["PPU frames"]
+    Core --> Sound["APU and expansion audio"]
+    Core --> Saves["Versioned snapshots"]
+```
 
 ## Language boundary
 
-Python owns what is slow-moving or user-facing:
+Rust executes the console, manages the Rayon pool, provides optional
+frame preprocessing and implements reward functions. Python selects
+actions, manages search and training, invokes reward computation, records
+evidence and drives PyQt6. The compiled interface is in
+[python.rs](../nes_core/src/python.rs) and [pool.rs](../nes_core/src/pool.rs).
 
-- PyTorch MPS inference and training (policy network, PPO updates, GA
-  operators on `state_dict`s).
-- PyQt6 GUI (ROM picker, training grid, metrics, reward tuning, replay).
-- Checkpoint I/O, metrics JSONL, configuration YAML parsing.
-- Narrator caption templates and depth memo persistence (`*.jsonl`).
+| Caller | Interface | Data available |
+| --- | --- | --- |
+| Search | Pool, save and load operations | Controller masks, emulator observations, profile-specific features and archived states |
+| PPO | [RustPool adapter](../src/emulation/rust_pool_adapter.py) | Step results, image or tile stack, reward and termination signals |
+| Zelda live | Individual environments run from a thread pool | The model receives playfield pixels. The referee observes frames separately. |
+| Replay | Individual environment or verifier-specific harness | Recorded inputs, declared initial conditions, event checks or endpoint hashes |
 
-Rust owns what runs every step:
+## Search and replay
 
-- 6502 CPU, PPU, APU, mappers, mirroring, DMA.
-- Reward functions (byte-exact ports of the original Python rewards).
-- Frame preprocess (XRGB → gray → 84×84 → fp16) via NEON SIMD.
-- Worker pool (rayon par_iter, zero IPC).
-- Audio mixer (cpal stereo, 5-channel pan matrix, per-channel resampler).
-- Depth tracker and narrator hot logic (RAM-delta detection).
-- Versioned save state (`NCST\x01` magic, versioned bincode envelope).
+[Go-Explore](../scripts/go_explore_solve.py) maintains controller histories
+and an archive of discretized cells. It can branch from a previous state.
+A single winning tape contains one path through that search.
 
-The split is deliberate: anything in the inner loop is Rust, anything in
-the outer loop or the UI is Python. The PyO3 boundary is crossed once per
-trainer step via `pool.step_all(actions)`.
+```mermaid
+flowchart TD
+    Root["Declared start"] --> Archive["Cells and input histories"]
+    Archive --> Choose["Choose a cell or room boundary"]
+    Choose --> Restore["Restore on a worker"]
+    Restore --> Burst["Explore a controller burst"]
+    Burst --> Observe["Measure progress and transitions"]
+    Observe -->|new or improved cell| Archive
+    Observe -->|candidate route| Replay["Replay from the declared start"]
+    Replay --> Proof["Check the recorded events"]
+```
+
+The ordinary deep selector favors forward progress. With `--room-exits`,
+deep draws target least-attempted room sides with no confirmed outgoing
+edge in that direction. Fingerprints, two room ordinal bytes and positive
+room and deep biases are required. A side can be a wall. Attempts are
+process-local. The [Zelda profile](../configs/zelda_adventure.yaml)
+allows return trips and has no validated ending predicate. Fingerprints
+across branches are coverage observations, not a count of rooms on a
+single route. See [archive and telemetry options](solver_storage_and_diagnostics.md).
+
+## Zelda pixel control
+
+The [navigation experiment](../scripts/zelda_live_ablation.py) trains
+independently of PPO and Go-Explore. A visual teacher steers from 36
+offsets. Successful demonstrations supply direction labels. The CNN
+takes 64 by 44 playfield inputs, with three convolutions, a 96-unit
+hidden layer and four action logits. One variant adds a 96-unit GRU.
+
+```mermaid
+flowchart TD
+    Starts["Training starts"] --> Teacher["Scripted pixel teacher"]
+    Teacher --> Data["Successful frame and direction pairs"]
+    Data --> Train["Supervised fitting on MPS"]
+    Train --> Model["Frozen policy on CPU"]
+    Held["Held-out starts"] --> Frame["Live playfield"]
+    Frame --> Model
+    Model --> Action["Greedy D-pad selection"]
+    Action --> Override{"Push active?"}
+    Override -->|yes| Forced["Force left or right"]
+    Forced --> Step["Advance four frames"]
+    Override -->|no| Step
+    Step --> Frame
+    Step --> Judge["Read-only milestone referee"]
+    Step --> Log["Record applied controller masks"]
+```
+
+A trial begins from the same equipped overworld save with a different
+setup sequence. The policy sees neither the offsets nor the referee.
+The push replaces decisions 9 through 13. The visual referee confirms
+the northern screen and then the eastern screen on three successive
+observations each. The [replay checker](../scripts/verify_zelda_live.py)
+recomputes milestone indices from actual inputs and compares RGB error.
+A replay proves the trajectory, while the [study protocol](receipts/zelda_live/README.md)
+documents how the inputs were generated.
+
+The selected mask looks for a red-channel value of 184. The follow-up
+keeps colors present in every training start but absent from all fixed
+pixels. Both add a channel to RGB. Background subtraction uses an average
+of demonstration starts. The other variants use RGB, one grayscale image
+or four grayscale images. None of the network inputs contain RAM.
 
 ## Emulator core — module layout
 
@@ -44,7 +113,7 @@ trainer step via `pool.step_all(actions)`.
 - `cpu.rs` — pure-Rust 6502 interpreter. Per-cycle dispatch via
   `Instruction.cycles: &[CycleFn]`. Validated byte-exact (registers + CYC) by
   nestest and the Mesen-oracle lockstep; the full public blargg CPU suite is
-  not yet run end-to-end as a gate (see README *Accuracy status*). Runs on
+  not yet run end-to-end as a gate (see [validation](#validation-harnesses)). Runs on
   every target; the authoritative reference for the ASM path.
 - `cpu_asm.rs` + `cpu_asm.s` — AArch64 assembly core gated on
   `#[cfg(all(target_arch = "aarch64", feature = "asm_cpu"))]`. 151 official
@@ -55,10 +124,10 @@ trainer step via `pool.step_all(actions)`.
 - `ppu.rs` — PPU state machine and per-pixel renderer. Supports a
   `skip_render` fast path used on non-display frames (e.g. 15 of 16 when
   `frame_skip=16`).
-- `ppu_neon.rs` — batched NEON renderer. Currently gated behind
-  `BatchedRenderMode` (Off by default) pending the v3 invalidation-tracking
-  fix. When Replace mode lands, mid-scanline PPU state changes will fall
-  back to per-pixel for the dirty scanline only.
+- `ppu_neon.rs` implements batched rendering. The PPU supports `Off` (default),
+  `Verify` and `Replace` modes. See [the implementation](../nes_core/src/ppu.rs)
+  for invalidation and fallback conditions.
+
 - `metal_render.rs` — Metal compute shim behind the `metal` feature.
   Measured 10x slower than CPU for per-frame palette expansion because of
   kernel-launch overhead; kept as a stub for future batched use.
@@ -89,29 +158,22 @@ trainer step via `pool.step_all(actions)`.
   includes a `set_cpu_cycle(u64)` hook (default no-op) called from
   `Nes::tick` once per CPU cycle. Mappers that need cycle-precise
   quirks (currently MMC1's RMW consecutive-write filter) read it.
-- `mapper/mapper0.rs` … `mapper/mapper85.rs` — per-mapper state and bank
+- `mapper/` contains per-mapper state and bank
   switching. MMC5 audio split into `mmc5_audio.rs`. VRC2/VRC4 share
   `vrc24.rs`; VRC6 + VRC6 audio split into `vrc6.rs` + `vrc6_audio.rs`.
   MMC1 (`mapper1.rs`) implements the consecutive-write filter:
   `INC $FFFF` and other RMW opcodes do dummy-write + real-write on
   back-to-back CPU cycles; real MMC1 hardware ignores the second
-  write, and we now match that. Expansion-audio chip modules follow the same
-  split (`mmc5_audio.rs`, `vrc6_audio.rs`): `n163_audio.rs` (Namco 163) has
-  landed, and the Sunsoft-5B (`sunsoft5b.rs`) and VRC7 (`vrc7_audio.rs`)
-  modules are in flight behind the design doc
-  `docs/design/expansion_audio_2026-12-18.md`.
+  write, and the core follows that rule. Expansion audio modules include
+  MMC5, VRC6, Namco 163, Sunsoft 5B and VRC7. See [audio](#audio).
 
 ### Pool, FFI, preprocess
-- `pool.rs` — rayon worker pool. Holds `Vec<UnsafeCell<Worker>>` behind a
-  `Sync` wrapper so `par_iter_mut` can run N workers concurrently with
-  per-index exclusivity. `catch_unwind` per worker isolates panics;
-  `pool.set_panic_isolation(False)` turns isolation off for production
-  hot paths where a panic should fail loud.
-- `python.rs` — PyO3 bindings. Zero-copy in: `PyReadonlyArray1<'py, i32>`
-  for actions. Zero-copy out: numpy f16 arrays for observations.
-- `preprocess.rs` — NEON XRGB → gray → 84×84 area resize → f16. Baked
-  `/255.0` into the fp16 conversion so the trainer can skip the
-  CPU→MPS normalize kernel.
+- `pool.rs` dispatches worker steps in parallel. Optional panic isolation
+  marks the affected worker dead and drains thread-local assembly state.
+- `python.rs` exposes the individual emulator and registers the bindings.
+- `preprocess.rs` provides an 84 by 84 grayscale path. The pool can
+  return bytes, packed half precision or a sentinel for skipped processing.
+
 - `sink.rs` + `sink/` — frame + audio sink abstractions so the GUI can hand
   in a callback and receive frames without copying through Python.
 
@@ -129,78 +191,62 @@ trainer step via `pool.step_all(actions)`.
   applied at the bus read layer.
 
 ### Training-side helpers (still in Rust)
-- `rewards.rs` — per-game reward functions for 16 games (Mario, Zelda, Contra,
-  Mega Man, Castlevania, Metroid, Tetris, Bubble Bobble, Punch-Out, Kung Fu,
-  Gradius, Excitebike, Ghosts'n Goblins, DuckTales, Kid Icarus, Double Dragon),
-  each with dense shaping + a real `episode_success()` win predicate over
-  RAM validated live against the emulator; a `GenericReward` fallback covers
-  any other ROM. Dispatch via `build_reward` on the profile's declared
-  `reward_id` only (never its display name -- the substring dispatch on
-  the name handed Zelda's win predicate to any 'Zelda'-titled profile,
-  so it was removed; `build_reward_function(profile)` is the PyO3
-  factory over the same dispatch).
+- [rewards.rs](../nes_core/src/rewards.rs) defines the reward registry
+  and `WIN_WITNESS_LEDGER`. The registry includes 16 game IDs plus
+  `generic`. The witness status is a separate property.
+
 - `narrator.rs` — RAM-delta event detection (first dungeon entry,
   triforce pickup, depth record, etc.).
 - `depth_tracker.rs` — per-genome deepest-RAM-key record for
   curriculum auto-promotion.
 
-## Data flow — one `pool.step_all` call
+## Data flow for a pool step
 
 ```mermaid
 sequenceDiagram
-    participant Trainer as Python Trainer
-    participant PyO3 as PyO3 binding
-    participant Pool as Rust Pool (rayon)
-    participant Worker as Worker i
-    participant Torch as PyTorch MPS
-
-    Trainer->>Trainer: stack frames -> obs (numpy)
-    Trainer->>Torch: forward(obs) -> logits
-    Torch-->>Trainer: sampled actions (i32 array)
-    Trainer->>PyO3: pool.step_all(actions)
-    PyO3->>Pool: release GIL, par_iter_mut workers
-    par workers in parallel
-        Pool->>Worker: step(action_i, frame_skip)
-        Worker->>Worker: CPU -> PPU -> APU tick loop
-        Worker->>Worker: preprocess frame -> f16 84x84
-        Worker->>Worker: reward fn dispatch
-        Worker->>Worker: narrator + depth update
-    end
-    Pool-->>PyO3: frames[N], f16_obs[N], ram[N], rewards[N], done[N]
-    PyO3->>PyO3: reacquire GIL, wrap as numpy views
-    PyO3-->>Trainer: tuple of numpy arrays
-    Trainer->>Trainer: append to trajectory, loop
+    participant T as Trainer
+    participant A as Adapter
+    participant P as Rust pool
+    participant W as Workers
+    T->>A: Controller masks
+    A->>P: step_all
+    P->>W: Release GIL and dispatch
+    W-->>P: Render and collect state
+    P-->>A: One tuple per worker
+    A-->>T: StepResult objects
+    T->>T: Compute rewards and append rollout
 ```
 
-Per the post-PGO hot-path baseline on 16 workers at `fs=16`:
-- `pool.step_all` is ~84% of wall-time.
-- PyTorch MPS forward is ~10%.
-- Everything else (reward dispatch, narrator, depth, numpy wrap) is under 1%.
+The native pool accepts a one-dimensional uint8 array or a sequence of
+integer masks. The [result builder](../nes_core/src/pool.rs) returns
+`(rgb, preprocessed, ram, done)` per worker. With RGB disabled the frame
+is a 1 by 1 placeholder. Skipped preprocessing produces an empty array.
+The half-precision path packs pairs of bytes. The adapter handles these
+formats. Reward computation is a separate operation. The individual
+environment instead returns `(frame, done)` from `step(mask)`.
 
 ## Hot path — `Nes::step`
 
 ```mermaid
-flowchart TB
-    Start([Nes::step action]) --> Input[input.update controller shifts]
-    Input --> CPU[cpu.tick]
-    CPU -->|reads / writes| Bus{system_bus dispatch}
-    Bus -->|0x0000-0x1FFF| RAM[RAM 2 KB]
-    Bus -->|0x2000-0x3FFF| PPUreg[PPU registers]
-    Bus -->|0x4000-0x401F| APUreg[APU + input regs]
-    Bus -->|0x4020-0xFFFF| Mapper[mapper dispatch]
-    CPU --> PPUtick[ppu.tick x3 per CPU cycle]
-    PPUtick -->|per-pixel or ppu_neon| FrameBuf[frame buffer XRGB]
-    CPU --> APUtick[apu.tick]
-    APUtick --> Samples[5-channel samples]
-    Mapper -.cycle hook.-> CycleHook[set_cpu_cycle u64]
-    CycleHook -.MMC1 RMW filter.-> Mapper
-    FrameBuf --> FrameSink[frame sink + NEON preprocess]
-    Samples --> AudioSink[audio sink: resample + pan]
-    FrameSink --> Done([step done])
-    AudioSink --> Done
+flowchart TD
+    Input["Controller input"] --> CPU["CPU tick"]
+    CPU --> Bus["Memory bus"]
+    Bus --> RAM["RAM and device registers"]
+    Bus --> Mapper["Cartridge and mapper"]
+    CPU --> PPU["PPU ticks"]
+    PPU --> Video["Frame buffer"]
+    CPU --> APU["APU tick"]
+    Mapper --> Expansion["Expansion samples"]
+    Expansion --> Mix["Audio output"]
+    APU --> Mix
 ```
 
-The `set_cpu_cycle` dotted edge is the per-CPU-cycle hook used by
+The full Mario tape depends on fixed-length frames of 29,781 CPU cycles.
+The optional hardware frame anchor instead alternates frame lengths to
+track the PPU boundary. Preserve `frame_mode` across search, replay and
+verification. See [the measured drift](receipts/mesen/fork_54536_2026-09-08.md).
+
+The `set_cpu_cycle` hook runs once per CPU cycle and is used by
 mappers that need to detect back-to-back register writes (currently
 only MMC1, for the RMW dummy-write filter).
 
@@ -208,74 +254,28 @@ only MMC1, for the RMW dummy-write filter).
 
 ```mermaid
 graph TD
-    Root[Supported mappers<br/>37 total / 99.6% of the 796-ROM library]
-    Root --> Discrete[Discrete logic]
-    Root --> MMC[MMC family]
-    Root --> Konami[Konami VRC]
-    Root --> Nintendo[Namco / Sunsoft / Tengen]
-    Root --> Multicart[Pirate / Multicart]
-
-    Discrete --> NROM[NROM 0]
-    Discrete --> UxROM[UxROM 2]
-    Discrete --> CNROM[CNROM 3]
-    Discrete --> AxROM[AxROM 7]
-    Discrete --> Colordreams[Colordreams 11 / 66]
-    Discrete --> CPROM[CPROM 13]
-    Discrete --> BNROM[BNROM 34]
-    Discrete --> Camerica[Camerica 71]
-    Discrete --> Nina03[Nina-03 79]
-
-    MMC --> MMC1[MMC1 / SxROM 1]
-    MMC --> MMC3[MMC3 / TxROM 4]
-    MMC --> MMC5[MMC5 / ExROM 5 + audio]
-    MMC --> MMC2[MMC2 / PxROM 9]
-    MMC --> MMC4[MMC4 10]
-    MMC --> TxSROM[TxSROM 118]
-    MMC --> TQROM[TQROM 119]
-    MMC --> NWC[NWC 1990 105]
-
-    Konami --> VRC2a[VRC2a 22]
-    Konami --> VRC2b[VRC2b 23]
-    Konami --> VRC4[VRC4 21 / 25]
-    Konami --> VRC6[VRC6 24 / 26 + audio]
-    Konami --> VRC7[VRC7 85]
-
-    Nintendo --> N163[Namco N163 19]
-    Nintendo --> S4[Sunsoft-4 68]
-    Nintendo --> FME7[FME-7 69]
-    Nintendo --> RAMBO[Tengen RAMBO-1 64]
-
-    Multicart --> NTDEC[NTDEC 2722 / SMB2j 40]
-    Multicart --> Caltron[Caltron 6-in-1 41]
-    Multicart --> Nes37[NES-ZZ 37]
-    Multicart --> Nes47[NES-QJ 47]
-    Multicart --> Nina06[NINA-06 / HES 113]
-    Multicart --> Action52[Action 52 228]
-    Multicart --> Quattro[Camerica Quattro 232]
-    Multicart --> Maxi15[Maxi 15 234]
+    Root[37 supported mapper IDs] --> Basic[Discrete logic]
+    Root --> Families[Controller families]
+    Basic --> D1[Standard boards<br/>0 / 2 / 3 / 7 / 11 / 13 / 34 / 66 / 71 / 79]
+    Basic --> D2[Special boards<br/>40 / 41 / 113 / 228 / 232 / 234]
+    Families --> MMC[MMC and variants<br/>1 / 4 / 5 / 9 / 10 / 37 / 47 / 105 / 118 / 119]
+    Families --> VRC[Konami VRC<br/>21 / 22 / 23 / 24 / 25 / 26 / 85]
+    Families --> Other[Namco Sunsoft Tengen<br/>19 / 64 / 68 / 69]
 ```
+
+The groups organize IDs for lookup. A shared family can have different
+board behavior. For instance, AxROM bus conflicts depend on the
+[submapper](receipts/rom_census/axrom_recheck_2026-12-23.md).
 
 Current compatibility receipts in `docs/receipts/rom_census/`. Programmatic access:
 `nes_core.supported_mappers()` from Python.
 
 ## Build pipeline
 
-The Rust crate builds via `maturin` into an abi3 Python wheel. Typical
-commands:
-
-```bash
-# Install everything (venv, deps, wheel, PGO)
-bash scripts/install_macos.sh
-
-# Rebuild the wheel only
-cd nes_core && maturin develop --release --features "python,asm_cpu"
-
-# Apply an existing PGO profile
-bash scripts/pgo_build.sh apply
-
-# Full PGO: instrument -> record profile -> rebuild
-bash scripts/pgo_build.sh full
-```
+The project builds an abi3 Python extension with maturin. Run `make build`
+from the repository root after editing Rust. Use `make build-pgo` to
+collect and apply a profile or `make build-pgo-apply` to reuse one.
+See [the install guide](../README.md#quickstart).
 
 Feature flags:
 - `python` — PyO3 module + cpal audio. Set by maturin.
@@ -292,118 +292,63 @@ Release profile settings in `nes_core/Cargo.toml`:
 - `panic = "unwind"` — load-bearing. Under `panic = "abort"`, any
   `panic!()` in a worker takes down the Python process via `SIGABRT`.
   Unwind lets `catch_unwind` in `pool.rs` isolate the bad worker.
-- `strip = "symbols"`, `overflow-checks = false`.
+- `strip = "none"`, `overflow-checks = false`.
 
-PGO on the hot path lifts throughput ~81% (710 → 1289 worker-steps/sec on
-M4 Max) and shaves 47% off 1-generation wall-time.
+Benchmark the same workload before and after changing compiler settings.
+The [PGO measurements](proposals/pgo_results.md) describe an earlier build.
 
 ## Memory and safety
 
-`unsafe` surface is three call sites, all documented in `nes_core/SECURITY.md`:
+See the [unsafe inventory](../nes_core/SECURITY.md) and run
+`make unsafe-inventory-check` after changing native code. The worker pool
+releases the GIL during native stepping. Panic isolation is configurable.
+Release builds retain unwinding so failures can be caught.
 
-1. `preprocess.rs` — NEON intrinsics. Bounded by `chunks_exact(48)` so every
-   `vld3q_u8` reads exactly 48 bytes; tail runs the scalar path.
-2. `pool.rs::drain_audio` — one `slice::from_raw_parts` to reinterpret
-   `Vec<i16>` as bytes for `PyByteArray::new_bound`, which copies before the
-   `Vec` drops.
-3. `cpu_asm.rs` + `cpu_asm.s` — AArch64 ASM 6502 core. ROM is read-only via a
-   raw pointer; RAM access is masked to `address & 0x07FF`; MMIO round-trips
-   through the same Rust `SystemBus` the interpreter uses.
-
-Panic isolation: every worker step runs inside `catch_unwind`. A panic marks
-the worker dead; it returns zero-filled frames and RAM forever after so the
-trainer can skip it without stalling. `pool.set_panic_isolation(False)` turns
-this off for production runs where a panic should fail loud rather than be
-papered over.
-
-Save states carry a `NCST\x01` magic prefix (the pool-level wrapper) followed
-by a versioned bincode envelope (`serialize/mod.rs`). The reader accepts every
-known envelope version (1-6) plus legacy untagged blobs; only an unknown
-version number or a missing `NCST` prefix is refused, and that refusal is a
-loud `PyValueError` rather than silently corrupting trainer state. v6 (default
-as of 2026-12-18) adds a fourth payload component -- the APU filter state
-(`apu::FilterState`) -- as a dedicated envelope component rather than a field
-on `Apu::State`, so legacy blobs decode positionally unchanged.
+Snapshots carry an outer `NCST` prefix and version byte 1. Inside, the
+[serializer](../nes_core/src/serialize/mod.rs) writes envelope version 6 by default,
+including audio filter state and mapper extensions. With the odometer off,
+the legacy writer can still produce an untagged body. The reader supports earlier layouts. A
+legacy controller tape can also have a `.state.bin` filename. Loader
+behavior varies by entry point. Do not infer the format or a constant
+byte length from the filename. Preserve the ROM digest, frame cadence,
+initial state and controller stream when comparing replays.
 
 ## Training side
 
-Three independent axes of training configuration, all per-profile:
-
-1. **Encoder** (`reinforce.encoder`): pixel CNN vs. tile MLP
-2. **Trainer mode** (`reinforce.trainer_mode`): `pure_ppo` vs. `ga_ppo`
-3. **Top-level trainer class** (`training_mode`): PPO/GA stack vs. Dreamer
-
-(`src/training/` is larger than the deep-dives below: among its other live
-modules are `backward_curriculum.py` -- the reverse start-state curriculum --
-`go_explore.py`, `plr.py`, `ppo_updater.py`, `gae.py`, `smdp_gae.py`,
-`checkpoint_manager.py`, `exploration_controller.py`, `tape_replay.py`, and
-`wave_shaping.py`.)
+The GUI chooses the top-level trainer in [main.py](../src/gui/main.py).
+The regular [Trainer](../src/training/trainer.py) then reads
+`reinforce.trainer_mode` and `reinforce.encoder`. The GUI's fallback
+string `ga_ppo` at the top level routes to Trainer. It does not enable
+the inner legacy mode.
 
 ```mermaid
-flowchart LR
-    Profile[Profile YAML<br/>configs/&lt;game&gt;.yaml] -->|reinforce.encoder| Dispatch{Encoder?}
-    Profile -->|reinforce.trainer_mode| ModeFlag{Trainer mode?}
-    Profile -->|training_mode| TopLevel{Top-level trainer?}
-    TopLevel -->|ga_ppo default| Trainer[Trainer<br/>PPO + GAE + optional GA]
-    TopLevel -->|dreamer| Dreamer[DreamerTrainer<br/>world model + actor/critic]
-    ModeFlag -->|pure_ppo| PurePPO[GA = no-op sync;<br/>single policy continuously updated]
-    ModeFlag -->|ga_ppo default| GAPPO[GA mutation + crossover<br/>around PPO-updated elite]
-    Dispatch -->|nature_dqn / impala| CNN[PolicyNetwork<br/>1.7M params<br/>4×84×84 stacked frames]
-    Dispatch -->|smb_tiles| Tile["TilePolicyNetwork<br/>~14k params<br/>tile_frame_stack × 175<br/>RAM-decoded features"]
-    CNN -->|forward| Trainer
-    Tile -->|forward| Trainer
-    PurePPO -.applies to.-> Trainer
-    GAPPO -.applies to.-> Trainer
-    Trainer -->|metrics.jsonl| Dashboard[TrainingDashboardWindow<br/>fitness · WM losses · replay · recon]
-    Dreamer -->|metrics.jsonl| Dashboard
+flowchart TD
+    GUI["GUI profile or override"] --> Top{"training_mode"}
+    Top -->|dreamer| Dreamer["Experimental DreamerTrainer"]
+    Top -->|otherwise| Trainer["Trainer"]
+    CLI["train_game.py"] --> Trainer
+    Trainer --> Mode{"reinforce.trainer_mode"}
+    Mode -->|vanilla_ppo or omitted| PPO["Shared policy"]
+    Mode -->|ga_ppo or pure_ppo| Legacy["Legacy population loop"]
+    Trainer --> Encoder{"reinforce.encoder"}
+    Encoder -->|nature_dqn or impala| Image["Pixel CNN"]
+    Encoder -->|smb_tiles| Tile["Mario tile MLP"]
 ```
 
-**Canonical SMB recipes documented in the literature** (uvipen 2020 pixel CNN
-clears 31/32 levels; yumouwei 2022 RAM-grid MLP clears 1-1 in 10M steps; both
-detailed in `reference_canonical_smb_ppo_configs` memory file). Two profile
-variants ship for empirical comparison:
-
-- **`configs/mario_canonical.yaml`** — tile MLP + `tile_frame_stack: 4` +
-  `trainer_mode: pure_ppo` + canonical `r = v + c + d` reward
-  (forward_progress=1.0, completion_bonus=50, death_penalty=-15, no
-  shaping). Reproduces yumouwei's recipe end-to-end. Baseline for "does
-  our trainer match the literature".
-- **`configs/mario_tiles.yaml`** — same encoder, GA+PPO hybrid, shaped
-  reward (survival/jump_clear/checkpoint bonuses). Experimental tuning
-  surface; A/B against the canonical when testing reward-shaping ideas.
-
-The two trainer classes (PPO+GA and Dreamer) coexist; profiles pick one via
-`training_mode`. The two encoder paths coexist; profiles pick one via
-`reinforce.encoder`. Both selections are independent: Dreamer can run on
-pixels, PPO+GA can run on tiles, and the GUI dropdown can override either at
-launch time.
+The [Mario default](../configs/mario_vanilla_ppo.yaml) is the training
+launcher recipe. See [Dreamer](world_model_rl.md) for its separate
+world-model loop. The population loop below is a legacy option.
 
 ### Knowledge inheritance — one PPO+GA generation
 
 ```mermaid
 flowchart TD
-    GenStart[Generation N start] --> Eval[Evaluate every genome × episodes_per_genome]
-    Eval --> Score["Per-genome:<br/>fitness = mean(episode rewards)<br/>best_traj = trajectory of best episode"]
-    Score --> Snapshot["Snapshot pre-PPO elite<br/>(best.fitness, best.state_dict.clone())"]
-    Score --> PPO["PPO update on top-K elites<br/>using their best_traj"]
-    PPO --> WriteBack["Write updated weights →<br/>best.state_dict (in-place)"]
-    WriteBack --> Diversity{preserve_elite_diversity?}
-    Diversity -- false --> Clone["Clone best.state_dict +<br/>best.fitness into top-N elite slots"]
-    Diversity -- true --> Keep[Keep other elites' diverse weights]
-    Clone --> Inject
-    Keep --> Inject
-    Inject["Inject pre-PPO snapshot into<br/>weakest non-best slot<br/>(survives if PPO regressed best)"] --> Evolve["ga.evolve()"]
-    Evolve --> Carry["Carry top-K elites unchanged"]
-    Evolve --> Children["Fill rest via tournament select +<br/>crossover (with exclude=) +<br/>mutation (adaptive scale)"]
-    Carry --> NextGen[Generation N+1]
-    Children --> NextGen
-    NextGen --> StaleCheck{stale_gens<br/>before_restart<br/>exceeded?}
-    StaleCheck -- yes --> Restart["Replace bottom restart_fraction<br/>with fresh-init genomes"]
-    StaleCheck -- no --> GenStart
-    Restart --> GenStart
-
-    BCBuf["BC replay buffer<br/>(persisted to bc_success_cache.npz)"] -. successful trajs .-> PPO
-    Eval -. on success .-> BCBuf
+    Evaluate["Score the population"] --> Snapshot["Save pre-update elite"]
+    Evaluate --> Update["Update selected policies"]
+    Update --> Carry["Retain elites"]
+    Snapshot --> Carry
+    Carry --> Breed["Select parents and mutate offspring"]
+    Breed --> Evaluate
 ```
 
 The two key channels by which knowledge flows generation-to-generation:
@@ -422,7 +367,7 @@ the snapshot drops out naturally on the next sort.
   (Conv(32,8×8,/4) → Conv(64,4×4,/2) → Conv(64,3×3,/1) → FC(512) → actor + critic).
   ~1.7M params at 8 actions. Used by every profile that doesn't opt into a
   smaller encoder. Optional `encoder=impala` swaps the conv stack for a
-  3-stage IMPALA ResNet (~3.4M params, better representation per param).
+  3-stage IMPALA ResNet (about 2.1M parameters at eight actions).
   Orthogonal init with PPO-standard gains, optional `LayerNorm` on the trunk.
 - **`src/models/tile_policy.py`** — small actor-critic MLP
   (Linear(175,64) → LayerNorm → SiLU → Linear(64,32) → LayerNorm → SiLU →
@@ -453,28 +398,25 @@ layout into a fixed-size feature vector. Currently:
   scalars (velocity, on-ground flag, powerup, lives, sub-tile X). Reads
   `$0500-$069F` (level metatiles) and the 5 enemy slots. 175 features total.
 
-Adding a new game's tile encoder is one new file under
-`tile_observations/<game>.py` and a one-line entry in
-`get_extractor()`. No trainer changes.
+A new extractor needs a registered encoder path, shape checks and measured
+feature provenance. Confirm the training and evaluation pipelines agree
+on frame stacking and reset behavior.
 
-### PPO + GAE (`src/training/trainer.py`)
-Clipped objective, value head shared with the policy trunk, GAE-λ advantage
-estimation over trajectories collected per generation. Runs on the elite
-genome after each GA generation. Bulk numpy arrays are pre-allocated once
-per generation to avoid per-step alloc churn. Supports symlog reward
-transform, DrQ random-shift augmentation (pixel mode only), RND auxiliary
-loss, GA-only warmup gens, and `preserve_elite_diversity` mode that skips
-the post-PPO clone-overwrite so the elite pool keeps structurally-distinct
-weights.
+### PPO and advantage estimation
 
-### DreamerV3 trainer (`src/training/dreamer.py`)
-Self-contained alternative to PPO+GA. Selected via `training_mode: dreamer`
-in the profile (or the GUI dropdown). Coordinates data collection through
-the same Rust pool, world-model training on sequence batches from a replay
-buffer (`src/training/replay_buffer.py`), and actor/critic training on
-imagined latent rollouts. Atomic checkpointing every N train steps, auto-
-resume on next launch. Reconstruction visualization is dumped every 10
-steps to `<checkpoint_dir>/dreamer/reconstruction.npy` for the dashboard.
+The shared PPO path uses a policy and value head. The
+[loss helpers](../src/training/ppo.py) and [updater](../src/training/ppo_updater.py)
+operate on rollout data. Compute advantages within each episode, respecting
+termination masks. The legacy population path applies policy updates to
+selected genomes. Its fitness and ancestry statistics are separate from
+the shared policy's evaluation.
+
+### Dreamer trainer
+
+The GUI can dispatch to [DreamerTrainer](../src/training/dreamer.py).
+It collects real transitions, fits a recurrent world model and optimizes
+an actor and critic on imagined rollouts. See the [configuration and
+update loop](world_model_rl.md).
 
 ### Genetic algorithm (`src/training/genetic_algorithm.py`)
 Tournament selection, uniform crossover, Gaussian mutation on PyTorch
@@ -504,41 +446,26 @@ pick to prevent this.
 
 ```mermaid
 flowchart TD
-    Start[Generation N] --> Eval[Evaluate population]
-    Eval --> Sort[Sort by fitness]
-    Sort --> Elite["Carry top-K elites unchanged<br/>(elite_fraction)"]
-    Sort --> NonElite[Bottom (pop_size - K)]
-    NonElite --> TS1["parent_a = tournament_select()"]
-    TS1 --> TS2["parent_b = tournament_select(exclude=parent_a)"]
-    TS2 --> CO[Crossover: per-param coin flip]
-    CO --> Mut{adaptive_mutation_scale?}
-    Mut -- yes --> AdMut[noise = randn × mutation_std × tensor.std]
-    Mut -- no --> FixMut[noise = randn × mutation_std]
-    AdMut --> Child[Child genome]
-    FixMut --> Child
-    Elite --> NextGen[Generation N+1]
-    Child --> NextGen
-    NextGen --> Stale{stale_gens<br/>exceeded?}
-    Stale -- yes --> Restart[Replace bottom restart_fraction<br/>with fresh-init genomes]
-    Stale -- no --> Eval
-    Restart --> Eval
+    Scores["Fitness ranking"] --> Elite["Carry elites"]
+    Scores --> Selection["Tournament selection"]
+    Selection --> Crossover["Combine parent tensors"]
+    Crossover --> Mutation["Fixed or adaptive noise"]
+    Elite --> Population["New population"]
+    Mutation --> Population
 ```
 
 ### Curriculum (`src/training/curriculum.py`)
-Stage progression driven by success rate. Stage transitions can swap the
-start state so stage 2 drops agents into Dungeon 1, stage 3 into Dungeon 2,
-etc. Depth memo (`checkpoints/depth_memo.jsonl`) tracks new-record RAM keys
-for auto-promotion.
+The general curriculum manager uses profile stages and success history.
+A training stage can change the start distribution. Zelda navigation
+uses a single overworld save with offsets and ordered milestones. It
+does not automatically advance from one dungeon to the next.
 
 ### Behavior cloning (`src/training/behavior_cloning.py`)
-Supervised warm start from a recorded play file. Writes `.state.bin` binary
-snapshots (same `NCST\x01` format) so the trainer can hand the run off
-byte-exact. Used as an optional stage 0 before the GA starts exploring.
-Multi-demo aware: pass a list (or a directory) of `.state.bin`/`.fm2` files
-and the pipeline replays each from a cold-boot env, concatenating the
-(state, action, reward) tuples for richer state coverage. BC seed cache
-key includes encoder name + frame_skip so swapping architectures auto-
-invalidates the cache.
+
+The shared cloning pipeline replays controller traces and maps button
+masks to profile actions. Check input provenance before using any
+demonstration in a learning experiment. The Zelda study has a separate
+teacher and dataset builder in `scripts/zelda_live_ablation.py`.
 
 State-action alignment in `build_dataset` matches the runtime decision-
 point convention: each emitted pair is `(state_BEFORE_chunk,
@@ -549,70 +476,37 @@ with the action the demo's player chose for that window. This requires
 chunk-start state without mutating the ring buffer.
 
 ### Vanilla PPO mode — single policy, N rollout envs
-Activated via `reinforce.trainer_mode: vanilla_ppo`. Bypasses the
-GA loop entirely; the N workers in `RustPool` (default 30, configurable
-via GUI) become parallel rollout collectors for ONE shared `_ppo_net`.
-Per iteration:
+The default trainer shares one policy across rollout environments. The
+profile controls worker count, iteration length and update settings.
+Initial observations can come from a profile save, a curriculum state
+or a reset. Evaluation records the actual starting conditions.
 
-1. **Iter-boundary reset**: `pool.reset_all()` cold-boots every env.
-   If the SMB curriculum is past stage 0, ALL envs then load
-   `current_stage_state` via `pool.load_worker_state(i, blob)`,
-   followed by a no-op `step_all` to flush fresh post-restore frames
-   into init_results for stacker re-seeding.
-2. **Rollout collection**: for `rollout_steps` (default 1024) ticks,
-   stack the N envs' observations into one batch, run the policy's
-   actor+critic forward, sample actions, step the pool, record
-   `(obs, action, reward, value, log_prob, done)` for each (env, step).
-   When `done` fires for env `i`, mark `active_in_iter[i] = False` and
-   call `pool.set_worker_done(i, True)` to short-circuit emulation.
-3. **Mid-rollout curriculum capture**: on each step, if any env's
-   area-byte `wl_packed > cur_anchor + 1` (skipping the cutscene
-   transition byte) AND `smb_pending_capture is None` (first detection
-   wins per stage), snapshot that worker's state via
-   `pool.save_worker_state(i)`. The first-detection-only gate is
-   critical: without it the variable gets overwritten each step, and
-   the saved state ends up being Mario's mid-level death position
-   instead of level-entry spawn.
-4. **Bootstrap V(s_T)** from the final observation per env.
-5. **GAE-λ backward sweep** per env, masking across done boundaries.
-6. **Global advantage normalization** across the full
-   (rollout_steps × num_envs) batch.
-7. **K-epoch PPO update**: flatten, shuffle, minibatch SGD over
-   the rollout with PPO's clipped surrogate + Huber value loss +
-   entropy bonus. Default 10 epochs × 60 minibatches each = 600
-   gradient steps per iteration.
-8. **Curriculum advance**: if `smb_pending_capture is not None` AND
-   `n_past_stage > 0`, persist the captured state to
-   `checkpoints/smb_curriculum/stage_NN.state` + sidecar
-   `stage_NN.meta.json` (anchor byte). Bump `smb_curriculum_stage`.
-   All subsequent iters warm-start from the new state until the
-   next advance fires.
-9. Checkpoint every 10 iters to `vanilla_ppo_iter_NNNNN.pt`.
-10. **Auto-resume on startup**: scan checkpoint_dir for the highest
-    `vanilla_ppo_iter_*.pt`, load `net.state_dict` + Adam state.
-    Load all `smb_curriculum/stage_NN.state` files; anchor byte read
-    from sidecar JSON (or auto-derived for legacy files without one
-    by briefly loading the state and peeking ram[$075F]/[$0760]).
+```mermaid
+flowchart TD
+    Start["Initialize observation stacks"] --> Act["Policy and value forward pass"]
+    Act --> Step["Step pool and score transitions"]
+    Step --> Buffer["Collect observations, rewards and log probabilities"]
+    Buffer -->|more rollout steps| Act
+    Buffer -->|rollout complete| GAE["Bootstrap and compute advantages"]
+    GAE --> Update["Clipped PPO minibatch updates"]
+    Update --> Save["Log metrics and checkpoint"]
+    Save --> Start
+```
 
-The match-to-literature reason for this mode: yumouwei's
-super-mario-bros-reinforcement-learning and uvipen's
-super-mario-bros-PPO-pytorch both converge on SMB 1-1 using
-exactly this shape. The GA-PPO hybrid (`ga_ppo`, `pure_ppo`) mixes
-data from 30 different policies into PPO's gradient and breaks
-the stable-policy-across-updates assumption; vanilla PPO doesn't.
+Checkpoints allow training to resume. A retained winner and a latest
+training checkpoint can refer to different iterations. Report which one
+was evaluated. The SMB curriculum below is optional.
 
 #### Save-state curriculum — whole-pool level progression
 
 ```mermaid
 flowchart TD
-    A[Stage 0: anchor area-byte = 0<br/>All N envs cold-boot 1-1] --> B[Rollout 1024 steps]
-    B --> C{Any env's area-byte<br/>> cur_anchor + 1?}
-    C -- No --> D[Same stage next iter]
-    D --> B
-    C -- Yes (first detection) --> E[Capture state from that env]
-    E --> F[Save to stage_NN.state + sidecar<br/>Bump curriculum_stage]
-    F --> G[Stage N: anchor = captured byte<br/>All envs warm-start from saved state]
-    G --> B
+    Start["Current Mario entrance"] --> Rollout["Collect rollout"]
+    Rollout --> Gate{"First eligible area transition?"}
+    Gate -->|no| Rollout
+    Gate -->|yes| Capture["Capture worker snapshot"]
+    Capture --> Save["Save stage and anchor metadata"]
+    Save --> Next["Use the new entrance for subsequent rollouts"]
 ```
 
 Why each gate matters:
@@ -640,7 +534,7 @@ and `advance_one_frame`'s while loops skip: NES never ticks, PPU
 never re-renders the loaded state, screen freezes. Fixed in
 `nes_core/src/pool.rs` 2026-05-14.
 
-### BC anchor — preserving rare clears across PPO drift
+### Legacy population training with a behavior cloning anchor
 The trainer maintains an in-memory `_bc_replay_buffer` of successful
 trajectories captured during evaluation. When a clear lands, the
 trajectory (obs, actions, rewards, fitness, `genome_id`) goes into the
@@ -672,11 +566,26 @@ the optimizer reset, the very next PPO update on the new universal
 elite would apply pre-BC momentum to post-BC parameters.
 
 ### Reward functions (`src/utils/reward_functions/__init__.py`)
-Thin Python dispatcher (~40 LOC) that calls `nes_core.build_reward_function`
-with the game profile. All six games implemented in Rust (`rewards.rs`).
-Byte-exact parity with the old Python implementations was verified
-pre-deletion. Mario's reward function ships with several positive-
-reinforcement signals stacked on top of basic forward progress:
+The [factory](../src/utils/reward_functions/__init__.py) selects by
+`reward_id`. Shaping guides optimization. A success predicate can affect
+promotion and checkpoint selection. Check the witness ledger before
+publishing a result. A gameplay event and a full-game ending are different
+targets.
+
+```mermaid
+flowchart TD
+    ID["Declared reward_id"] --> Lookup{"Registry lookup"}
+    Lookup -->|missing or generic| Generic["Generic shaping, no win"]
+    Lookup -->|unknown| Error["Configuration error"]
+    Lookup -->|registered game| Reward["Game reward"]
+    Reward --> Shape["Shaping signals"]
+    Reward --> Predicate["Episode success predicate"]
+    Predicate --> Audit["Check witness status and evidence"]
+    Shape --> Train["Trainer"]
+    Generic --> Train
+```
+
+Mario reward signals depend on the profile.
 
 | Signal | Mechanism | Default | Purpose |
 |---|---|---|---|
@@ -699,131 +608,60 @@ Each addition was driven by a specific observed plateau in training.
 Enable per-profile via `reward_weights.checkpoint_scale: 1.0`; set to 0
 to disable dense checkpoints.
 
-### Training dashboard (`src/gui/training_dashboard.py`)
-Single-pane observer window. Reads `checkpoints/metrics.jsonl` directly
-(no trainer-side queue). Panels: best/avg fitness, reward signal stack,
-PPO learning telemetry (loss/policy/value/entropy), depth + curriculum
-success, world-model losses (Dreamer mode only), recent depth records,
-recent highlight clips, replay-buffer fill, and a live world-model
-reconstruction strip showing original vs. decoded frames. Replaces the
-older standalone `MetricsWindow` as the primary "watch learning happen"
-surface.
+### Training dashboard
+
+The [dashboard](../src/gui/training_dashboard.py) displays training
+metrics. The active trainer determines which values exist. A Dreamer loss
+or reconstruction is not expected during a PPO run. CLI experiments under
+`runs/zelda_live/` have their own JSON records.
 
 ## Audio
 
-`nes_core::audio::AudioMixer` owns a single cpal Core Audio stream,
-stereo (`channels: 2`), 44100 Hz. Every worker pushes PCM into a per-instance
-ring; the cpal callback drains all rings, applies the 5-channel pan matrix,
-and sums into the stereo output.
-
-- Resampler: per-channel linear interpolation from the APU's native
-  43653 Hz up to 44100 Hz.
-- Pan matrix (`PAN_MATRIX[5]`): pulse 1 slight-left, pulse 2 slight-right,
-  triangle center, noise center, DMC slight-left.
-- Solo mode: `AudioMixer::solo(worker_id)` mutes every other worker's
-  contribution with a 5 ms fade; the GUI's audio-mixer window drives this.
-- Worker ring cap: ~150 ms of samples (~6.5 KB per worker) so fast-forward
-  emulation cannot grow audio buffers unboundedly.
-
-The Python side (`src/audio/ram_music.py`) is a thin façade, 137 LOC
-(current count, 2026-12-17 -- 147 at migration time; the 807-figure
-pre-migration original predates this repo's history and can't be
-re-verified from git). No chiptune synth or NSF playback; real APU
-audio only.
+The APU produces pulse, triangle, noise and DMC channel samples. Mapper
+extensions include MMC5, VRC6, N163, Sunsoft 5B and VRC7. The
+[audio mixer](../nes_core/src/audio.rs) drains per-instance buffers,
+resamples and mixes stereo output via cpal. See [the audio guide](../audio/README.md)
+for the GUI controls and implementation references.
 
 ## GUI
 
-`src/gui/main.py` is the app controller. On start it constructs the
-`Pool`, spawns the in-process trainer thread, and opens the selected
-windows.
+[main.py](../src/gui/main.py) builds the desktop app. The
+[main window](../src/gui/main_window.py) selects the game, profile,
+trainer and start state. The trainer owns its worker pool. The grid and
+dashboard consume display frames and metrics. The interactive
+[play window](../src/gui/play_window.py) uses an individual environment
+and can record snapshots. The [replay window](../src/gui/replay_window.py)
+loads policy checkpoints.
 
-- `main_window.py` — ROM picker, start state, profile, reward overrides,
-  instance/population/episode knobs, live metrics readout. Trainer
-  dropdown selects `(profile)` / `GA + PPO` / `DreamerV3` and overrides
-  the profile's `training_mode` at launch. Multi-pick BC demo picker
-  (⌘-click) feeds a colon-joined list to the trainer's BC pipeline.
-- `training_dashboard.py` — unified observer view (replaces the older
-  `MetricsWindow` as the primary surface). Five plot panels +
-  side-pane with replay-fill bar, depth records list, highlight clips
-  list, and a live world-model reconstruction strip.
-- `emulator_grid.py` — NxN live frame grid. Pulls from the pool's frame
-  callback at 30 fps.
-- `metrics_window.py` — legacy three-panel metrics view, still
-  importable but no longer auto-opened on Start.
-- `reward_tuning_window.py` — live sliders for reward weights. Changes
-  apply at the next episode boundary.
-- `audio_mixer_window.py` — per-instance mute/solo + master volume.
-  Maps directly to `nes_core.AudioMixer` modes.
-- `play_window.py` — keyboard-driven single-emulator session; writes
-  `NCST\x01` binary snapshots via `env.save_state()`.
-- `replay_window.py` — loads a checkpoint, drives one emulator with the
-  best genome's policy. Prefers Core ML / ANE inference when a paired
-  `.mlpackage` exists (~0.08 ms/fwd) else PyTorch MPS (~0.65 ms/fwd).
-- `highlight_recorder.py` — per-worker ring buffer; flushes the last 4
-  seconds to `highlights/*.mp4` when a banner event fires.
+The [live show](../scripts/live_solve_show.py) and
+[show launcher](../scripts/show_launcher.py) are separate from the
+training GUI. Use the replay verifier appropriate to the evidence being
+checked. Opening a viewer does not validate a policy.
 
 ## Validation harnesses
 
-Five layers of test, each catching a different class of bug. They form
-a pyramid: tighter, narrower tests at the top; broader, looser tests at
-the base.
+Each gate answers a different question. Run the relevant commands in
+[the validation guide](README.md#validation).
 
 ```mermaid
-graph TD
-    A["nestest CPU validation<br/>nes_core/tests/nestest_validation.rs<br/>8991 instructions byte-exact vs Nintendulator log<br/>(PC + opcode + asm + A/X/Y/P/SP + CYC)"]
-    B["Per-opcode cycle audit<br/>nes_core/tests/opcode_cycle_audit.rs<br/>56 opcodes verified against LaiNES OPERATION_CYCLES"]
-    C["Byte-exact ROM fleet<br/>tests/parity/test_lockstep_baseline.py<br/>5 baseline games at 600 idle frames<br/>tests/parity/test_long_soak_byte_exact.py<br/>10 games at 2400 idle frames"]
-    D["Library-wide bucket guard<br/>tests/parity/test_library_buckets.py<br/>~440 ROMs gated by sweep-derived ceilings<br/>(byte_exact, tight, moderate, loose, wide)"]
-    E["Library-wide playability sweep<br/>scripts/playability_sweep.py<br/>~794 ROMs cold-boot + Start tap<br/>(advances / noisy / frozen / crashed)"]
-
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-
-    classDef tight fill:#cfe,stroke:#393
-    classDef broad fill:#fec,stroke:#963
-    class A,B,C tight
-    class D,E broad
+flowchart TD
+    Change["What changed?"] --> CPU["CPU or mapper"]
+    Change --> Search["Search or imitation"]
+    Change --> Policy["RL training"]
+    CPU --> Trace["Instruction trace and parity"]
+    CPU --> Census["Library motion check"]
+    Search --> Inputs["Controller replay and milestone checks"]
+    Policy --> Protocol["Provenance and evaluation protocol"]
 ```
 
-Layer responsibilities:
-
-- **nestest** is the CPU spec gate. Any opcode change re-runs this
-  first. The test is in Rust so it runs in seconds without Python.
-- **opcode cycle audit** is the cycle-accuracy gate for the official
-  6502 timing tables. Catches off-by-one cycle bugs that nestest
-  doesn't exercise.
-- **byte-exact fleet** lockstep N idle frames against `nes-py` for the
-  five known-good baseline games. The strictest end-to-end test we
-  have on the integration of CPU + PPU + APU + mappers.
-- **library buckets** stops a ROM regressing by more than one bucket
-  vs the committed `parity_sweep.json` baseline. Catches changes that
-  silently break a class of mappers without landing on a baseline ROM.
-- **playability sweep** is the loosest gate: cold-boot a ROM, idle to
-  title, multi-tap Start, observe RAM change. Catches games that
-  *boot* (parity_sweep tests that) but *don't progress* (this catches
-  that). The "crashed" bucket (PC ends in $FFE0-$FFFF with frozen
-  zero-page) was the specific signal that exposed the Bill & Ted's
-  MMC1 RMW bug and the `roms/zelda.nes` PRG-RAM nibble bug.
-
-When a "ROM looks broken" report arrives, run them in order: nestest,
-then opcode audit, then byte-exact, then bucket, then playability. The
-first one that fires names the bug-class layer.
+The CPU gate compares 8,991 instructions. Mesen and nes-py checks cover
+specific games and inputs. The [motion census](receipts/rom_census/axrom_recheck_2026-12-23.md)
+checks boot behavior. A passing boot cannot establish correctness of
+a later dungeon, a win detector or a learning claim.
 
 ## Cross-references
 
-- `README.md` — top-level overview.
-- `nes_core/SECURITY.md` — full `unsafe` audit, FFI error mapping, save
-  state format, ASM fuzz results.
-- `nes_core/KNOWN_ISSUES.md` — per-mapper quirks and open bugs.
-- `docs/design/expansion_audio_2026-12-18.md` -- the design doc behind the
-  in-flight N163 / Sunsoft-5B / VRC7 expansion-audio modules.
-- `docs/REVIEW_PROCESS_2026-12-18.md` -- the review methodology that
-  produced the current tree, written as a repeatable runbook.
-- `docs/proposals/unified_rust_plan_v3.md` — the authoritative roadmap to
-  public release.
-- `docs/proposals/archive/hot_path_baseline.md` — measured bottleneck percentages.
-- `docs/proposals/pgo_results.md` — PGO measurement writeup.
-- `docs/receipts/rom_census/`: current ROM compatibility census receipts.
-  `reports/full_library.md` is the superseded 2026-04-27 scan.
+- [Core build and API](../nes_core/README.md) and [known issues](../nes_core/KNOWN_ISSUES.md)
+- [Search diagnostics](solver_storage_and_diagnostics.md) and [show rotation](solver_storage_and_diagnostics.md#show-rotation)
+- [Review process](REVIEW_PROCESS_2026-12-18.md) and [integration history](integration.md)
+- [Claims policy](../CLAIMS.md) and [historical Mario methods](research/mario_methods.md)

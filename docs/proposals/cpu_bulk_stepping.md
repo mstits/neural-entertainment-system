@@ -2,7 +2,7 @@
 
 **Target**: shave into the 84% `pool_step` bottleneck that PGO can't
 reach further. Measurement per
-[`hot_path_baseline.md`](hot_path_baseline.md) shows CPU + APU +
+[`hot_path_baseline.md`](archive/hot_path_baseline.md) shows CPU + APU +
 per-cycle-PPU-dispatch consumes ~460 μs per NES frame on M4 Max
 post-PGO. Per-scanline PPU (Batch 6) caps at 14% trainer wall-time
 savings; bulk-stepping the CPU targets the bigger chunk.

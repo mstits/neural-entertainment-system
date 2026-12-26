@@ -1,5 +1,7 @@
 # PR: Audit-wave corrections -- emulator fidelity, solver integrity, evidence machinery
 
+> Historical review record. See [integration](docs/integration.md) and [current status](README.md#where-it-stands-today) for later work.
+
 **Status: compiled, run and repaired on 2026-12-19, on top of the main branch of that day.** The
 changes were first written without a compiler. Running them found the defects listed in the
 MISTAKES.md entry of 2026-12-19, the worst being that no older MMC3 savestate would load. The

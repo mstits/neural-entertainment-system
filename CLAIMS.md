@@ -6,6 +6,20 @@ policy. It exists because the difference between a learned policy and a
 replayed trajectory is invisible in a highlight clip — and because the
 field has named tools for telling them apart.
 
+## Applying the policy to Zelda
+
+| Artifact | Classification | Scope |
+| --- | --- | --- |
+| [Adventure search](docs/receipts/zelda_adventure/README.md) | EXHIBITION | Archive exploration and continuous replay from one equipped save |
+| [Pixel pilot](docs/receipts/zelda_pixel_pilot/README.md) | EXHIBITION | Offline agreement with a separate exploratory trace |
+| [Navigation study](docs/receipts/zelda_live/README.md) | EXHIBITION | Scripted demonstrations, then autonomous D-pad decisions from pixels on one two-exit task |
+
+The navigation referee checks rendered landmarks. Neither this test nor
+the exploration profile confirms the Zelda ending. Automatic color
+selection changes the policy input, while the scripted demonstration
+teacher retains its chosen cue. Keep these results separate from
+reinforcement-learning claims and full-game completions.
+
 ## The two ledgers
 
 Every artifact and every number belongs to exactly one ledger:

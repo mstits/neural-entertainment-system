@@ -1,5 +1,10 @@
 # SMB World 1: Autonomous RL Training
 
+> **Historical training log.** The greedy examples and local winner files
+> below predate the current evaluation protocol. For the 1-1 result and
+> the 1-2 entrance test use [the methods record](research/mario_methods.md)
+> and [claims policy](../CLAIMS.md). The full-game tape is search output.
+
 Record of training agents to play through *Super Mario Bros.* World 1
 entirely by self-play, with **no human demonstrations**. The trainer is the
 unified `vanilla_ppo` path (single policy, N parallel envs, batched GAE,

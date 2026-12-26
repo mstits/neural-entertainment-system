@@ -1,11 +1,13 @@
 # Manual GUI Test Checklist
 
-The PyQt6 GUI can't be automated on this macOS + Qt 6.11 combination:
-pytest's stdio redirection triggers a Qt fatal assertion on widget
-construction. Exercise these paths by hand on a real desktop session.
+Run `make selftest` for the automated offscreen widget check. Exercise
+the desktop interactions below in a real macOS session. If Qt fails
+under captured output, use the dedicated self-test entry point.
+See [the runbook](../docs/README.md#interfaces-and-diagnostics).
+The Zelda pixel comparison is a headless CLI experiment.
 
 ## Launch
-- [ ] `python -m src.gui.main` starts with no tracebacks on stderr
+- [ ] `make gui` starts with no tracebacks on stderr
 - [ ] Main window titled "NES" appears at roughly 720×540
 - [ ] Game profile dropdown is populated from `configs/*.yaml`
 

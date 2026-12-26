@@ -10,6 +10,25 @@ System). The original Nintendo Entertainment System hardware is named in full.
 
 ## [Unreleased]
 
+### Zelda experiments and evidence
+
+- Added [continuous overworld search](docs/receipts/zelda_adventure/README.md)
+  with return trips, optional `--room-exits` selection, corrected linear
+  candidate counts and a verified 639-input replay.
+- Added the [pixel pilot](docs/receipts/zelda_pixel_pilot/README.md).
+  It compares static and motion inputs on recorded decisions.
+- Added [live navigation](docs/receipts/zelda_live/README.md) with six
+  network variants, an automatic-color follow-up, two controls and
+  a 20-frame disturbance. The repository includes 1,200 controller
+  histories and a verifier. This is an imitation exhibition.
+
+### Documentation
+
+- Added [the runbook](docs/README.md) and updated the component diagrams,
+  reward witness statuses, support limits and native API descriptions.
+  The [Mario methods](docs/research/mario_methods.md) and
+  [integration record](docs/integration.md) retain earlier evidence.
+
 ### Emulator compatibility
 
 - Mapper 7 now respects NES 2.0 bus conflict variants. All 32 tested
