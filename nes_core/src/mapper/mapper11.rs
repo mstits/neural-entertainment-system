@@ -10,6 +10,11 @@ pub struct Mapper11 {
     prg_bank: u8,
     chr_bank: u8,
     prg_asm_window: Vec<u8>,
+    /// Mapper 144 (Death Race board): a resistor on CPU D0 makes the
+    /// ROM byte's bit 0 always win the bus conflict, so the latch sees
+    /// `rom_byte & (written | 1)`. Standard mapper 11 keeps this false
+    /// and takes writes directly.
+    bit0_rom_wins: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -17,6 +22,10 @@ pub struct State {
     pub cartridge: cartridge::State,
     pub prg_bank: u8,
     pub chr_bank: u8,
+    /// Board wiring, not session state; `default` keeps pre-144 blobs
+    /// (recorded as plain mapper 11) readable.
+    #[serde(default)]
+    pub bit0_rom_wins: bool,
 }
 
 impl Mapper11 {
@@ -26,8 +35,17 @@ impl Mapper11 {
             prg_bank: 0,
             chr_bank: 0,
             prg_asm_window: vec![0u8; 32 * 1024],
+            bit0_rom_wins: false,
         };
         m.rebuild_asm_window();
+        m
+    }
+
+    /// Mapper 144 variant: same Color Dreams latch, with the
+    /// bit-0-always-wins bus conflict of the Death Race board.
+    pub fn with_bit0_rom_wins(cartridge: Cartridge) -> Self {
+        let mut m = Self::new(cartridge);
+        m.bit0_rom_wins = true;
         m
     }
 
@@ -61,6 +79,13 @@ impl Mapper for Mapper11 {
 
     fn prg_write_byte(&mut self, address: u16, value: u8) {
         if address >= 0x8000 {
+            // Mapper 144: the resistor forces the latch's bit 0 to the
+            // ROM byte's bit 0; the remaining bits AND as usual.
+            let value = if self.bit0_rom_wins {
+                self.prg_peek_byte(address) & (value | 1)
+            } else {
+                value
+            };
             self.prg_bank = value & 0x0F;
             self.chr_bank = (value >> 4) & 0x0F;
             self.rebuild_asm_window();
@@ -104,6 +129,7 @@ impl Mapper for Mapper11 {
             cartridge: self.cartridge.get_state(),
             prg_bank: self.prg_bank,
             chr_bank: self.chr_bank,
+            bit0_rom_wins: self.bit0_rom_wins,
         })
     }
 
@@ -113,6 +139,7 @@ impl Mapper for Mapper11 {
                 self.cartridge.apply_state(&state.cartridge);
                 self.prg_bank = state.prg_bank;
                 self.chr_bank = state.chr_bank;
+                self.bit0_rom_wins = state.bit0_rom_wins;
                 self.rebuild_asm_window();
             }
             _ => panic!("Invalid mapper state enum variant in apply_state"),
@@ -260,5 +287,49 @@ mod tests {
         m.reset();
         assert_eq!(m.prg_read_byte(0x8000), 0xA0);
         assert_eq!(m.chr_read_byte(0x0000), 0xC0);
+    }
+
+    // Two 32 KB PRG banks; bank markers at $8000, except bank 0's byte
+    // there is 0x21 (bit0=1, bit1=0) so a write to $8000 in bank 0 sees
+    // a ROM byte that disagrees with the written value on bit 0.
+    fn bit0_probe_mapper(bit0_wins: bool) -> Mapper11 {
+        let mut cart = test_cart(4, 1);
+        cart.prg_rom[0x0000] = 0x21;
+        cart.prg_rom[0x8000] = 0xA1;
+        if bit0_wins {
+            Mapper11::with_bit0_rom_wins(cart)
+        } else {
+            Mapper11::new(cart)
+        }
+    }
+
+    // Mapper 144 (Death Race board): the latch sees
+    // rom_byte & (written | 1). Writing 0x02 over a ROM byte of 0x21
+    // must yield 0x01 — bit 0 forced by the ROM, bit 1 cleared by it —
+    // selecting PRG bank 1, not bank 0 (direct) or bank 2 (written).
+    #[test]
+    fn mapper144_write_forces_bit0_from_rom_byte() {
+        let mut m = bit0_probe_mapper(true);
+        m.prg_write_byte(0x8000, 0x02);
+        assert_eq!(m.prg_read_byte(0x8000), 0xA1);
+    }
+
+    // The same write on plain mapper 11 takes the value directly.
+    #[test]
+    fn mapper11_write_takes_written_value_directly() {
+        let mut m = bit0_probe_mapper(false);
+        m.prg_write_byte(0x8000, 0x00);
+        assert_eq!(m.prg_read_byte(0x8000), 0x21);
+    }
+
+    // The board variant survives a state round-trip.
+    #[test]
+    fn bit0_variant_survives_state_roundtrip() {
+        let mut src = bit0_probe_mapper(true);
+        src.prg_write_byte(0x8000, 0x23);
+        let snap = src.get_state();
+        let mut dst = bit0_probe_mapper(false);
+        dst.apply_state(&snap);
+        assert!(dst.bit0_rom_wins);
     }
 }
