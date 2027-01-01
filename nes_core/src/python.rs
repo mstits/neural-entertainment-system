@@ -1905,7 +1905,7 @@ fn rom_info(rom_path: &str) -> PyResult<(String, u16, u8, bool)> {
 fn supported_mappers() -> Vec<u16> {
     vec![0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 13, 19, 21, 22, 23, 24, 25, 26,
          34, 37, 40, 41, 47, 64, 66, 68, 69, 71, 79, 85, 105, 113, 118, 119,
-         228, 232, 234]
+         144, 228, 232, 234]
 }
 
 /// The complete set of ids a profile's `reward_id` key may declare.

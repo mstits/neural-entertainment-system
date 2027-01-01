@@ -110,6 +110,54 @@ pub struct State {
     pub prg_ram: Vec<u8>,
 }
 
+/// Board correction for a dump whose iNES header misdescribes the
+/// cartridge. Every field is optional: a fixup overrides only what the
+/// header got wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BoardFixup {
+    mapper: Option<u16>,
+    prg_rom_size: Option<usize>,
+    chr_rom_size: Option<usize>,
+    mirroring: Option<Mirroring>,
+}
+
+/// Known mis-headed dumps, keyed by the MD5 of the header-accounted
+/// PRG+CHR payload — the same domain `Cartridge::load` computes below,
+/// before any fixup is applied (so a wrong header still keys correctly).
+///
+/// Verification status: both entries are derived from board evidence
+/// external to this emulator (NesCartDB board profiles and the NESdev
+/// mapper registry), not from running the ROMs here. The mapper-level
+/// mechanisms are unit-tested; a boot-level receipt against the real
+/// dumps belongs to the owner's ROM-library census fix round.
+fn known_board_fixup(payload_md5: &str) -> Option<BoardFixup> {
+    match payload_md5 {
+        // King Neptune's Adventure (USA) (Unl): the header declares
+        // mapper 1 (MMC1) with 32 KB PRG, but the cartridge is a
+        // Color Dreams board (COLORDREAMS-74*377, NesCartDB: mapper 11,
+        // 64 KB PRG + 32 KB CHR, vertical mirroring). Read as MMC1 the
+        // game's single-write bankswitch never completes the serial
+        // protocol and it reset-loops without enabling rendering.
+        "c3c63dac0ba8466f421b1d1ad540edeb" => Some(BoardFixup {
+            mapper: Some(11),
+            prg_rom_size: Some(64 * 1024),
+            chr_rom_size: Some(32 * 1024),
+            mirroring: Some(Mirroring::Vertical),
+        }),
+        // Death Race (USA) (Unl): header sizes/mirroring are correct,
+        // but the board is the AGCI 50282 variant allocated iNES mapper
+        // 144 — a Color Dreams latch whose D0 resistor makes the ROM's
+        // bit 0 always win bus conflicts. Sizes stay as headed.
+        "a557611f4981a7bf2815365953755444" => Some(BoardFixup {
+            mapper: Some(144),
+            prg_rom_size: None,
+            chr_rom_size: None,
+            mirroring: None,
+        }),
+        _ => None,
+    }
+}
+
 impl Debug for Cartridge {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         writeln!(f, "mapper: {}", self.mapper)?;
@@ -162,7 +210,7 @@ impl Cartridge {
         // PRG-RAM. (header_tail[1..5] == header bytes 12-15.)
         let is_archaic = !is_nes20 && header_tail[1..5].iter().any(|&b| b != 0);
 
-        let (mapper, sub_mapper, prg_rom_num_banks, chr_num_banks, prg_rom_size, chr_rom_size) =
+        let (mut mapper, sub_mapper, mut prg_rom_num_banks, mut chr_num_banks, mut prg_rom_size, mut chr_rom_size) =
             if is_nes20 {
                 // NES 2.0 mapper = flags8[3..0] << 8 | flags7[7..4] | flags6[7..4]
                 let mapper = ((flags8 as u16 & 0x0F) << 8)
@@ -282,7 +330,7 @@ impl Cartridge {
             }
         }
 
-        let mirroring = if (flags6 & 0x08) != 0 {
+        let mut mirroring = if (flags6 & 0x08) != 0 {
             Mirroring::FourScreen
         } else if (flags6 & 0x01) == 1 {
             Mirroring::Vertical
@@ -300,12 +348,56 @@ impl Cartridge {
         // dump would differ in. Header is excluded so re-headered
         // but byte-identical ROMs still match. Hex string for easy
         // comparison with profile YAML assertions.
-        let md5 = {
+        let mut md5 = {
             let mut ctx = md5::Context::new();
             ctx.consume(&prg_rom);
             ctx.consume(&chr);
             format!("{:x}", ctx.compute())
         };
+
+        // Known-board fixup: correct a header that misdescribes the
+        // cartridge (see `known_board_fixup`). When the corrected sizes
+        // account for more payload than the header did, the remaining
+        // stream bytes are read and the PRG/CHR split is redone over
+        // the full payload; otherwise the headed slices stand.
+        if let Some(fixup) = known_board_fixup(&md5) {
+            let want_prg = fixup.prg_rom_size.unwrap_or(prg_rom_size);
+            let want_chr = fixup.chr_rom_size.unwrap_or(chr_rom_size);
+            if (want_prg, want_chr) != (prg_rom_size, chr_rom_size) {
+                let accounted = prg_rom_size + chr_rom_size;
+                let mut payload = Vec::with_capacity(accounted);
+                payload.extend_from_slice(&prg_rom);
+                payload.extend_from_slice(&chr);
+                if want_prg + want_chr > accounted {
+                    let mut rest = Vec::new();
+                    r.read_to_end(&mut rest)?;
+                    payload.extend_from_slice(&rest);
+                }
+                if payload.len() < want_prg + want_chr {
+                    return Err(LoadError::FormatError(
+                        "truncated payload for known-board fixup".into(),
+                    ));
+                }
+                prg_rom = payload[..want_prg].to_vec();
+                chr = payload[want_prg..want_prg + want_chr].to_vec();
+                prg_rom_size = want_prg;
+                chr_rom_size = want_chr;
+                prg_rom_num_banks =
+                    (prg_rom_size / PRG_ROM_BANK_SIZE as usize).min(0xFF) as u8;
+                chr_num_banks =
+                    (chr_rom_size / CHR_ROM_BANK_SIZE as usize).min(0xFF) as u8;
+                let mut ctx = md5::Context::new();
+                ctx.consume(&prg_rom);
+                ctx.consume(&chr);
+                md5 = format!("{:x}", ctx.compute());
+            }
+            if let Some(m) = fixup.mapper {
+                mapper = m;
+            }
+            if let Some(m) = fixup.mirroring {
+                mirroring = m;
+            }
+        }
 
         // Add CHR bank if not in file (CHR-RAM carts). Gated on the actual
         // decoded CHR-ROM byte size, not the truncated bank count: a NES 2.0
@@ -391,6 +483,35 @@ mod tests {
         rom.extend_from_slice(&fields);
         rom.resize(16 + prg_len + chr_len, 0);
         rom
+    }
+
+    // The known-board fixup table pins the census MD5s of the two
+    // mis-headed dumps (see `known_board_fixup`).
+    #[test]
+    fn known_board_fixup_covers_king_neptune_and_death_race() {
+        let neptune = known_board_fixup("c3c63dac0ba8466f421b1d1ad540edeb").unwrap();
+        assert_eq!(neptune.mapper, Some(11));
+        assert_eq!(neptune.prg_rom_size, Some(64 * 1024));
+        assert_eq!(neptune.chr_rom_size, Some(32 * 1024));
+        assert_eq!(neptune.mirroring, Some(Mirroring::Vertical));
+        let race = known_board_fixup("a557611f4981a7bf2815365953755444").unwrap();
+        assert_eq!(race.mapper, Some(144));
+        assert_eq!(race.prg_rom_size, None);
+        assert_eq!(race.chr_rom_size, None);
+        assert!(known_board_fixup("00000000000000000000000000000000").is_none());
+    }
+
+    // A dump with trailing bytes beyond the header-accounted payload
+    // (and no fixup hit) loads exactly the headed slices, as before.
+    #[test]
+    fn trailing_payload_beyond_header_is_ignored_without_fixup() {
+        let fields = [0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut rom = build_rom(fields, 16 * 1024, 8 * 1024);
+        rom.extend_from_slice(&[0xEE; 8192]);
+        let cart = Cartridge::load(&mut Cursor::new(rom)).unwrap();
+        assert_eq!(cart.mapper, 0);
+        assert_eq!(cart.prg_rom.len(), 16 * 1024);
+        assert_eq!(cart.chr.len(), 8 * 1024);
     }
 
     // BUG 1: NES 2.0 PRG bank count > 255 must parse to the full size,

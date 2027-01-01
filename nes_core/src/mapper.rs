@@ -324,6 +324,7 @@ impl MapperEnum {
             113 => Mapper113::new(cartridge).into(),
             118 => Mapper4::new_with_variant(cartridge, Mapper4Variant::TxSROM).into(),
             119 => Mapper4::new_with_variant(cartridge, Mapper4Variant::TQROM).into(),
+            144 => Mapper11::with_bit0_rom_wins(cartridge).into(),
             228 => Mapper228::new(cartridge).into(),
             232 => Mapper232::new(cartridge).into(),
             234 => Mapper234::new(cartridge).into(),
