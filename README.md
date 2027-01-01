@@ -198,12 +198,13 @@ mapper reduced the count of dim or blank frames by one. This stricter
 single-frame check remains red. The motion census measures whether the
 framebuffer changes during startup. Neither check establishes playability.
 
-- **37 mappers** implemented, covering **99.2%** of the 796-ROM library
+- **38 mappers** implemented, covering **99.2%** of the 796-ROM library
   by framebuffer motion (790 of 796). The December recheck retained the
   other 764 entries from the [September census](docs/receipts/rom_census/full_census_2026-09-08.md).
 - Discrete logic: NROM (0), UxROM (2), CNROM (3), AxROM (7), Colordreams (11,
   66), CPROM (13), BNROM / NINA-001 (34), NTDEC 2722 / SMB2j (40), Caltron
-  6-in-1 (41), NINA-06 / HES (113), Action 52 (228), Camerica Quattro (232),
+  6-in-1 (41), NINA-06 / HES (113), AGCI 50282 (144), Action 52 (228),
+  Camerica Quattro (232),
   Maxi 15 (234), Camerica BF9093 (71), Nina-03 / NAMCOT-00301 (79).
 - MMC family: MMC1 / SxROM (1), MMC3 / TxROM (4), MMC5 / ExROM (5), PxROM / MMC2
   (9), MMC4 / FxROM (10), TxSROM (118), TQROM (119), NWC 1990 (105), NES-ZZ

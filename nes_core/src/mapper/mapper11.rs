@@ -22,10 +22,6 @@ pub struct State {
     pub cartridge: cartridge::State,
     pub prg_bank: u8,
     pub chr_bank: u8,
-    /// Board wiring, not session state; `default` keeps pre-144 blobs
-    /// (recorded as plain mapper 11) readable.
-    #[serde(default)]
-    pub bit0_rom_wins: bool,
 }
 
 impl Mapper11 {
@@ -129,7 +125,6 @@ impl Mapper for Mapper11 {
             cartridge: self.cartridge.get_state(),
             prg_bank: self.prg_bank,
             chr_bank: self.chr_bank,
-            bit0_rom_wins: self.bit0_rom_wins,
         })
     }
 
@@ -139,7 +134,7 @@ impl Mapper for Mapper11 {
                 self.cartridge.apply_state(&state.cartridge);
                 self.prg_bank = state.prg_bank;
                 self.chr_bank = state.chr_bank;
-                self.bit0_rom_wins = state.bit0_rom_wins;
+                // Wiring belongs to the loaded board. Keep the original binary state layout.
                 self.rebuild_asm_window();
             }
             _ => panic!("Invalid mapper state enum variant in apply_state"),
@@ -322,14 +317,25 @@ mod tests {
         assert_eq!(m.prg_read_byte(0x8000), 0x21);
     }
 
-    // The board variant survives a state round-trip.
     #[test]
-    fn bit0_variant_survives_state_roundtrip() {
-        let mut src = bit0_probe_mapper(true);
-        src.prg_write_byte(0x8000, 0x23);
-        let snap = src.get_state();
-        let mut dst = bit0_probe_mapper(false);
-        dst.apply_state(&snap);
-        assert!(dst.bit0_rom_wins);
+    fn legacy_state_preserves_layout_and_loaded_board_wiring() {
+        let mut src = bit0_probe_mapper(false);
+        src.prg_write_byte(0x8000, 0x01);
+        // The next byte stands in for the CPU state following the mapper.
+        let legacy = bincode::serialize(&(src.cartridge.get_state(), 1u8, 0u8, 0xAAu8)).unwrap();
+        let (state, marker): (State, u8) = bincode::deserialize(&legacy).unwrap();
+        assert_eq!(marker, 0xAA);
+        let snap = mapper::State::State11(state);
+        for variant in [false, true] {
+            let mut dst = bit0_probe_mapper(variant);
+            dst.apply_state(&snap);
+            assert_eq!(dst.prg_read_byte(0x8000), 0xA1);
+            let mapper::State::State11(saved) = dst.get_state() else {
+                panic!("expected State11");
+            };
+            assert_eq!(bincode::serialize(&(saved, marker)).unwrap(), legacy);
+            dst.prg_write_byte(0x8000, 0);
+            assert_eq!(dst.prg_read_byte(0x8000), if variant { 0xA1 } else { 0x21 });
+        }
     }
 }

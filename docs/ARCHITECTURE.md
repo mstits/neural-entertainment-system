@@ -254,10 +254,10 @@ only MMC1, for the RMW dummy-write filter).
 
 ```mermaid
 graph TD
-    Root[37 supported mapper IDs] --> Basic[Discrete logic]
+    Root[38 supported mapper IDs] --> Basic[Discrete logic]
     Root --> Families[Controller families]
     Basic --> D1[Standard boards<br/>0 / 2 / 3 / 7 / 11 / 13 / 34 / 66 / 71 / 79]
-    Basic --> D2[Special boards<br/>40 / 41 / 113 / 228 / 232 / 234]
+    Basic --> D2[Special boards<br/>40 / 41 / 113 / 144 / 228 / 232 / 234]
     Families --> MMC[MMC and variants<br/>1 / 4 / 5 / 9 / 10 / 37 / 47 / 105 / 118 / 119]
     Families --> VRC[Konami VRC<br/>21 / 22 / 23 / 24 / 25 / 26 / 85]
     Families --> Other[Namco Sunsoft Tengen<br/>19 / 64 / 68 / 69]
